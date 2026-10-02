@@ -66,6 +66,42 @@ def load_platform_map(workbook_path):
     return mapping
 
 
+def load_gtex_gene_pair_annotations(path):
+    annotations = {}
+    if not path.is_file():
+        return annotations
+    with gzip.open(path, "rt", encoding="utf-8-sig", newline="") as handle:
+        for row in csv.DictReader(handle, delimiter="\t"):
+            annotations[row["directional_gene_pair"]] = {
+                "reported": True,
+                "referenceBreakpoints": int(row.get("normal_breakpoint_count") or 0),
+                "all53Tissues": row.get("present_in_all_53_tissues") == "TRUE",
+                "tissues": [x.strip() for x in row.get("tissue_specific_recurrent_labels", "").split("|") if x.strip()],
+                "source": "Singh et al. 2020 GTEx recurrent fusion reference",
+                "level": "gene_pair",
+            }
+    return annotations
+
+
+def load_gtex_breakpoint_annotations(path):
+    annotations = {}
+    if not path.is_file():
+        return annotations
+    with gzip.open(path, "rt", encoding="utf-8-sig", newline="") as handle:
+        for row in csv.DictReader(handle, delimiter="\t"):
+            feature_id = row.get("feature_id", "")
+            if not feature_id or feature_id in annotations:
+                continue
+            annotations[feature_id] = {
+                "reported": row.get("gtex_normal_breakpoint_match") == "TRUE",
+                "toleranceBp": int(row.get("gtex_normal_breakpoint_tolerance_bp") or 10),
+                "referenceBreakpoints": int(row.get("gtex_normal_reference_breakpoint_count") or 0),
+                "source": "Singh et al. 2020 GTEx recurrent fusion reference",
+                "level": "breakpoint",
+            }
+    return annotations
+
+
 def load_gene_models(gtf_path, wanted_genes, hgnc_aliases):
     """Select MANE, Ensembl-canonical, or longest transcript and load exons."""
     lookup = {}
@@ -148,6 +184,8 @@ def main():
     parser.add_argument("--gtf", default="analysis/reference/Homo_sapiens.GRCh38.115.gtf.gz")
     parser.add_argument("--hgnc", default="analysis/reference/hgnc_complete_set.txt")
     parser.add_argument("--sample-workbook", default="outputs/sample_alignment_metrics/样本信息比对_含比对指标.xlsx")
+    parser.add_argument("--gtex-gene-pairs", default="analysis_WithoutNormalSample/reference/GTEx_Singh2020/processed/gtex_normal_directional_gene_pairs.tsv.gz")
+    parser.add_argument("--gtex-breakpoints", default="analysis_WithoutNormalSample/result/02.external_normal_annotation/02_breakpoint_sample_calls_with_gtex_normal_annotation.tsv.gz")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
     database = (root / args.database).resolve()
@@ -155,6 +193,8 @@ def main():
     gtf = (root / args.gtf).resolve()
     hgnc = (root / args.hgnc).resolve()
     sample_workbook = (root / args.sample_workbook).resolve()
+    gtex_gene_pairs = load_gtex_gene_pair_annotations((root / args.gtex_gene_pairs).resolve())
+    gtex_breakpoints = load_gtex_breakpoint_annotations((root / args.gtex_breakpoints).resolve())
     if not database.is_file():
         raise SystemExit(f"Database not found: {database}")
 
@@ -249,6 +289,10 @@ def main():
         GROUP BY b.breakpoint_id ORDER BY supportReads DESC
     """, (run_id,)):
         gene_pair = row.pop("gene_pair_id")
+        row["normalTissueEvidence"] = gtex_breakpoints.get(row["id"], {
+            "reported": False, "toleranceBp": 10, "referenceBreakpoints": 0,
+            "source": "Singh et al. 2020 GTEx recurrent fusion reference", "level": "breakpoint",
+        })
         row["isoforms"] = isoforms.get(row["id"], [])
         breakpoints[gene_pair].append(row)
 
@@ -261,6 +305,30 @@ def main():
                 cell_line_pairs[item["cellLine"]].add(gene_pair_id)
     cell_line_burden = [{"cellLine": cell_line, "genePairs": len(features)}
                         for cell_line, features in sorted(cell_line_pairs.items(), key=lambda item: (-len(item[1]), item[0]))]
+    cancer_cell_lines = defaultdict(lambda: defaultdict(set))
+    for gene_pair_id, items in observations.items():
+        for item in items:
+            cancer = item.get("cancer", "")
+            cell_line = item.get("cellLine", "")
+            if cancer and cell_line:
+                cancer_cell_lines[cancer][cell_line].add(gene_pair_id)
+    cancer_summary = []
+    for cancer in sorted({sample["cancer"] for sample in samples if sample["cancer"]}):
+        cancer_samples = [sample for sample in samples if sample["cancer"] == cancer]
+        lines = cancer_cell_lines.get(cancer, {})
+        cancer_summary.append({
+            "cancer": cancer,
+            "sampleCount": len(cancer_samples),
+            "cellLineCount": len({sample["cellLine"] for sample in cancer_samples if sample["cellLine"]}),
+            "genePairs": len(set().union(*lines.values())) if lines else 0,
+            "cellLines": [{"name": name, "genePairs": len(features)}
+                          for name, features in sorted(lines.items(), key=lambda item: (-len(item[1]), item[0]))],
+        })
+    for pair in pair_rows:
+        pair["normalTissueEvidence"] = gtex_gene_pairs.get(pair["id"], {
+            "reported": False, "referenceBreakpoints": 0, "all53Tissues": False, "tissues": [],
+            "source": "Singh et al. 2020 GTEx recurrent fusion reference", "level": "gene_pair",
+        })
     detail_shards = defaultdict(dict)
     for pair in pair_rows:
         detail_shards[shard_number(pair["id"])][pair["id"]] = {
@@ -268,6 +336,7 @@ def main():
             "breakpointDetails": breakpoints.get(pair["id"], []),
             "geneModels": {pair["leftGene"]: gene_models.get(pair["leftGene"]),
                            pair["rightGene"]: gene_models.get(pair["rightGene"])},
+            "normalTissueEvidence": pair["normalTissueEvidence"],
         }
 
     hotspots = rows(connection, """
@@ -284,6 +353,7 @@ def main():
                  "detailShards": 64,
                  "note": "Cancer-only standardized high-confidence calls; details are loaded on demand."},
         "counts": counts, "samples": samples, "cellLineBurden": cell_line_burden,
+        "cancerSummary": cancer_summary,
         "genePairs": pair_rows, "hotspots": hotspots,
     }
     output.parent.mkdir(parents=True, exist_ok=True)

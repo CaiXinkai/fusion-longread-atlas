@@ -1,43 +1,39 @@
 <!doctype html>
-<html lang="zh-Hans">
+<html lang="en">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="description" content="标准化长读长融合基因、断点与异构体查询界面">
+  <meta name="description" content="Cancer cell-line long-read fusion atlas with gene-pair, breakpoint and isoform evidence">
   <title>Fusion Long-read Atlas</title><link rel="icon" href="favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="frontend-overrides.css">
 </head>
-<body>
+<body data-page="home">
   <header class="topbar">
-    <a class="brand" href="#top" aria-label="Fusion Atlas 首页"><span class="brand-mark" aria-hidden="true"></span><span><strong>Fusion Atlas</strong><small>Long-read evidence browser</small></span></a>
-    <nav aria-label="页面导航"><a href="#explorer">融合检索</a><a href="#samples">样本负担</a><a href="#methods">数据说明</a></nav>
-    <button id="themeButton" class="icon-button" type="button" aria-label="切换明暗主题">◐</button>
+    <a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true"></span><span><strong>Fusion Atlas</strong><small>Long-read evidence browser</small></span></a>
+    <nav aria-label="Primary navigation"><a class="active" href="index.html" data-i18n="navHome">Home</a><a href="explorer.html" data-i18n="navExplore">Fusion explorer</a><a href="#samples" data-i18n="navSamples">Samples</a><a href="#methods" data-i18n="navMethods">Methods</a></nav>
+    <button id="langButton" class="text-button" type="button" aria-label="Switch language">中文</button><button id="themeButton" class="icon-button" type="button" aria-label="Toggle color theme">◐</button>
   </header>
   <main id="top">
     <section class="intro" aria-labelledby="page-title">
-      <div><p class="eyebrow">STANDARDIZED FUSION EVIDENCE</p><h1 id="page-title">从基因对到完整异构体，<br><span>逐层追踪长读长证据。</span></h1><p class="lede">浏览当前正式过滤结果中的高可信 Gene pair、Breakpoint 与 Isoform。公开快照不包含原始序列、本地路径或未过滤数据。</p></div>
-      <div class="run-card"><span>当前数据快照</span><strong id="runId">正在载入…</strong><div><span class="status-dot"></span><span id="runStatus">连接数据</span></div></div>
+      <div><p class="eyebrow">STANDARDIZED FUSION EVIDENCE</p><h1 id="page-title" data-i18n-html="homeTitle">From gene pairs to complete isoforms,<br><span>trace every layer of long-read evidence.</span></h1><p class="lede" data-i18n="homeLead">Explore high-confidence cancer cell-line fusions, their breakpoints and full-length isoforms. Normal-tissue labels come from an external GTEx recurrent-fusion reference, not locally called normal samples.</p><a class="primary-link" href="explorer.html" data-i18n="startExplore">Explore fusions →</a></div>
+      <div class="run-card"><span data-i18n="snapshot">Current data snapshot</span><strong id="runId">Loading…</strong><div><span class="status-dot"></span><span id="runStatus" data-i18n="connecting">Connecting data</span></div></div>
     </section>
-    <section class="metrics" aria-label="数据库概览">
-      <article><span>癌种</span><strong id="cancerTypeCount">—</strong><small>癌种类型</small></article><article><span>癌细胞系</span><strong id="cellLineCount">—</strong><small>独立细胞系</small></article><article><span>Gene pairs</span><strong id="pairCount">—</strong><small>方向性标准化</small></article><article><span>Breakpoints</span><strong id="breakpointCount">—</strong><small>±5 bp 聚类</small></article><article><span>Isoforms</span><strong id="isoformCount">—</strong><small>内部剪接链聚类</small></article>
+    <section class="metrics" aria-label="Database overview">
+      <article><span data-i18n="cancers">Cancer types</span><strong id="cancerTypeCount">—</strong><small data-i18n="cancerTypes">disease groups</small></article><article><span data-i18n="cellLines">Cancer cell lines</span><strong id="cellLineCount">—</strong><small data-i18n="uniqueCellLines">unique cell lines</small></article><article><span>Gene pairs</span><strong id="pairCount">—</strong><small data-i18n="directional">direction preserved</small></article><article><span>Breakpoints</span><strong id="breakpointCount">—</strong><small data-i18n="clustered">clustered at ±5 bp</small></article><article><span>Isoforms</span><strong id="isoformCount">—</strong><small data-i18n="spliceClustered">junction-chain clustered</small></article>
     </section>
-    <section id="explorer" class="workspace" aria-labelledby="explorer-title">
-      <div class="section-heading"><div><p class="eyebrow">FUSION EXPLORER</p><h2 id="explorer-title">融合检索</h2></div><p id="resultCount" aria-live="polite">正在载入记录…</p></div>
-      <div class="controls">
-        <label class="search"><span class="sr-only">搜索基因或融合名称</span><input id="searchInput" type="search" placeholder="搜索基因、Gene pair 或融合名称…" autocomplete="off"><kbd>/</kbd></label>
-        <label>最低癌细胞系<input id="minCellLines" type="number" min="0" value="0"></label><label>排序<select id="sortBy"><option value="cellLines">癌细胞系数</option><option value="support">支持 reads</option><option value="isoforms">Isoform 数</option><option value="name">基因名称</option></select></label>
-      </div>
-      <div class="table-wrap"><table><thead><tr><th>Gene pair</th><th>癌细胞系</th><th>Breakpoints</th><th>Isoforms</th><th>支持 reads</th><th></th></tr></thead><tbody id="fusionRows"><tr><td colspan="6" class="empty">正在载入数据…</td></tr></tbody></table></div>
-      <div class="pagination"><button id="prevPage" type="button">上一页</button><span id="pageLabel">—</span><button id="nextPage" type="button">下一页</button></div>
+    <section class="tissue-section" aria-labelledby="tissue-title">
+      <div class="section-heading"><div><p class="eyebrow">TISSUE LANDSCAPE</p><h2 id="tissue-title" data-i18n="tissueTitle">Explore cancer models by tissue</h2></div><p data-i18n="tissueHint">Hover or focus an organ to inspect cell lines and fusion counts.</p></div>
+      <div class="anatomy-layout"><div class="anatomy-stage" id="anatomyStage" aria-label="Interactive tissue diagram"></div><aside class="organ-panel" id="organPanel" aria-live="polite"><p class="eyebrow" id="organCode">OVERVIEW</p><h3 id="organName">Cancer cell-line atlas</h3><p id="organSummary" class="muted">Select an organ to inspect its models.</p><div id="organCellLines" class="organ-lines"></div></aside></div>
     </section>
     <section id="samples" class="sample-section" aria-labelledby="sample-title">
-      <div class="section-heading"><div><p class="eyebrow">CELL-LINE BURDEN</p><h2 id="sample-title">癌细胞系融合负担</h2></div><p>显示 Gene pair 数量最高的癌细胞系</p></div>
-      <div class="burden-layout"><div id="burdenChart" class="burden-chart" aria-label="癌细胞系 Gene pair 负担条形图"></div></div>
+      <div class="section-heading"><div><p class="eyebrow">SAMPLE DIRECTORY</p><h2 id="sample-title" data-i18n="sampleTitle">Samples in the current snapshot</h2></div><p id="sampleResult" aria-live="polite">—</p></div>
+      <label class="search sample-search"><span class="sr-only" data-i18n="searchSamples">Search samples</span><input id="sampleSearch" type="search" data-i18n-placeholder="samplePlaceholder" placeholder="Search sample, cell line, cancer or platform…"></label>
+      <div class="table-wrap"><table><thead><tr><th data-i18n="sampleId">Sample ID</th><th data-i18n="cellLine">Cell line</th><th data-i18n="cancer">Cancer</th><th data-i18n="platform">Platform</th><th>Gene pairs</th><th>Isoforms</th></tr></thead><tbody id="sampleRows"></tbody></table></div>
+      <div class="pagination"><button id="prevSample" type="button" data-i18n="previous">Previous</button><span id="samplePage">—</span><button id="nextSample" type="button" data-i18n="next">Next</button></div>
     </section>
     <section id="methods" class="method-section" aria-labelledby="methods-title">
-      <div><p class="eyebrow">DATA MODEL</p><h2 id="methods-title">可追溯的三级结构</h2></div>
-      <div class="method-grid"><article><span>01</span><h3>Gene pair</h3><p>保留左右方向的基因组合，不因断点差异重复定义。</p></article><article><span>02</span><h3>Breakpoint</h3><p>融合身份与两侧真实坐标在容差范围内聚类。</p></article><article><span>03</span><h3>Isoform</h3><p>结合剪接类型和方向标准化后的内部 junction chain。</p></article></div>
-      <p class="footnote">缺少上游 calls 的样本标记为 pending，不作为生物学阴性。页面展示的是当前运行快照，不替代原始证据核查。</p>
+      <div><p class="eyebrow">DATA MODEL</p><h2 id="methods-title" data-i18n="traceable">A traceable three-level hierarchy</h2></div>
+      <div class="method-grid"><article><span>01</span><h3>Gene pair</h3><p data-i18n="genePairMethod">Direction-preserving gene combinations, independent of breakpoint differences.</p></article><article><span>02</span><h3>Breakpoint</h3><p data-i18n="breakpointMethod">Fusion coordinates clustered within the configured tolerance.</p></article><article><span>03</span><h3>Isoform</h3><p data-i18n="isoformMethod">Splice type and orientation-normalized internal junction chain.</p></article></div>
+      <p class="footnote" data-i18n="normalCaveat">Normal-tissue evidence is an external annotation from Singh et al. 2020 GTEx recurrent fusions. Absence from that reference does not prove cancer specificity.</p>
     </section>
   </main>
-  <dialog id="detailDialog"><div class="dialog-head"><div><p class="eyebrow">FUSION DETAIL</p><h2 id="detailTitle">—</h2></div><button id="closeDialog" class="icon-button" type="button" aria-label="关闭详情">×</button></div><div id="detailContent"></div></dialog>
-  <div id="toast" class="toast" role="status" aria-live="polite"></div><script src="app.js?v=fe3fc79-platform-transcripts" defer></script>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div><script src="app.js?v=20261002-site-v2" defer></script>
 </body></html>

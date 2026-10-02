@@ -212,3 +212,53 @@
   .controls { grid-template-columns: 1fr; }
   .iso-head { align-items: flex-start; flex-direction: column; gap: 2px; }
 }
+
+.topbar nav a.active { color: var(--ink); }
+.text-button { min-width: 48px; height: 40px; padding: 0 12px; color: var(--ink); border: 1px solid var(--line); border-radius: 11px; background: var(--panel); }
+.primary-link { display: inline-flex; margin-top: 18px; padding: 11px 17px; color: #06101a; font-weight: 800; text-decoration: none; border-radius: 10px; background: var(--teal); }
+.page-hero { padding: 76px 0 50px; }
+.page-hero h1,.detail-page-head h1 { max-width: 900px; margin: 0; font-size: clamp(2.2rem,5vw,4.4rem); line-height: 1.06; letter-spacing: -.045em; }
+.page-hero p:last-child { color: var(--muted); }
+.back-link { display: inline-flex; margin: 34px 0 18px; color: var(--muted); text-decoration: none; }
+.back-link:hover { color: var(--teal); }
+.detail-page { margin-bottom: 80px; }
+.detail-page-head { margin-bottom: 24px; }
+.detail-page #detailContent { padding: 0; }
+.sample-search { display: block; max-width: 620px; margin-bottom: 14px; }
+.platform-tag { display: inline-flex; padding: 3px 8px; color: var(--blue); border-radius: 999px; background: color-mix(in srgb,var(--blue) 12%,transparent); }
+.normal-legend { display: flex; flex-wrap: wrap; gap: 9px; margin: 0 0 14px; }
+.normal-tag { display: inline-flex; max-width: 230px; padding: 5px 9px; font-size: .72rem; line-height: 1.25; border-radius: 999px; }
+.normal-tag.reported { color: var(--teal); background: color-mix(in srgb,var(--teal) 13%,transparent); }
+.normal-tag.unreported { color: var(--muted); background: var(--panel2); }
+.normal-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.normal-heading h3 { margin: 0; }
+.normal-evidence p { margin: 8px 0; }
+.tissue-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.tissue-tags span { padding: 4px 8px; font-size: .74rem; border-radius: 7px; background: var(--panel2); }
+.tissue-section { margin-bottom: 90px; }
+.anatomy-layout { display: grid; grid-template-columns: minmax(420px,1.1fr) minmax(300px,.9fr); gap: 18px; }
+.anatomy-stage,.organ-panel { min-height: 520px; border: 1px solid var(--line); border-radius: 20px; background: var(--panel); }
+.anatomy-stage { display: grid; place-items: center; overflow: hidden; }
+.anatomy-svg { width: min(100%,520px); height: 500px; }
+.body-silhouette { fill: color-mix(in srgb,var(--blue) 8%,var(--panel2)); stroke: var(--line); stroke-width: 2; }
+.body-silhouette path:last-child { fill: none; stroke-linecap: round; stroke-width: 20; }
+.organ-node { color: var(--muted); outline: none; }
+.organ-node line { stroke: var(--line); stroke-width: 1.5; }
+.organ-node circle:not(.pulse) { fill: var(--panel2); stroke: var(--muted); stroke-width: 2; transition: .2s; }
+.organ-node text { fill: var(--muted); font-size: 11px; font-weight: 700; transition: .2s; }
+.organ-node .pulse { fill: none; stroke: var(--teal); opacity: 0; transform-box: fill-box; transform-origin: center; }
+.organ-node:hover circle:not(.pulse),.organ-node:focus circle:not(.pulse),.organ-node.selected circle:not(.pulse) { fill: var(--teal); stroke: var(--teal); }
+.organ-node:hover text,.organ-node:focus text,.organ-node.selected text { fill: var(--ink); }
+.organ-node:hover .pulse,.organ-node:focus .pulse,.organ-node.selected .pulse { animation: organ-pulse 1.8s ease-out infinite; }
+@keyframes organ-pulse { 0%{opacity:.7;transform:scale(1)} 70%,100%{opacity:0;transform:scale(2.2)} }
+@media (prefers-reduced-motion:reduce){.organ-node .pulse{animation:none!important}}
+.organ-panel { padding: 30px; }
+.organ-panel h3 { margin: 0; font-size: 1.8rem; }
+.organ-lines { display: grid; gap: 7px; margin-top: 22px; max-height: 375px; overflow: auto; }
+.organ-lines>div { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 11px 13px; border-radius: 9px; background: var(--panel2); }
+.organ-lines span,.organ-lines small { display: block; }
+.organ-lines small { color: var(--muted); }
+.organ-lines b { color: var(--teal); font-variant-numeric: tabular-nums; }
+
+@media(max-width:900px){.anatomy-layout{grid-template-columns:1fr}.anatomy-stage,.organ-panel{min-height:0}.anatomy-stage{padding:12px}.organ-panel{padding:22px}.topbar{gap:12px}}
+@media(max-width:600px){.anatomy-stage{display:none}.normal-heading{align-items:flex-start;flex-direction:column}.normal-tag{max-width:180px}.page-hero{padding-top:52px}.detail-page-head h1{font-size:2rem}.text-button{margin-left:auto}.topbar .brand{margin-right:0}}
