@@ -1,11 +1,12 @@
 const state={data:null,filtered:[],page:1,pageSize:25,detailCache:new Map()};
+const DATA_VERSION='fe3fc79-platform-transcripts';
 const $=id=>document.getElementById(id);
 const fmt=n=>new Intl.NumberFormat('zh-CN').format(n||0);
 const escapeHtml=value=>String(value??'').replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));
 
 async function loadData(){
   try{
-    const response=await fetch('data/fusion-atlas.json',{cache:'no-store'});
+    const response=await fetch(`data/fusion-atlas.json?v=${DATA_VERSION}`,{cache:'no-store'});
     if(!response.ok)throw new Error(`HTTP ${response.status}`);
     state.data=await response.json();
     renderOverview();renderBurden();applyFilters();$('runStatus').textContent='数据载入完成';
@@ -52,7 +53,7 @@ function detailShard(id){return String([...id].reduce((sum,char)=>sum+char.charC
 
 async function loadDetail(id){
   if(state.detailCache.has(id))return state.detailCache.get(id);
-  const response=await fetch(`data/details/${detailShard(id)}.json`,{cache:'force-cache'});
+  const response=await fetch(`data/details/${detailShard(id)}.json?v=${DATA_VERSION}`,{cache:'no-store'});
   if(!response.ok)throw new Error(`Detail HTTP ${response.status}`);
   const shard=await response.json();
   Object.entries(shard).forEach(([key,value])=>state.detailCache.set(key,value));
