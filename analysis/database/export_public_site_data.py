@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import gzip
 import json
 import re
@@ -10,6 +11,10 @@ import sqlite3
 from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
+
+import openpyxl
+
+from ensembl_retired_aliases import ENSEMBL_RETIRED_GENE_REPLACEMENTS
 
 ATTRIBUTE_RE = re.compile(r'(\w+) "([^"]*)"')
 
@@ -28,8 +33,50 @@ def parse_attributes(text):
     return result
 
 
-def load_gene_models(gtf_path, wanted_genes):
+def load_hgnc_aliases(path):
+    aliases = {}
+    if not path.is_file():
+        return aliases
+    with path.open(encoding="utf-8-sig", newline="") as handle:
+        for row in csv.DictReader(handle, delimiter="\t"):
+            current = row.get("symbol", "")
+            ensembl = row.get("ensembl_gene_id", "")
+            values = {current}
+            for field in ("alias_symbol", "prev_symbol"):
+                values.update(x.strip() for x in row.get(field, "").split("|") if x.strip())
+            for value in values:
+                aliases[value] = [x for x in (current, ensembl) if x]
+    return aliases
+
+
+def load_platform_map(workbook_path):
+    mapping = {}
+    if not workbook_path.is_file():
+        return mapping
+    workbook = openpyxl.load_workbook(workbook_path, read_only=True, data_only=True)
+    sheet = workbook["platform"]
+    for row in sheet.iter_rows(min_row=2, values_only=True):
+        for sample_col, platform_col in ((0, 1), (6, 7)):
+            if len(row) > platform_col and row[sample_col] and row[platform_col]:
+                sample, platform = str(row[sample_col]).strip(), str(row[platform_col]).strip()
+                if sample in mapping and mapping[sample] != platform:
+                    raise RuntimeError(f"Conflicting platform assignments for {sample}")
+                mapping[sample] = platform
+    workbook.close()
+    return mapping
+
+
+def load_gene_models(gtf_path, wanted_genes, hgnc_aliases):
     """Select MANE, Ensembl-canonical, or longest transcript and load exons."""
+    lookup = {}
+    expanded = set()
+    for gene in wanted_genes:
+        targets = [gene]
+        if gene in ENSEMBL_RETIRED_GENE_REPLACEMENTS:
+            targets.append(ENSEMBL_RETIRED_GENE_REPLACEMENTS[gene])
+        targets.extend(hgnc_aliases.get(gene, []))
+        lookup[gene] = list(dict.fromkeys(x for x in targets if x))
+        expanded.update(lookup[gene])
     opener = gzip.open if gtf_path.suffix == ".gz" else open
     selected = {}
     with opener(gtf_path, "rt", encoding="utf-8", errors="replace") as handle:
@@ -42,7 +89,7 @@ def load_gene_models(gtf_path, wanted_genes):
             attrs = parse_attributes(fields[8])
             gene_id = attrs.get("gene_id", "").split(".")[0]
             gene_name = attrs.get("gene_name", "")
-            keys = {gene_id, gene_name} & wanted_genes
+            keys = {gene_id, gene_name} & expanded
             if not keys:
                 continue
             tags = set(attrs.get("tag", []))
@@ -72,11 +119,21 @@ def load_gene_models(gtf_path, wanted_genes):
             transcript_id = attrs.get("transcript_id", "")
             for key in transcript_to_keys.get(transcript_id, ()):
                 selected[key]["exons"].append([int(fields[3]), int(fields[4])])
-    output = {}
+    models_by_key = {}
     for key, model in selected.items():
         clean_model = {k: v for k, v in model.items() if k != "rank"}
-        clean_model["exons"].sort()
-        output[key] = clean_model
+        clean_model["exons"] = [list(x) for x in sorted({tuple(x) for x in clean_model["exons"]})]
+        models_by_key[key] = clean_model
+    output = {}
+    for gene, targets in lookup.items():
+        for target in targets:
+            if target in models_by_key:
+                model = dict(models_by_key[target])
+                model["queryGene"] = gene
+                if target != gene:
+                    model["annotationMatch"] = target
+                output[gene] = model
+                break
     return output
 
 
@@ -89,11 +146,15 @@ def main():
     parser.add_argument("--database", default="analysis/database/fusion_longread_core.sqlite")
     parser.add_argument("--output", default="docs/data/fusion-atlas.json")
     parser.add_argument("--gtf", default="analysis/reference/Homo_sapiens.GRCh38.115.gtf.gz")
+    parser.add_argument("--hgnc", default="analysis/reference/hgnc_complete_set.txt")
+    parser.add_argument("--sample-workbook", default="outputs/sample_alignment_metrics/样本信息比对_含比对指标.xlsx")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
     database = (root / args.database).resolve()
     output = (root / args.output).resolve()
     gtf = (root / args.gtf).resolve()
+    hgnc = (root / args.hgnc).resolve()
+    sample_workbook = (root / args.sample_workbook).resolve()
     if not database.is_file():
         raise SystemExit(f"Database not found: {database}")
 
@@ -127,6 +188,9 @@ def main():
         LEFT JOIN sample_run_status st ON st.sample_id=s.sample_id AND st.run_id=?
         ORDER BY isoforms DESC, genePairs DESC, s.sample_id
     """, (run_id, run_id, run_id, run_id))
+    platform_map = load_platform_map(sample_workbook)
+    for sample in samples:
+        sample["platform"] = platform_map.get(sample["id"], sample["platform"])
 
     pair_rows = rows(connection, """
         SELECT g.gene_pair_id AS id, g.fusion_name AS name, g.left_gene AS leftGene,
@@ -154,6 +218,7 @@ def main():
         FROM gene_pair_sample_call c JOIN sample s ON s.sample_id=c.sample_id
         WHERE c.run_id=? ORDER BY c.gene_pair_id, c.sample_support_reads DESC
     """, (run_id,)):
+        row["platform"] = platform_map.get(row["sampleId"], row["platform"])
         observations[row.pop("gene_pair_id")].append(row)
 
     isoforms = defaultdict(list)
@@ -188,7 +253,7 @@ def main():
         breakpoints[gene_pair].append(row)
 
     wanted_genes = {pair[side] for pair in pair_rows for side in ("leftGene", "rightGene")}
-    gene_models = load_gene_models(gtf, wanted_genes) if gtf.is_file() else {}
+    gene_models = load_gene_models(gtf, wanted_genes, load_hgnc_aliases(hgnc)) if gtf.is_file() else {}
     cell_line_pairs = defaultdict(set)
     for gene_pair_id, items in observations.items():
         for item in items:
