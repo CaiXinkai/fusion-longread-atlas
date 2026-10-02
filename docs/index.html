@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="description" content="标准化长读长融合基因、断点与异构体查询界面">
-  <title>Fusion Long-read Atlas</title><link rel="icon" href="favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="styles.css">
+  <title>Fusion Long-read Atlas</title><link rel="icon" href="favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="frontend-overrides.css">
 </head>
 <body>
   <header class="topbar">
@@ -17,21 +17,20 @@
       <div class="run-card"><span>当前数据快照</span><strong id="runId">正在载入…</strong><div><span class="status-dot"></span><span id="runStatus">连接数据</span></div></div>
     </section>
     <section class="metrics" aria-label="数据库概览">
-      <article><span>样本</span><strong id="sampleCount">—</strong><small id="cohortCount">Cancer / Normal</small></article><article><span>Gene pairs</span><strong id="pairCount">—</strong><small>方向性标准化</small></article><article><span>Breakpoints</span><strong id="breakpointCount">—</strong><small>±5 bp 聚类</small></article><article><span>Isoforms</span><strong id="isoformCount">—</strong><small>内部剪接链聚类</small></article>
+      <article><span>癌种</span><strong id="cancerTypeCount">—</strong><small>癌种类型</small></article><article><span>癌细胞系</span><strong id="cellLineCount">—</strong><small>独立细胞系</small></article><article><span>Gene pairs</span><strong id="pairCount">—</strong><small>方向性标准化</small></article><article><span>Breakpoints</span><strong id="breakpointCount">—</strong><small>±5 bp 聚类</small></article><article><span>Isoforms</span><strong id="isoformCount">—</strong><small>内部剪接链聚类</small></article>
     </section>
     <section id="explorer" class="workspace" aria-labelledby="explorer-title">
       <div class="section-heading"><div><p class="eyebrow">FUSION EXPLORER</p><h2 id="explorer-title">融合检索</h2></div><p id="resultCount" aria-live="polite">正在载入记录…</p></div>
       <div class="controls">
         <label class="search"><span class="sr-only">搜索基因或融合名称</span><input id="searchInput" type="search" placeholder="搜索基因、Gene pair 或融合名称…" autocomplete="off"><kbd>/</kbd></label>
-        <label>证据范围<select id="evidenceFilter"><option value="all">全部</option><option value="cancer-only">仅 Cancer</option><option value="both">Cancer + Normal</option><option value="normal-only">仅 Normal</option></select></label>
-        <label>最低 Cancer 样本<input id="minCancer" type="number" min="0" value="0"></label><label>排序<select id="sortBy"><option value="cancer">Cancer 样本数</option><option value="support">支持 reads</option><option value="isoforms">Isoform 数</option><option value="name">基因名称</option></select></label>
+        <label>最低癌细胞系<input id="minCellLines" type="number" min="0" value="0"></label><label>排序<select id="sortBy"><option value="cellLines">癌细胞系数</option><option value="support">支持 reads</option><option value="isoforms">Isoform 数</option><option value="name">基因名称</option></select></label>
       </div>
-      <div class="table-wrap"><table><thead><tr><th>Gene pair</th><th>Cancer</th><th>Normal</th><th>Breakpoints</th><th>Isoforms</th><th>支持 reads</th><th></th></tr></thead><tbody id="fusionRows"><tr><td colspan="7" class="empty">正在载入数据…</td></tr></tbody></table></div>
+      <div class="table-wrap"><table><thead><tr><th>Gene pair</th><th>癌细胞系</th><th>Breakpoints</th><th>Isoforms</th><th>支持 reads</th><th></th></tr></thead><tbody id="fusionRows"><tr><td colspan="6" class="empty">正在载入数据…</td></tr></tbody></table></div>
       <div class="pagination"><button id="prevPage" type="button">上一页</button><span id="pageLabel">—</span><button id="nextPage" type="button">下一页</button></div>
     </section>
     <section id="samples" class="sample-section" aria-labelledby="sample-title">
-      <div class="section-heading"><div><p class="eyebrow">SAMPLE BURDEN</p><h2 id="sample-title">样本融合负担</h2></div><p>显示 Isoform 数量最高的样本</p></div>
-      <div class="burden-layout"><div id="burdenChart" class="burden-chart" aria-label="样本 Isoform 负担条形图"></div><div class="legend"><span><i class="cancer"></i>Cancer</span><span><i class="normal"></i>Normal</span></div></div>
+      <div class="section-heading"><div><p class="eyebrow">CELL-LINE BURDEN</p><h2 id="sample-title">癌细胞系融合负担</h2></div><p>显示 Gene pair 数量最高的癌细胞系</p></div>
+      <div class="burden-layout"><div id="burdenChart" class="burden-chart" aria-label="癌细胞系 Gene pair 负担条形图"></div></div>
     </section>
     <section id="methods" class="method-section" aria-labelledby="methods-title">
       <div><p class="eyebrow">DATA MODEL</p><h2 id="methods-title">可追溯的三级结构</h2></div>
