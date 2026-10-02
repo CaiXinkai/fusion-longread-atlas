@@ -122,6 +122,86 @@
   border-radius: 8px;
 }
 
+.detail-nav {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.detail-nav button {
+  padding: 8px 12px;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel2);
+}
+
+.detail-nav button:last-child {
+  justify-self: end;
+}
+
+.detail-nav button:disabled {
+  opacity: .35;
+  cursor: default;
+}
+
+.breakpoint-summary {
+  margin: 0 0 8px;
+  text-align: center;
+}
+
+.fusion-diagram {
+  margin: 8px 0 16px;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.fusion-diagram svg {
+  display: block;
+  width: 100%;
+  min-width: 720px;
+  height: auto;
+}
+
+.fusion-diagram .diagram-title,
+.fusion-diagram .gene-name {
+  font-size: 17px;
+  font-weight: 800;
+}
+
+.fusion-diagram .transcript-label,
+.fusion-diagram .coord-label,
+.fusion-diagram .fusion-caption {
+  fill: #507096;
+  font-size: 11px;
+}
+
+.fusion-diagram .break-label {
+  fill: #e03631;
+  font-size: 11px;
+}
+
+.iso-nav {
+  margin-top: 4px;
+}
+
+.selected-isoform {
+  padding: 13px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel2);
+}
+
+.selected-isoform summary {
+  color: var(--muted);
+  font-size: .78rem;
+  cursor: pointer;
+}
+
 @media (max-width: 900px) {
   .metrics { grid-template-columns: repeat(3, 1fr); }
   .controls { grid-template-columns: 1fr 1fr; }

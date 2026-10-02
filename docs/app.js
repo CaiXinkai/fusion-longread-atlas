@@ -1,4 +1,4 @@
-const state={data:null,filtered:[],page:1,pageSize:25};
+const state={data:null,filtered:[],page:1,pageSize:25,detailCache:new Map()};
 const $=id=>document.getElementById(id);
 const fmt=n=>new Intl.NumberFormat('zh-CN').format(n||0);
 const escapeHtml=value=>String(value??'').replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));
@@ -44,27 +44,55 @@ function renderTable(){
 }
 
 function renderBurden(){
-  const burden=new Map();
-  state.data.genePairs.forEach(pair=>pair.observations.forEach(obs=>{const cell=String(obs.cellLine||'').trim();if(cell){if(!burden.has(cell))burden.set(cell,new Set());burden.get(cell).add(pair.id)}}));
-  const cellLines=[...burden].map(([cellLine,pairs])=>({cellLine,count:pairs.size})).sort((a,b)=>b.count-a.count||a.cellLine.localeCompare(b.cellLine)).slice(0,18);
-  const max=Math.max(...cellLines.map(x=>x.count),1);
-  $('burdenChart').innerHTML=cellLines.map(x=>`<div class="bar-row" title="${escapeHtml(x.cellLine)} · ${fmt(x.count)} gene pairs"><span class="bar-label">${escapeHtml(x.cellLine)}</span><div class="bar-track"><div class="bar-fill" style="width:${Math.max(1,x.count/max*100)}%"></div></div><strong class="number">${fmt(x.count)}</strong></div>`).join('');
+  const cellLines=(state.data.cellLineBurden||[]).slice(0,18),max=Math.max(...cellLines.map(x=>x.genePairs),1);
+  $('burdenChart').innerHTML=cellLines.map(x=>`<div class="bar-row" title="${escapeHtml(x.cellLine)} · ${fmt(x.genePairs)} gene pairs"><span class="bar-label">${escapeHtml(x.cellLine)}</span><div class="bar-track"><div class="bar-fill" style="width:${Math.max(1,x.genePairs/max*100)}%"></div></div><strong class="number">${fmt(x.genePairs)}</strong></div>`).join('');
 }
 
-function isoformStructure(isoform,leftGene,rightGene){
-  const matches=[...(isoform.junctionChain||'').matchAll(/:(\d+)->[^:;]+:(\d+)/g)].map(m=>({start:Number(m[1]),end:Number(m[2])}));
-  if(!matches.length)return '<div class="structure-empty">没有可解析的内部junction结构</div>';
-  const shown=matches.slice(0,14),lengths=shown.map(x=>Math.max(1,Math.abs(x.end-x.start))),max=Math.max(...lengths);
-  const blocks=shown.map((segment,index)=>{const width=32+Math.round(54*Math.log1p(lengths[index])/Math.log1p(max));return `<span class="exon-block exon-${index%2}" style="width:${width}px" title="${fmt(segment.start)}–${fmt(segment.end)}"><i>${index+1}</i></span>${index<shown.length-1?'<span class="junction-link"></span>':''}`}).join('');
-  return `<div class="structure-card"><div class="structure-labels"><strong>${escapeHtml(leftGene)}</strong><span>内部剪接结构 · 非基因组尺度</span><strong>${escapeHtml(rightGene)}</strong></div><div class="isoform-track">${blocks}${matches.length>shown.length?`<span class="structure-more">+${matches.length-shown.length}</span>`:''}</div><details><summary>查看junction chain坐标</summary><div class="mono muted chain-text">${escapeHtml(isoform.junctionChain)}</div></details></div>`;
+function detailShard(id){return String([...id].reduce((sum,char)=>sum+char.charCodeAt(0),0)%64).padStart(2,'0')}
+
+async function loadDetail(id){
+  if(state.detailCache.has(id))return state.detailCache.get(id);
+  const response=await fetch(`data/details/${detailShard(id)}.json`,{cache:'force-cache'});
+  if(!response.ok)throw new Error(`Detail HTTP ${response.status}`);
+  const shard=await response.json();
+  Object.entries(shard).forEach(([key,value])=>state.detailCache.set(key,value));
+  return state.detailCache.get(id);
 }
 
-function openDetail(id){
-  const pair=state.data.genePairs.find(x=>x.id===id);if(!pair)return;$('detailTitle').textContent=`${pair.leftGene} — ${pair.rightGene}`;
-  const breakpointHtml=pair.breakpointDetails.slice(0,20).map(bp=>`<div class="breakpoint-item"><div class="mono">${escapeHtml(bp.leftChr)}:${fmt(bp.leftPos)}:${escapeHtml(bp.leftStrand)} ↔ ${escapeHtml(bp.rightChr)}:${fmt(bp.rightPos)}:${escapeHtml(bp.rightStrand)}</div><div class="muted">${fmt(bp.supportReads)} reads</div><div class="iso-list">${bp.isoforms.slice(0,8).map((i,index)=>`<div class="iso-item"><div class="iso-head"><strong>Isoform ${index+1}</strong><span>${escapeHtml(i.spliceType)} · ${fmt(i.supportReads)} reads</span></div>${isoformStructure(i,pair.leftGene,pair.rightGene)}</div>`).join('')}${bp.isoforms.length>8?`<div class="muted">另有 ${fmt(bp.isoforms.length-8)} 个 isoform</div>`:''}</div></div>`).join('');
-  const obsHtml=pair.observations.slice(0,24).map(o=>`<div class="obs-item"><strong>${escapeHtml(o.sampleId)}</strong><div>${escapeHtml(o.cellLine||'—')} · ${escapeHtml(o.cancer||'—')}</div><div class="muted">${escapeHtml(o.platform||'平台未记录')} · ${fmt(o.reads)} reads</div></div>`).join('');
-  $('detailContent').innerHTML=`<div class="detail-stats"><div><span>癌细胞系</span><strong>${fmt(pair.cancerCellLines)}</strong></div><div><span>支持 reads</span><strong>${fmt(pair.cancerReads)}</strong></div><div><span>Breakpoints</span><strong>${fmt(pair.breakpoints)}</strong></div><div><span>Isoforms</span><strong>${fmt(pair.isoforms)}</strong></div></div><section class="detail-block"><h3>Breakpoint / Isoform 结构</h3><p class="structure-note">矩形表示内部保留片段，连线表示junction；片段宽度按长度对数缩放，仅用于结构比较。</p>${breakpointHtml||'<p class="muted">无结构详情</p>'}${pair.breakpointDetails.length>20?'<p class="muted">仅显示支持度最高的 20 个 breakpoint。</p>':''}</section><section class="detail-block"><h3>证据来源</h3><div class="obs-grid">${obsHtml}</div>${pair.observations.length>24?'<p class="muted">仅显示支持度最高的 24 条记录。</p>':''}</section>`;
-  $('detailDialog').showModal();
+function compressedOffset(model,position){
+  const exons=model.exons||[];let total=0,offset=0,cursor=model.start;
+  for(const [start,end] of exons){const intron=Math.max(0,start-cursor);const exon=Math.max(1,end-start+1);total+=intron*.01+exon;cursor=end+1}
+  total+=Math.max(0,model.end-cursor+1)*.01;cursor=model.start;
+  for(const [start,end] of exons){const intron=Math.max(0,start-cursor);if(position<start){offset+=Math.max(0,position-cursor)*.01;return Math.max(0,Math.min(1,offset/total))}offset+=intron*.01;const exon=Math.max(1,end-start+1);if(position<=end){offset+=Math.max(0,position-start);return Math.max(0,Math.min(1,offset/total))}offset+=exon;cursor=end+1}
+  offset+=Math.max(0,position-cursor)*.01;return Math.max(0,Math.min(1,offset/total));
+}
+
+function genePanel(model,breakpoint,x,width,color){
+  if(!model)return {svg:`<rect x="${x}" y="132" width="${width}" height="2" fill="#607885"/><text x="${x+width/2}" y="116" text-anchor="middle" fill="#8fa8b7">无规范转录本注释</text>`,breakX:x+width/2};
+  const map=position=>x+compressedOffset(model,position)*width,baseY=142;
+  const exons=(model.exons||[]).map(([start,end])=>`<rect x="${map(start).toFixed(1)}" y="${baseY-12}" width="${Math.max(5,map(end)-map(start)).toFixed(1)}" height="24" rx="2" fill="${color}"/>`).join('');
+  const breakX=map(breakpoint),arrow=model.strand==='-'?'←':'→';
+  return {breakX,svg:`<text x="${x+width/2}" y="38" text-anchor="middle" class="gene-name" fill="${color}">${escapeHtml(model.gene)} (${model.strand})</text><text x="${x+width/2}" y="60" text-anchor="middle" class="transcript-label">${escapeHtml(model.transcriptId)} · ${escapeHtml(model.selection)}</text><text x="${x}" y="92" class="coord-label">${escapeHtml(model.chromosome)}:${fmt(model.start)}</text><text x="${x+width}" y="92" text-anchor="end" class="coord-label">${escapeHtml(model.chromosome)}:${fmt(model.end)}</text><line x1="${x}" y1="${baseY}" x2="${x+width}" y2="${baseY}" stroke="#607885" stroke-width="2"/>${exons}<text x="${x+width/2}" y="148" text-anchor="middle" fill="white" font-size="18">${arrow}</text><line x1="${breakX}" y1="105" x2="${breakX}" y2="174" stroke="#ff5b57" stroke-width="2" stroke-dasharray="4 3"/><text x="${breakX}" y="194" text-anchor="middle" class="break-label">${fmt(breakpoint)} breakpoint</text>`};
+}
+
+function fusionDiagram(pair,bp,models){
+  const left=genePanel(models[pair.leftGene],bp.leftPos,70,330,'#3157c8'),right=genePanel(models[pair.rightGene],bp.rightPos,520,330,'#b13c18');
+  return `<div class="fusion-diagram"><svg viewBox="0 0 920 235" role="img" aria-label="${escapeHtml(pair.leftGene)}到${escapeHtml(pair.rightGene)}的融合转录本结构"><defs><marker id="fusion-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#20a44a"/></marker></defs><text x="460" y="18" text-anchor="middle" class="diagram-title">Canonical transcripts and fusion breakpoint</text>${left.svg}${right.svg}<path d="M ${left.breakX} 108 C ${left.breakX} 66, ${right.breakX} 66, ${right.breakX} 108" fill="none" stroke="#20a44a" stroke-width="3" marker-end="url(#fusion-arrow)"/><text x="460" y="222" text-anchor="middle" class="fusion-caption">${escapeHtml(pair.leftGene)} → ${escapeHtml(pair.rightGene)} · introns compressed to 1%</text></svg></div>`;
+}
+
+function renderDetailPage(pair,detail,bpIndex=0,isoIndex=0){
+  const breakpoints=detail.breakpointDetails||[];if(!breakpoints.length){$('detailContent').innerHTML='<p class="empty">没有结构详情。</p>';return}
+  bpIndex=Math.max(0,Math.min(bpIndex,breakpoints.length-1));const bp=breakpoints[bpIndex],isoforms=bp.isoforms||[];isoIndex=Math.max(0,Math.min(isoIndex,Math.max(0,isoforms.length-1)));const iso=isoforms[isoIndex];
+  const obsHtml=(detail.observations||[]).slice(0,12).map(o=>`<div class="obs-item"><strong>${escapeHtml(o.sampleId)}</strong><div>${escapeHtml(o.cellLine||'—')} · ${escapeHtml(o.cancer||'—')}</div><div class="muted">${escapeHtml(o.platform||'平台未记录')} · ${fmt(o.reads)} reads</div></div>`).join('');
+  const isoHtml=iso?`<div class="selected-isoform"><div class="iso-head"><strong>Isoform ${isoIndex+1} / ${isoforms.length}</strong><span>${escapeHtml(iso.spliceType)} · ${fmt(iso.supportReads)} reads</span></div><details><summary>查看标准化junction chain</summary><div class="mono muted chain-text">${escapeHtml(iso.junctionChain||'无内部junction chain')}</div></details></div>`:'<p class="muted">该断点无isoform详情。</p>';
+  $('detailContent').innerHTML=`<div class="detail-stats"><div><span>癌细胞系</span><strong>${fmt(pair.cancerCellLines)}</strong></div><div><span>支持 reads</span><strong>${fmt(pair.cancerReads)}</strong></div><div><span>Breakpoints</span><strong>${fmt(pair.breakpoints)}</strong></div><div><span>Isoforms</span><strong>${fmt(pair.isoforms)}</strong></div></div><section class="detail-block"><div class="detail-nav"><button id="prevBreakpoint" type="button">← 上一个断点</button><strong>Breakpoint ${bpIndex+1} / ${breakpoints.length}</strong><button id="nextBreakpoint" type="button">下一个断点 →</button></div><div class="breakpoint-summary mono">${escapeHtml(bp.leftChr)}:${fmt(bp.leftPos)}:${escapeHtml(bp.leftStrand)} ↔ ${escapeHtml(bp.rightChr)}:${fmt(bp.rightPos)}:${escapeHtml(bp.rightStrand)} · ${fmt(bp.supportReads)} reads</div>${fusionDiagram(pair,bp,detail.geneModels||{})}<div class="detail-nav iso-nav"><button id="prevIsoform" type="button">← 上一个isoform</button><strong>Isoform ${isoforms.length?isoIndex+1:0} / ${isoforms.length}</strong><button id="nextIsoform" type="button">下一个isoform →</button></div>${isoHtml}</section><section class="detail-block"><h3>证据来源</h3><div class="obs-grid">${obsHtml}</div>${(detail.observations||[]).length>12?'<p class="muted">仅显示支持度最高的12条记录。</p>':''}</section>`;
+  $('prevBreakpoint').disabled=bpIndex===0;$('nextBreakpoint').disabled=bpIndex===breakpoints.length-1;$('prevIsoform').disabled=isoIndex===0;$('nextIsoform').disabled=!isoforms.length||isoIndex===isoforms.length-1;
+  $('prevBreakpoint').onclick=()=>renderDetailPage(pair,detail,bpIndex-1,0);$('nextBreakpoint').onclick=()=>renderDetailPage(pair,detail,bpIndex+1,0);$('prevIsoform').onclick=()=>renderDetailPage(pair,detail,bpIndex,isoIndex-1);$('nextIsoform').onclick=()=>renderDetailPage(pair,detail,bpIndex,isoIndex+1);
+}
+
+async function openDetail(id){
+  const pair=state.data.genePairs.find(x=>x.id===id);if(!pair)return;$('detailTitle').textContent=`${pair.leftGene} — ${pair.rightGene}`;$('detailContent').innerHTML='<p class="empty">正在载入结构注释…</p>';$('detailDialog').showModal();
+  try{const detail=await loadDetail(id);if(!detail)throw new Error('Detail not found');renderDetailPage(pair,detail)}catch(error){$('detailContent').innerHTML='<p class="empty">结构详情载入失败，请刷新后重试。</p>';console.error(error)}
 }
 
 function toast(message){const node=$('toast');node.textContent=message;node.classList.add('show');setTimeout(()=>node.classList.remove('show'),1800)}
