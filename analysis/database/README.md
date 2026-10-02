@@ -1,7 +1,7 @@
 # Fusion long-read core database
 
-This directory defines and builds the normalized database core from the current
-Step 00 sample metadata and the official Step 01 high-confidence results.
+This directory defines and builds the normalized database core from the
+167-sample cancer-only metadata and its official Step 01 high-confidence results.
 
 ## Entity hierarchy
 
@@ -29,8 +29,14 @@ python "analysis/database/build_fusion_database.py" `
   --force
 ```
 
-The default output is `analysis/database/fusion_longread_core.sqlite` and the
-default source is `analysis/result/01.recommended_ctat_ffpm0_plus_hc3`.
+The default output is `analysis/database/fusion_longread_core.sqlite`. The
+default inputs are:
+
+- `analysis_WithoutNormalSample/result/00.cancer_samples/00_cancer_sample_metadata.tsv`
+- `analysis_WithoutNormalSample/result/01.cancer167_recommended_ctat_ffpm0_plus_hc3`
+
+The database contains the 167 cancer samples only. Singh 2020 GTEx matches are
+external annotations and are not inserted as locally detected Normal samples.
 
 ## Important semantics
 
