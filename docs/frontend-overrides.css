@@ -237,17 +237,15 @@
 .tissue-tags span { padding: 4px 8px; font-size: .74rem; border-radius: 7px; background: var(--panel2); }
 .tissue-section { margin-bottom: 90px; }
 .anatomy-layout { display: grid; grid-template-columns: minmax(420px,1.1fr) minmax(300px,.9fr); gap: 18px; }
-.anatomy-stage,.organ-panel { min-height: 640px; border: 1px solid var(--line); border-radius: 20px; background: var(--panel); }
+.anatomy-stage,.organ-panel { min-height: 760px; border: 1px solid var(--line); border-radius: 20px; background: var(--panel); }
 .anatomy-stage { display: grid; place-items: center; overflow: hidden; }
-.anatomy-svg { width: min(100%,430px); height: 620px; }
+.anatomy-svg { width: min(88%,380px); height: 730px; }
 .organ-node { color: var(--muted); outline: none; }
 .organ-node .hit-area { fill: transparent; stroke: none; }
-.organ-node circle:not(.pulse):not(.hit-area) { fill: color-mix(in srgb,var(--panel) 78%,transparent); stroke: var(--teal); stroke-width: 5; transition: .2s; }
-.organ-node .pulse { fill: none; stroke: var(--teal); opacity: 0; transform-box: fill-box; transform-origin: center; }
-.organ-node:hover circle:not(.pulse):not(.hit-area),.organ-node:focus circle:not(.pulse):not(.hit-area),.organ-node.selected circle:not(.pulse):not(.hit-area) { fill: var(--teal); stroke: var(--panel); }
-.organ-node:hover .pulse,.organ-node:focus .pulse,.organ-node.selected .pulse { animation: organ-pulse 1.8s ease-out infinite; }
-@keyframes organ-pulse { 0%{opacity:.7;transform:scale(1)} 70%,100%{opacity:0;transform:scale(2.2)} }
-@media (prefers-reduced-motion:reduce){.organ-node .pulse{animation:none!important}}
+.organ-node circle:not(.pulse):not(.hit-area) { fill: color-mix(in srgb,var(--teal) 18%,transparent); stroke: color-mix(in srgb,var(--teal) 58%,transparent); stroke-width: 5; }
+.organ-node .pulse { fill: none; stroke: color-mix(in srgb,var(--teal) 28%,transparent); stroke-width: 3; opacity: 0; }
+.organ-node:hover circle:not(.pulse):not(.hit-area),.organ-node:focus circle:not(.pulse):not(.hit-area),.organ-node.selected circle:not(.pulse):not(.hit-area) { fill: color-mix(in srgb,var(--teal) 34%,transparent); stroke: color-mix(in srgb,var(--teal) 72%,transparent); }
+.organ-node:hover .pulse,.organ-node:focus .pulse,.organ-node.selected .pulse { opacity: .55; }
 .organ-panel { padding: 30px; }
 .organ-panel h3 { margin: 0; font-size: 1.8rem; }
 .organ-lines { display: grid; gap: 7px; margin-top: 22px; max-height: 375px; overflow: auto; }
@@ -257,4 +255,4 @@
 .organ-lines b { color: var(--teal); font-variant-numeric: tabular-nums; }
 
 @media(max-width:900px){.anatomy-layout{grid-template-columns:1fr}.anatomy-stage,.organ-panel{min-height:0}.anatomy-stage{padding:12px}.organ-panel{padding:22px}.topbar{gap:12px}}
-@media(max-width:600px){.anatomy-stage{display:grid;min-height:520px}.anatomy-svg{height:500px}.normal-heading{align-items:flex-start;flex-direction:column}.normal-tag{max-width:180px}.page-hero{padding-top:52px}.detail-page-head h1{font-size:2rem}.text-button{margin-left:auto}.topbar .brand{margin-right:0}}
+@media(max-width:600px){.anatomy-stage{display:grid;min-height:640px}.anatomy-svg{width:min(86%,330px);height:610px}.normal-heading{align-items:flex-start;flex-direction:column}.normal-tag{max-width:180px}.page-hero{padding-top:52px}.detail-page-head h1{font-size:2rem}.text-button{margin-left:auto}.topbar .brand{margin-right:0}}
