@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 528 480" role="img" aria-labelledby="title">
+  <title id="title">Pan-Cancer Fusion RNA Isoform Atlas</title>
+  <defs>
+    <linearGradient id="fusion-stroke" x1="10" y1="218" x2="501" y2="218" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#2878B5"/>
+      <stop offset=".5" stop-color="#2878B5"/>
+      <stop offset=".5" stop-color="#D65F5F"/>
+      <stop offset="1" stop-color="#D65F5F"/>
+    </linearGradient>
+  </defs>
+  <path d="M18.5 227C71.2 177.6 123.8 274.9 176.5 227c52.7-47.9 105.3-49.4 158 0 52.7 49.4 105.3 47.9 158 0" fill="none" stroke="url(#fusion-stroke)" stroke-width="17.1" stroke-linecap="round"/>
+  <circle cx="18" cy="226.5" r="18" fill="#2878B5"/>
+  <circle cx="492.5" cy="222.5" r="17.5" fill="#D65F5F"/>
+  <text x="157.5" y="162" fill="#163E64" font-family="Noto Sans JP,Arial,sans-serif" font-size="128" font-weight="900">P</text>
+  <text x="252.6" y="162" fill="#B72F2F" font-family="Noto Sans JP,Arial,sans-serif" font-size="128" font-weight="900">C</text>
+  <text x="88.5" y="371" fill="#B72F2F" font-family="Noto Sans JP,Arial,sans-serif" font-size="128" font-weight="900">FR</text>
+  <text x="270.7" y="371" fill="#163E64" font-family="Noto Sans JP,Arial,sans-serif" font-size="128" font-weight="900">IA</text>
+</svg>

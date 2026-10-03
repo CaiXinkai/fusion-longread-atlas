@@ -1,3 +1,5 @@
+.brand-logo{width:42px;height:42px;object-fit:contain;flex:0 0 auto}.brand>strong{display:block;max-width:290px;font-size:.93rem;line-height:1.15;letter-spacing:-.01em}.brand-mark{display:none}
+
 .metrics {
   grid-template-columns: repeat(5, 1fr);
 }
