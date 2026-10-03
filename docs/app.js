@@ -1,4 +1,4 @@
-const DATA_VERSION='20261003-anatomy-v5';
+const DATA_VERSION='20261003-point-restore-v7';
 const state={data:null,filtered:[],page:1,pageSize:25,samplePage:1,samplePageSize:12,detailCache:new Map(),lang:localStorage.getItem('fusion-language')||'en'};
 const $=id=>document.getElementById(id);
 const escapeHtml=value=>String(value??'').replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));
@@ -44,7 +44,7 @@ const ORGANS=[
 ];
 function renderAnatomy(){
   const stage=$('anatomyStage');
-  stage.innerHTML=`<svg class="anatomy-svg" viewBox="110 0 804 1536" preserveAspectRatio="none" role="img" aria-label="${escapeHtml(t('tissueTitle'))}"><image href="medical-anatomy.svg" x="0" y="0" width="1024" height="1536" preserveAspectRatio="none"/>${ORGANS.map(o=>`<g class="organ-node" data-organ="${o.id}" tabindex="0" role="button" aria-label="${escapeHtml(o.name[state.lang==='zh'?1:0])}"><circle class="hit-area" cx="${o.x}" cy="${o.y}" r="34"/><circle cx="${o.x}" cy="${o.y}" r="17"/><circle class="pulse" cx="${o.x}" cy="${o.y}" r="17"/></g>`).join('')}</svg>`;
+  stage.innerHTML=`<svg class="anatomy-svg" viewBox="110 0 804 1536" preserveAspectRatio="none" role="img" aria-label="${escapeHtml(t('tissueTitle'))}"><image href="medical-anatomy.svg" x="0" y="0" width="1024" height="1536" preserveAspectRatio="none"/>${ORGANS.map(o=>`<g class="organ-node" data-organ="${o.id}" tabindex="0" role="button" aria-label="${escapeHtml(o.name[state.lang==='zh'?1:0])}"><circle class="hit-area" cx="${o.x}" cy="${o.y}" r="34" fill="transparent" stroke="none"/><circle cx="${o.x}" cy="${o.y}" r="17" fill="none" stroke="#50e3c2" stroke-width="5" opacity=".58"/><circle class="pulse" cx="${o.x}" cy="${o.y}" r="17" fill="none" stroke="#50e3c2" stroke-width="3" opacity="0"/></g>`).join('')}</svg>`;
   stage.querySelectorAll('.organ-node').forEach(node=>{const show=()=>showOrgan(node.dataset.organ);node.addEventListener('mouseenter',show);node.addEventListener('focus',show);node.addEventListener('click',show)});
   showOrgan('lung');
 }
