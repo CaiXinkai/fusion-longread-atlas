@@ -240,16 +240,12 @@
 .anatomy-stage,.organ-panel { min-height: 860px; border: 1px solid var(--line); border-radius: 20px; background: var(--panel); }
 .anatomy-stage { display: grid; place-items: center; overflow: hidden; }
 .anatomy-svg { width: min(92%,390px); height: 830px; }
-.organ-region { outline: none; }
-.organ-region .organ-fill { fill: transparent; stroke: transparent; stroke-width: 8; pointer-events: all; transition: fill .16s ease,stroke .16s ease; }
-.organ-region .organ-stroke { fill: none; stroke: transparent; stroke-linecap: round; stroke-linejoin: round; pointer-events: stroke; transition: stroke .16s ease; }
-.organ-region .skin-mask { stroke-width: 76; }
-.organ-region .marrow-mask { stroke-width: 48; }
-.organ-region .esophagus-mask { stroke-width: 32; }
-.organ-region .colon-mask { stroke-width: 44; }
-.organ-region:hover .organ-fill,.organ-region:focus .organ-fill,.organ-region.selected .organ-fill { fill: color-mix(in srgb,var(--teal) 26%,transparent); stroke: color-mix(in srgb,var(--teal) 72%,transparent); }
-.organ-region:hover .organ-stroke,.organ-region:focus .organ-stroke,.organ-region.selected .organ-stroke { stroke: color-mix(in srgb,var(--teal) 42%,transparent); }
-.organ-region.selected .organ-fill { fill: color-mix(in srgb,var(--teal) 34%,transparent); }
+.organ-node { color: var(--muted); outline: none; }
+.organ-node .hit-area { fill: transparent; stroke: none; }
+.organ-node circle:not(.pulse):not(.hit-area) { fill: color-mix(in srgb,var(--teal) 18%,transparent); stroke: color-mix(in srgb,var(--teal) 58%,transparent); stroke-width: 5; }
+.organ-node .pulse { fill: none; stroke: color-mix(in srgb,var(--teal) 28%,transparent); stroke-width: 3; opacity: 0; }
+.organ-node:hover circle:not(.pulse):not(.hit-area),.organ-node:focus circle:not(.pulse):not(.hit-area),.organ-node.selected circle:not(.pulse):not(.hit-area) { fill: color-mix(in srgb,var(--teal) 34%,transparent); stroke: color-mix(in srgb,var(--teal) 72%,transparent); }
+.organ-node:hover .pulse,.organ-node:focus .pulse,.organ-node.selected .pulse { opacity: .55; }
 .organ-panel { display: flex; flex-direction: column; padding: 30px; }
 .organ-panel h3 { margin: 0; font-size: 1.8rem; }
 .organ-lines { display: grid; align-content: start; gap: 7px; flex: 1; margin-top: 22px; max-height: 690px; overflow: auto; }

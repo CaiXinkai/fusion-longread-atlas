@@ -1,4 +1,4 @@
-const DATA_VERSION='20261003-organ-masks-v6';
+const DATA_VERSION='20261003-anatomy-v5';
 const state={data:null,filtered:[],page:1,pageSize:25,samplePage:1,samplePageSize:12,detailCache:new Map(),lang:localStorage.getItem('fusion-language')||'en'};
 const $=id=>document.getElementById(id);
 const escapeHtml=value=>String(value??'').replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));
@@ -28,29 +28,29 @@ async function loadDetail(id){if(state.detailCache.has(id))return state.detailCa
 function renderOverview(){const {counts,meta,samples}=state.data;const cancers=new Set(samples.map(s=>s.cancer).filter(Boolean)),lines=new Set(samples.map(s=>s.cellLine).filter(Boolean));$('runId').textContent=meta.runId;$('runStatus').textContent=t('loaded');$('cancerTypeCount').textContent=fmt(cancers.size);$('cellLineCount').textContent=fmt(lines.size);$('pairCount').textContent=fmt(counts.genePairs);$('breakpointCount').textContent=fmt(counts.breakpoints);$('isoformCount').textContent=fmt(counts.isoforms)}
 
 const ORGANS=[
-  {id:'skin',name:['Skin','皮肤'],codes:['SKCM'],shape:'<path class="organ-stroke skin-mask" d="M326 342 C278 390 259 469 241 556 C222 648 190 727 154 812"/>'},
-  {id:'blood',name:['Blood / bone marrow','血液/骨髓'],codes:['B-ALL','LAML','LCML'],shape:'<path class="organ-stroke marrow-mask" d="M404 1010 C390 1100 382 1212 397 1320 M620 1010 C633 1100 642 1212 627 1320"/>'},
-  {id:'lung',name:['Lung','肺'],codes:['LUAD','LUSC'],shape:'<path class="organ-fill" d="M480 342 C438 330 383 351 351 408 C326 453 332 520 354 542 C386 560 442 526 474 474 C491 446 493 389 480 342 Z M533 342 C573 330 629 351 660 408 C685 453 678 520 657 542 C626 560 568 526 538 474 C521 446 520 389 533 342 Z"/>'},
-  {id:'breast',name:['Breast','乳腺'],codes:['BRCA'],shape:'<ellipse class="organ-fill" cx="628" cy="452" rx="58" ry="70"/>'},
-  {id:'esophagus',name:['Esophagus','食管'],codes:['ESCC'],shape:'<path class="organ-stroke esophagus-mask" d="M500 176 C493 226 497 274 505 322 C509 344 509 365 505 389"/>'},
-  {id:'liver',name:['Liver','肝脏'],codes:['LIHC'],shape:'<path class="organ-fill" d="M342 519 C382 487 461 486 536 514 C549 551 524 590 476 609 C424 630 366 620 339 591 C329 565 330 540 342 519 Z"/>'},
-  {id:'stomach',name:['Stomach','胃'],codes:['STAD'],shape:'<path class="organ-fill" d="M527 523 C568 506 606 524 617 557 C628 592 601 630 568 643 C540 653 502 637 493 610 C486 587 507 569 527 553 C539 543 539 532 527 523 Z"/>'},
-  {id:'pancreas',name:['Pancreas','胰腺'],codes:['PAAD'],shape:'<path class="organ-fill" d="M436 635 C473 620 539 618 594 633 C605 640 600 655 584 663 C535 680 473 679 431 662 C418 654 421 642 436 635 Z"/>'},
-  {id:'kidney',name:['Kidney','肾脏'],codes:['KIRC'],shape:'<path class="organ-fill" d="M390 610 C363 612 346 642 350 675 C354 704 374 722 398 714 C420 706 428 677 421 646 C416 622 404 610 390 610 Z M631 610 C658 612 676 642 671 675 C667 704 647 722 623 714 C601 706 593 677 600 646 C605 622 617 610 631 610 Z"/>'},
-  {id:'colon',name:['Colon / rectum','结直肠'],codes:['COAD'],shape:'<path class="organ-stroke colon-mask" d="M383 708 C360 722 356 761 360 808 C365 852 387 869 427 869 L570 869 C616 868 646 846 649 804 L648 738 C646 713 628 703 608 710 M509 868 L509 925"/>'},
-  {id:'neural',name:['Neural / adrenal','神经/肾上腺'],codes:['NB'],shape:'<path class="organ-fill" d="M352 606 C368 586 396 583 414 603 C407 619 393 626 377 627 C364 625 355 618 352 606 Z M608 603 C626 583 654 586 670 606 C667 618 658 625 645 627 C629 626 615 619 608 603 Z"/>'},
-  {id:'ovary',name:['Ovary / cervix','卵巢/宫颈'],codes:['OV','CESC'],shape:'<path class="organ-fill" d="M451 884 C468 866 492 869 511 892 C530 869 554 866 571 884 C562 900 544 906 527 905 L521 949 L501 949 L495 905 C478 906 460 900 451 884 Z"/>'},
-  {id:'prostate',name:['Prostate','前列腺'],codes:['PRAD'],shape:'<ellipse class="organ-fill" cx="511" cy="970" rx="35" ry="24"/>'}
+  {id:'neural',name:['Neural / adrenal','神经/肾上腺'],codes:['NB'],x:603,y:603},
+  {id:'blood',name:['Blood / bone marrow','血液/骨髓'],codes:['B-ALL','LAML','LCML'],x:395,y:1050},
+  {id:'lung',name:['Lung','肺'],codes:['LUAD','LUSC'],x:435,y:423},
+  {id:'breast',name:['Breast','乳腺'],codes:['BRCA'],x:625,y:450},
+  {id:'esophagus',name:['Esophagus','食管'],codes:['ESCC'],x:503,y:303},
+  {id:'liver',name:['Liver','肝脏'],codes:['LIHC'],x:438,y:558},
+  {id:'stomach',name:['Stomach','胃'],codes:['STAD'],x:552,y:584},
+  {id:'colon',name:['Colon / rectum','结直肠'],codes:['COAD'],x:414,y:738},
+  {id:'pancreas',name:['Pancreas','胰腺'],codes:['PAAD'],x:523,y:655},
+  {id:'kidney',name:['Kidney','肾脏'],codes:['KIRC'],x:612,y:645},
+  {id:'ovary',name:['Ovary / cervix','卵巢/宫颈'],codes:['OV','CESC'],x:511,y:900},
+  {id:'prostate',name:['Prostate','前列腺'],codes:['PRAD'],x:511,y:965},
+  {id:'skin',name:['Skin','皮肤'],codes:['SKCM'],x:290,y:505}
 ];
 function renderAnatomy(){
   const stage=$('anatomyStage');
-  stage.innerHTML=`<svg class="anatomy-svg" viewBox="110 0 804 1536" preserveAspectRatio="none" role="img" aria-label="${escapeHtml(t('tissueTitle'))}"><image href="medical-anatomy.svg" x="0" y="0" width="1024" height="1536" preserveAspectRatio="none"/>${ORGANS.map(o=>`<g class="organ-region" data-organ="${o.id}" tabindex="0" role="button" aria-label="${escapeHtml(o.name[state.lang==='zh'?1:0])}">${o.shape}</g>`).join('')}</svg>`;
-  stage.querySelectorAll('.organ-region').forEach(node=>{const show=()=>showOrgan(node.dataset.organ);node.addEventListener('mouseenter',show);node.addEventListener('focus',show);node.addEventListener('click',show)});
+  stage.innerHTML=`<svg class="anatomy-svg" viewBox="110 0 804 1536" preserveAspectRatio="none" role="img" aria-label="${escapeHtml(t('tissueTitle'))}"><image href="medical-anatomy.svg" x="0" y="0" width="1024" height="1536" preserveAspectRatio="none"/>${ORGANS.map(o=>`<g class="organ-node" data-organ="${o.id}" tabindex="0" role="button" aria-label="${escapeHtml(o.name[state.lang==='zh'?1:0])}"><circle class="hit-area" cx="${o.x}" cy="${o.y}" r="34"/><circle cx="${o.x}" cy="${o.y}" r="17"/><circle class="pulse" cx="${o.x}" cy="${o.y}" r="17"/></g>`).join('')}</svg>`;
+  stage.querySelectorAll('.organ-node').forEach(node=>{const show=()=>showOrgan(node.dataset.organ);node.addEventListener('mouseenter',show);node.addEventListener('focus',show);node.addEventListener('click',show)});
   showOrgan('lung');
 }
 function showOrgan(id){
   const organ=ORGANS.find(x=>x.id===id),summaries=(state.data.cancerSummary||[]).filter(x=>organ.codes.includes(x.cancer));
-  document.querySelectorAll('.organ-region').forEach(x=>x.classList.toggle('selected',x.dataset.organ===id));
+  document.querySelectorAll('.organ-node').forEach(x=>x.classList.toggle('selected',x.dataset.organ===id));
   const lines=summaries.flatMap(x=>x.cellLines.map(line=>({...line,cancer:x.cancer}))).sort((a,b)=>b.genePairs-a.genePairs);
   $('organCode').textContent=organ.codes.join(' · ');$('organName').textContent=organ.name[state.lang==='zh'?1:0];
   $('organSummary').textContent=`${summaries.reduce((n,x)=>n+x.sampleCount,0)} ${t('samples')} · ${lines.length} ${t('models')} · ${fmt(new Set(lines.flatMap(x=>[`${x.cancer}:${x.name}`])).size?Math.max(...summaries.map(x=>x.genePairs),0):0)} ${t('genePairs')}`;
