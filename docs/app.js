@@ -1,4 +1,4 @@
-const DATA_VERSION='20261002-site-v2';
+const DATA_VERSION='20261003-anatomy-v3';
 const state={data:null,filtered:[],page:1,pageSize:25,samplePage:1,samplePageSize:12,detailCache:new Map(),lang:localStorage.getItem('fusion-language')||'en'};
 const $=id=>document.getElementById(id);
 const escapeHtml=value=>String(value??'').replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));
@@ -28,11 +28,23 @@ async function loadDetail(id){if(state.detailCache.has(id))return state.detailCa
 function renderOverview(){const {counts,meta,samples}=state.data;const cancers=new Set(samples.map(s=>s.cancer).filter(Boolean)),lines=new Set(samples.map(s=>s.cellLine).filter(Boolean));$('runId').textContent=meta.runId;$('runStatus').textContent=t('loaded');$('cancerTypeCount').textContent=fmt(cancers.size);$('cellLineCount').textContent=fmt(lines.size);$('pairCount').textContent=fmt(counts.genePairs);$('breakpointCount').textContent=fmt(counts.breakpoints);$('isoformCount').textContent=fmt(counts.isoforms)}
 
 const ORGANS=[
-  {id:'brain',name:['Brain / neural','脑/神经'],codes:['NB'],x:200,y:60},{id:'blood',name:['Blood','血液'],codes:['B-ALL','LAML','LCML'],x:330,y:95},{id:'lung',name:['Lung','肺'],codes:['LUAD','LUSC'],x:190,y:145},{id:'breast',name:['Breast','乳腺'],codes:['BRCA'],x:330,y:165},{id:'esophagus',name:['Esophagus','食管'],codes:['ESCC'],x:72,y:190},{id:'liver',name:['Liver','肝脏'],codes:['LIHC'],x:330,y:225},{id:'stomach',name:['Stomach','胃'],codes:['STAD'],x:72,y:250},{id:'colon',name:['Colon','结直肠'],codes:['COAD'],x:320,y:285},{id:'pancreas',name:['Pancreas','胰腺'],codes:['PAAD'],x:72,y:310},{id:'kidney',name:['Kidney','肾脏'],codes:['KIRC'],x:330,y:340},{id:'ovary',name:['Ovary / cervix','卵巢/宫颈'],codes:['OV','CESC'],x:75,y:375},{id:'prostate',name:['Prostate','前列腺'],codes:['PRAD'],x:325,y:400},{id:'skin',name:['Skin','皮肤'],codes:['SKCM'],x:72,y:105}
+  {id:'neural',name:['Neural / adrenal','神经/肾上腺'],codes:['NB'],x:603,y:603},
+  {id:'blood',name:['Blood / bone marrow','血液/骨髓'],codes:['B-ALL','LAML','LCML'],x:395,y:1050},
+  {id:'lung',name:['Lung','肺'],codes:['LUAD','LUSC'],x:435,y:423},
+  {id:'breast',name:['Breast','乳腺'],codes:['BRCA'],x:625,y:450},
+  {id:'esophagus',name:['Esophagus','食管'],codes:['ESCC'],x:503,y:303},
+  {id:'liver',name:['Liver','肝脏'],codes:['LIHC'],x:438,y:558},
+  {id:'stomach',name:['Stomach','胃'],codes:['STAD'],x:552,y:584},
+  {id:'colon',name:['Colon / rectum','结直肠'],codes:['COAD'],x:414,y:738},
+  {id:'pancreas',name:['Pancreas','胰腺'],codes:['PAAD'],x:523,y:655},
+  {id:'kidney',name:['Kidney','肾脏'],codes:['KIRC'],x:612,y:645},
+  {id:'ovary',name:['Ovary / cervix','卵巢/宫颈'],codes:['OV','CESC'],x:511,y:900},
+  {id:'prostate',name:['Prostate','前列腺'],codes:['PRAD'],x:511,y:965},
+  {id:'skin',name:['Skin','皮肤'],codes:['SKCM'],x:290,y:505}
 ];
 function renderAnatomy(){
   const stage=$('anatomyStage');
-  stage.innerHTML=`<svg class="anatomy-svg" viewBox="0 0 400 470" role="img" aria-label="${escapeHtml(t('tissueTitle'))}"><g class="body-silhouette"><circle cx="210" cy="50" r="31"/><path d="M170 94 Q210 76 250 94 L270 220 249 286 244 435 213 435 205 300 197 435 166 435 161 286 140 220Z"/><path d="M145 112 L92 252 113 260 169 147M255 112 L308 252 287 260 231 147"/></g>${ORGANS.map(o=>`<g class="organ-node" data-organ="${o.id}" tabindex="0" role="button" aria-label="${escapeHtml(o.name[state.lang==='zh'?1:0])}"><line x1="${o.x<200?o.x+17:o.x-17}" y1="${o.y}" x2="${o.x<200?176:224}" y2="${o.y}"/><circle cx="${o.x}" cy="${o.y}" r="12"/><circle class="pulse" cx="${o.x}" cy="${o.y}" r="12"/><text x="${o.x<200?o.x-20:o.x+20}" y="${o.y+4}" text-anchor="${o.x<200?'end':'start'}">${escapeHtml(o.name[state.lang==='zh'?1:0])}</text></g>`).join('')}</svg>`;
+  stage.innerHTML=`<svg class="anatomy-svg" viewBox="0 0 1024 1536" role="img" aria-label="${escapeHtml(t('tissueTitle'))}"><image href="medical-anatomy.svg" x="0" y="0" width="1024" height="1536" preserveAspectRatio="xMidYMid meet"/>${ORGANS.map(o=>`<g class="organ-node" data-organ="${o.id}" tabindex="0" role="button" aria-label="${escapeHtml(o.name[state.lang==='zh'?1:0])}"><circle class="hit-area" cx="${o.x}" cy="${o.y}" r="34"/><circle cx="${o.x}" cy="${o.y}" r="17"/><circle class="pulse" cx="${o.x}" cy="${o.y}" r="17"/></g>`).join('')}</svg>`;
   stage.querySelectorAll('.organ-node').forEach(node=>{const show=()=>showOrgan(node.dataset.organ);node.addEventListener('mouseenter',show);node.addEventListener('focus',show);node.addEventListener('click',show)});
   showOrgan('lung');
 }
