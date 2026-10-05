@@ -204,6 +204,22 @@
   cursor: pointer;
 }
 
+.iso-actions { margin: 10px 0; }
+.expression-card { padding: 22px; border: 1px solid var(--line); border-radius: 18px; background: var(--panel); box-shadow: var(--shadow); }
+.expression-meta { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; }
+.expression-id { max-width: 850px; margin: 0; overflow-wrap: anywhere; }
+.expression-meta p { margin: 5px 0; }
+.expression-meta label { display: grid; gap: 5px; min-width: 170px; color: var(--muted); font-size: .78rem; font-weight: 700; }
+.expression-meta input { height: 42px; padding: 0 12px; color: var(--ink); border: 1px solid var(--line); border-radius: 9px; background: var(--panel2); }
+.heat-legend { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin: 18px 0 4px; color: var(--muted); font-size: .75rem; }
+.heat-legend i { width: 150px; height: 10px; border-radius: 999px; background: linear-gradient(90deg,color-mix(in srgb,var(--teal) 8%,var(--panel2)),var(--teal)); }
+.expression-heatmap { display: grid; grid-template-columns: repeat(auto-fill,minmax(180px,1fr)); gap: 8px; }
+.heat-cell { position: relative; min-height: 108px; padding: 13px; overflow: hidden; border: 1px solid color-mix(in srgb,var(--teal) 26%,var(--line)); border-radius: 10px; background: color-mix(in srgb,var(--teal) calc(var(--heat-alpha) * 100%),var(--panel2)); }
+.heat-cell strong,.heat-cell span,.heat-cell b,.heat-cell small { position: relative; z-index: 1; display: block; }
+.heat-cell span,.heat-cell small { color: var(--muted); font-size: .72rem; }
+.heat-cell b { margin-top: 7px; color: var(--ink); font-size: 1.12rem; font-variant-numeric: tabular-nums; }
+.expression-note { margin: 18px 0 0; font-size: .78rem; }
+
 @media (max-width: 900px) {
   .metrics { grid-template-columns: repeat(3, 1fr); }
   .controls { grid-template-columns: 1fr 1fr; }
@@ -213,6 +229,8 @@
   .metrics { grid-template-columns: 1fr 1fr; }
   .controls { grid-template-columns: 1fr; }
   .iso-head { align-items: flex-start; flex-direction: column; gap: 2px; }
+  .expression-meta { flex-direction: column; }
+  .expression-meta label { width: 100%; }
 }
 
 .topbar nav a.active { color: var(--ink); }

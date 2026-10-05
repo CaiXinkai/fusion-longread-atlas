@@ -221,6 +221,7 @@ def main():
         SELECT s.sample_id AS id, s.cohort, COALESCE(s.cell_line,'') AS cellLine,
                COALESCE(s.cancer,'') AS cancer, COALESCE(s.project,'') AS project,
                COALESCE(s.platform,'') AS platform, COALESCE(st.data_status,'') AS status,
+               s.total_reads AS totalReads, s.mapped_reads AS mappedReads,
                (SELECT COUNT(*) FROM gene_pair_sample_call c WHERE c.sample_id=s.sample_id AND c.run_id=?) AS genePairs,
                (SELECT COUNT(*) FROM breakpoint_sample_call c WHERE c.sample_id=s.sample_id AND c.run_id=?) AS breakpoints,
                (SELECT COUNT(*) FROM isoform_sample_call c WHERE c.sample_id=s.sample_id AND c.run_id=?) AS isoforms
@@ -254,12 +255,27 @@ def main():
         SELECT c.gene_pair_id, c.sample_id AS sampleId, s.cohort,
                COALESCE(s.cell_line,'') AS cellLine, COALESCE(s.cancer,'') AS cancer,
                COALESCE(s.platform,'') AS platform, c.sample_support_reads AS reads,
+               s.mapped_reads AS mappedReads,
                c.high_confidence_reason AS reason
         FROM gene_pair_sample_call c JOIN sample s ON s.sample_id=c.sample_id
         WHERE c.run_id=? ORDER BY c.gene_pair_id, c.sample_support_reads DESC
     """, (run_id,)):
         row["platform"] = platform_map.get(row["sampleId"], row["platform"])
+        row["ffpm"] = round(row["reads"] * 1_000_000 / row["mappedReads"], 6) if row.get("mappedReads") else None
         observations[row.pop("gene_pair_id")].append(row)
+
+    isoform_observations = defaultdict(list)
+    for row in rows(connection, """
+        SELECT c.isoform_id, c.sample_id AS sampleId,
+               COALESCE(s.cell_line,'') AS cellLine, COALESCE(s.cancer,'') AS cancer,
+               COALESCE(s.platform,'') AS platform, c.sample_support_reads AS reads,
+               s.mapped_reads AS mappedReads
+        FROM isoform_sample_call c JOIN sample s ON s.sample_id=c.sample_id
+        WHERE c.run_id=? ORDER BY c.isoform_id, c.sample_support_reads DESC
+    """, (run_id,)):
+        row["platform"] = platform_map.get(row["sampleId"], row["platform"])
+        row["ffpm"] = round(row["reads"] * 1_000_000 / row["mappedReads"], 6) if row.get("mappedReads") else None
+        isoform_observations[row.pop("isoform_id")].append(row)
 
     isoforms = defaultdict(list)
     for row in rows(connection, """
@@ -273,7 +289,9 @@ def main():
         JOIN sample s ON s.sample_id=c.sample_id
         GROUP BY i.isoform_id ORDER BY supportReads DESC
     """, (run_id,)):
-        isoforms[row.pop("breakpoint_id")].append(row)
+        breakpoint_id = row.pop("breakpoint_id")
+        row["expression"] = isoform_observations.get(row["id"], [])
+        isoforms[breakpoint_id].append(row)
 
     breakpoints = defaultdict(list)
     for row in rows(connection, """
@@ -347,7 +365,7 @@ def main():
         ORDER BY partner_count DESC
     """, (run_id,))
     payload = {
-        "meta": {"title": "Fusion Long-read Atlas", "runId": run_id,
+        "meta": {"title": "Pan-Cancer Fusion RNA Isoform Atlas", "runId": run_id,
                  "databaseSchema": run["schema_version"],
                  "exportedAt": datetime.now(timezone.utc).isoformat(),
                  "detailShards": 64,
