@@ -1,18 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 528 480" role="img" aria-labelledby="title">
-  <title id="title">Pan-Cancer Fusion RNA Isoform Atlas</title>
-  <defs>
-    <linearGradient id="fusion-stroke" x1="10" y1="218" x2="501" y2="218" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#2878B5"/>
-      <stop offset=".5" stop-color="#2878B5"/>
-      <stop offset=".5" stop-color="#D65F5F"/>
-      <stop offset="1" stop-color="#D65F5F"/>
-    </linearGradient>
-  </defs>
-  <path d="M18.5 227C71.2 177.6 123.8 274.9 176.5 227c52.7-47.9 105.3-49.4 158 0 52.7 49.4 105.3 47.9 158 0" fill="none" stroke="url(#fusion-stroke)" stroke-width="17.1" stroke-linecap="round"/>
-  <circle cx="18" cy="226.5" r="18" fill="#2878B5"/>
-  <circle cx="492.5" cy="222.5" r="17.5" fill="#D65F5F"/>
-  <text x="157.5" y="162" fill="#163E64" font-family="Noto Sans JP,Arial,sans-serif" font-size="128" font-weight="900">P</text>
-  <text x="252.6" y="162" fill="#B72F2F" font-family="Noto Sans JP,Arial,sans-serif" font-size="128" font-weight="900">C</text>
-  <text x="88.5" y="371" fill="#B72F2F" font-family="Noto Sans JP,Arial,sans-serif" font-size="128" font-weight="900">FR</text>
-  <text x="270.7" y="371" fill="#163E64" font-family="Noto Sans JP,Arial,sans-serif" font-size="128" font-weight="900">IA</text>
-</svg>
+<svg width="450" height="419" viewBox="0 0 450 419" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title"><title id="title">Pan-Cancer Fusion RNA Isoform Atlas</title><g transform="translate(-1820 -879)"><text fill="#24AC8F" font-family="Microsoft YaHei,Microsoft YaHei_MSFontService,sans-serif" font-weight="700" font-size="110" transform="matrix(1 0 0 1 1949.1 1019)">P</text><text fill="#163E64" font-family="Microsoft YaHei,Microsoft YaHei_MSFontService,sans-serif" font-weight="700" font-size="110" transform="matrix(1 0 0 1 2026.33 1019)">C</text><text fill="#163E64" font-family="Microsoft YaHei,Microsoft YaHei_MSFontService,sans-serif" font-weight="700" font-size="110" transform="matrix(1 0 0 1 2105.28 1019)"> </text><text fill="#24AC8F" font-family="Microsoft YaHei,Microsoft YaHei_MSFontService,sans-serif" font-weight="700" font-size="110" transform="matrix(1 0 0 1 1888.49 1206)">FR</text><text fill="#163E64" font-family="Microsoft YaHei,Microsoft YaHei_MSFontService,sans-serif" font-weight="700" font-size="110" transform="matrix(1 0 0 1 2036.65 1206)">IA</text><text fill="#163E64" font-family="Microsoft YaHei,Microsoft YaHei_MSFontService,sans-serif" font-weight="700" font-size="110" transform="matrix(1 0 0 1 2165.9 1206)"> </text><path d="M1854 1069.44C1859.81 1064.37 1865.63 1059.29 1880.83 1061.54 1896.03 1063.8 1927.56 1083.55 1945.22 1082.99 1962.88 1082.42 1974.51 1063.99 1986.8 1058.16 1999.1 1052.33 2009.05 1050.16 2019 1048" stroke="#163E64" stroke-width="27.5" stroke-miterlimit="8" fill="none" fill-rule="evenodd"/><path d="M2219 1065.09C2211 1076.42 2203 1087.74 2189.21 1093.3 2175.41 1098.85 2153.16 1102.13 2136.24 1098.42 2119.32 1094.72 2101.11 1078.62 2087.69 1071.08 2074.26 1063.53 2065.8 1056.97 2055.69 1053.13 2045.58 1049.28 2036.29 1048.64 2027 1048" stroke="#24AC8F" stroke-width="27.5" stroke-miterlimit="8" fill="none" fill-rule="evenodd"/><path d="M1820 1074C1820 1059.64 1831.64 1048 1846 1048 1860.36 1048 1872 1059.64 1872 1074 1872 1088.36 1860.36 1100 1846 1100 1831.64 1100 1820 1088.36 1820 1074Z" fill="#163E64" fill-rule="evenodd"/><path d="M2193 1057C2193 1042.64 2204.86 1031 2219.5 1031 2234.14 1031 2246 1042.64 2246 1057 2246 1071.36 2234.14 1083 2219.5 1083 2204.86 1083 2193 1071.36 2193 1057Z" fill="#24AC8F" fill-rule="evenodd"/></g></svg>

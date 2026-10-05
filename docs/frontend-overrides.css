@@ -1,4 +1,4 @@
-.brand-logo{width:42px;height:42px;object-fit:contain;flex:0 0 auto}.brand>strong{display:block;max-width:290px;font-size:.93rem;line-height:1.15;letter-spacing:-.01em}.brand-mark{display:none}
+.brand-logo{width:64px;height:60px;object-fit:contain;flex:0 0 auto}.brand>strong{display:block;max-width:290px;font-size:.96rem;line-height:1.15;letter-spacing:-.01em}.brand-mark{display:none}
 
 .metrics {
   grid-template-columns: repeat(5, 1fr);
@@ -306,4 +306,4 @@
 .organ-lines b { color: var(--teal); font-variant-numeric: tabular-nums; }
 
 @media(max-width:900px){.anatomy-layout{grid-template-columns:1fr;grid-template-rows:auto;height:auto}.anatomy-stage,.organ-panel{min-height:0}.anatomy-stage{padding:12px}.organ-panel{height:auto;padding:22px}.topbar{gap:12px}}
-@media(max-width:600px){.anatomy-stage{display:grid;min-height:690px}.anatomy-svg{width:min(90%,340px);height:660px}.organ-panel{min-height:640px}.organ-lines{max-height:500px}.normal-heading{align-items:flex-start;flex-direction:column}.normal-tag{max-width:180px}.page-hero{padding-top:52px}.detail-page-head h1{font-size:2rem}.text-button{margin-left:auto}.topbar .brand{margin-right:0}}
+@media(max-width:600px){.brand-logo{width:52px;height:49px}.anatomy-stage{display:grid;min-height:690px}.anatomy-svg{width:min(90%,340px);height:660px}.organ-panel{min-height:640px}.organ-lines{max-height:500px}.normal-heading{align-items:flex-start;flex-direction:column}.normal-tag{max-width:180px}.page-hero{padding-top:52px}.detail-page-head h1{font-size:2rem}.text-button{margin-left:auto}.topbar .brand{margin-right:0}}
