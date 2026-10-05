@@ -211,6 +211,9 @@
 .expression-meta p { margin: 5px 0; }
 .expression-meta label { display: grid; gap: 5px; min-width: 170px; color: var(--muted); font-size: .78rem; font-weight: 700; }
 .expression-meta input { height: 42px; padding: 0 12px; color: var(--ink); border: 1px solid var(--line); border-radius: 9px; background: var(--panel2); }
+.expression-settings { display: grid; grid-template-columns: minmax(190px,1fr) minmax(150px,.7fr); gap: 10px; min-width: 380px; }
+.expression-settings label { display: grid; gap: 5px; color: var(--muted); font-size: .78rem; font-weight: 700; }
+.expression-settings select { height: 42px; padding: 0 10px; color: var(--ink); border: 1px solid var(--line); border-radius: 9px; background: var(--panel2); }
 .heat-legend { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin: 18px 0 4px; color: var(--muted); font-size: .75rem; }
 .heat-legend i { width: 150px; height: 10px; border-radius: 999px; background: linear-gradient(90deg,color-mix(in srgb,var(--teal) 8%,var(--panel2)),var(--teal)); }
 .expression-heatmap { display: grid; grid-template-columns: repeat(auto-fill,minmax(180px,1fr)); gap: 8px; }
@@ -256,6 +259,7 @@
   .iso-head { align-items: flex-start; flex-direction: column; gap: 2px; }
   .expression-meta { flex-direction: column; }
   .expression-meta label { width: 100%; }
+  .expression-settings { grid-template-columns: 1fr; min-width: 0; width: 100%; }
   .expression-tools { grid-template-columns: 1fr; }
   .expression-tools>.search { grid-column: auto; }
 }
