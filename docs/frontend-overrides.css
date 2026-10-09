@@ -296,7 +296,7 @@
 .organ-node { color: var(--muted); outline: none; cursor: pointer; }
 .organ-node .organ-art { opacity: 0; pointer-events: none; transition: opacity .28s ease, filter .28s ease, transform .28s ease; transform-box: fill-box; transform-origin: center; }
 .organ-node .hit-area { fill: transparent; stroke: none; }
-.organ-node:hover .organ-art,.organ-node:focus .organ-art,.organ-node.selected .organ-art { opacity: 1; filter: drop-shadow(0 8px 9px rgb(15 57 73 / .22)); transform: scale(1.04); }
+.organ-node.selected .organ-art { opacity: 1; filter: drop-shadow(0 8px 9px rgb(15 57 73 / .22)); transform: scale(1.04); }
 .organ-panel { display: flex; flex-direction: column; height: 100%; padding: 30px; overflow: hidden; }
 .organ-panel h3 { margin: 0; font-size: 1.8rem; }
 .organ-lines { display: grid; align-content: start; gap: 7px; flex: 1; min-height: 0; margin-top: 22px; overflow: auto; }

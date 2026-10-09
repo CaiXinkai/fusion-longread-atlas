@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 320 320">
+<title>前列腺</title>
+<defs>
+<linearGradient id="gland" x1="15%" y1="10%" x2="85%" y2="95%"><stop stop-color="#ffe1d3"/><stop offset=".5" stop-color="#f5bfb9"/><stop offset="1" stop-color="#eaa4af"/></linearGradient>
+<radialGradient id="light" cx="35%" cy="25%" r="75%"><stop stop-color="#fff2e6" stop-opacity=".55"/><stop offset="1" stop-color="#fff2e6" stop-opacity="0"/></radialGradient>
+<linearGradient id="urethra" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#f6d9ce"/><stop offset=".5" stop-color="#fff1e3"/><stop offset="1" stop-color="#eac0bd"/></linearGradient>
+</defs>
+<g opacity=".84">
+<path d="M151 50 Q160 46 169 50 L170 112 L173 269 Q160 277 147 269 L150 112 Z" fill="url(#urethra)"/>
+<path d="M160 101 C136 83 95 87 72 115 C50 142 57 179 82 201 C105 222 133 235 160 243 C187 235 215 222 238 201 C263 179 270 142 248 115 C225 87 184 83 160 101 Z" fill="url(#gland)"/>
+<path d="M160 101 C136 83 95 87 72 115 C50 142 57 179 82 201 C105 222 133 235 160 243 C187 235 215 222 238 201 C263 179 270 142 248 115 C225 87 184 83 160 101 Z" fill="url(#light)"/>
+<path d="M160 110 C153 147 154 198 160 234" stroke="#d98c9d" stroke-width="3" opacity=".3" fill="none" stroke-linecap="round"/>
+<g fill="none" stroke="#dc99a6" stroke-width="2" opacity=".22" stroke-linecap="round">
+<path d="M151 161 Q125 122 91 133 M151 178 Q119 150 85 166 M153 196 Q126 188 105 207"/>
+<path d="M169 161 Q195 122 229 133 M169 178 Q201 150 235 166 M167 196 Q194 188 215 207"/>
+</g>
+<path d="M89 114 Q114 99 139 107" fill="none" stroke="#fff4e8" stroke-width="6" opacity=".35" stroke-linecap="round"/>
+</g></svg>
