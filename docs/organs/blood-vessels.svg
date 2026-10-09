@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="480" viewBox="360 172 304 174">
+<title>颈部血管</title>
+<defs>
+<linearGradient id="artery" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ffd0d4"/><stop offset="1" stop-color="#ef9eaa"/></linearGradient>
+<linearGradient id="vein" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#d5e8ff"/><stop offset="1" stop-color="#93b8de"/></linearGradient>
+</defs>
+<g fill="none" stroke-linecap="round" stroke-linejoin="round" opacity=".82">
+<g stroke="url(#vein)" stroke-width="9">
+<path d="M475 225 C485 243 478 275 472 295 C470 307 481 320 494 333"/>
+<path d="M542 198 C533 223 541 255 550 281 C555 296 553 312 539 330"/>
+<path d="M472 304 C435 307 404 319 370 334"/>
+<path d="M552 305 C590 308 624 320 654 335"/>
+</g>
+<g stroke="url(#artery)" stroke-width="8">
+<path d="M516 185 C524 216 520 249 530 280 C535 298 531 317 525 336"/>
+<path d="M487 232 C479 252 478 277 485 295 C489 309 495 321 502 335"/>
+<path d="M486 311 C472 301 454 304 438 308 C412 315 390 328 374 339"/>
+<path d="M533 315 C549 303 567 305 586 310 C612 317 636 329 650 339"/>
+</g>
+<g stroke="#fff5f6" stroke-width="2" opacity=".35">
+<path d="M516 188 C523 218 520 249 530 280"/>
+<path d="M487 234 C480 252 479 275 485 295"/>
+</g>
+</g></svg>

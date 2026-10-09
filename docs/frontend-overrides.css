@@ -294,10 +294,9 @@
 .anatomy-base { transition: opacity .28s ease, filter .28s ease; }
 .anatomy-stage.has-selection .anatomy-base { opacity: .22; filter: saturate(.2) brightness(1.1); }
 .organ-node { color: var(--muted); outline: none; cursor: pointer; }
-.organ-node .organ-focus { opacity: 0; pointer-events: none; transition: opacity .28s ease, filter .28s ease; }
-.organ-node .hit-area { fill: transparent; stroke: transparent; stroke-width: 5; transition: stroke .2s ease; }
-.organ-node:hover .organ-focus,.organ-node:focus .organ-focus,.organ-node.selected .organ-focus { opacity: 1; filter: drop-shadow(0 8px 9px rgb(15 57 73 / .2)); }
-.organ-node:hover .hit-area,.organ-node:focus .hit-area,.organ-node.selected .hit-area { stroke: color-mix(in srgb,var(--teal) 58%,transparent); }
+.organ-node .organ-art { opacity: 0; pointer-events: none; transition: opacity .28s ease, filter .28s ease, transform .28s ease; transform-box: fill-box; transform-origin: center; }
+.organ-node .hit-area { fill: transparent; stroke: none; }
+.organ-node:hover .organ-art,.organ-node:focus .organ-art,.organ-node.selected .organ-art { opacity: 1; filter: drop-shadow(0 8px 9px rgb(15 57 73 / .22)); transform: scale(1.04); }
 .organ-panel { display: flex; flex-direction: column; height: 100%; padding: 30px; overflow: hidden; }
 .organ-panel h3 { margin: 0; font-size: 1.8rem; }
 .organ-lines { display: grid; align-content: start; gap: 7px; flex: 1; min-height: 0; margin-top: 22px; overflow: auto; }
