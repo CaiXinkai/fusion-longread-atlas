@@ -291,12 +291,13 @@
 .anatomy-stage,.organ-panel { min-height: 0; border: 1px solid var(--line); border-radius: 20px; background: var(--panel); }
 .anatomy-stage { display: grid; place-items: center; overflow: hidden; }
 .anatomy-svg { width: min(82%,390px); height: 92%; }
-.organ-node { color: var(--muted); outline: none; }
-.organ-node .hit-area { fill: transparent; stroke: none; }
-.organ-node circle:not(.pulse):not(.hit-area) { fill: color-mix(in srgb,var(--teal) 18%,transparent); stroke: color-mix(in srgb,var(--teal) 58%,transparent); stroke-width: 5; }
-.organ-node .pulse { fill: none; stroke: color-mix(in srgb,var(--teal) 28%,transparent); stroke-width: 3; opacity: 0; }
-.organ-node:hover circle:not(.pulse):not(.hit-area),.organ-node:focus circle:not(.pulse):not(.hit-area),.organ-node.selected circle:not(.pulse):not(.hit-area) { fill: color-mix(in srgb,var(--teal) 34%,transparent); stroke: color-mix(in srgb,var(--teal) 72%,transparent); }
-.organ-node:hover .pulse,.organ-node:focus .pulse,.organ-node.selected .pulse { opacity: .55; }
+.anatomy-base { transition: opacity .28s ease, filter .28s ease; }
+.anatomy-stage.has-selection .anatomy-base { opacity: .22; filter: saturate(.2) brightness(1.1); }
+.organ-node { color: var(--muted); outline: none; cursor: pointer; }
+.organ-node .organ-focus { opacity: 0; pointer-events: none; transition: opacity .28s ease, filter .28s ease; }
+.organ-node .hit-area { fill: transparent; stroke: transparent; stroke-width: 5; transition: stroke .2s ease; }
+.organ-node:hover .organ-focus,.organ-node:focus .organ-focus,.organ-node.selected .organ-focus { opacity: 1; filter: drop-shadow(0 8px 9px rgb(15 57 73 / .2)); }
+.organ-node:hover .hit-area,.organ-node:focus .hit-area,.organ-node.selected .hit-area { stroke: color-mix(in srgb,var(--teal) 58%,transparent); }
 .organ-panel { display: flex; flex-direction: column; height: 100%; padding: 30px; overflow: hidden; }
 .organ-panel h3 { margin: 0; font-size: 1.8rem; }
 .organ-lines { display: grid; align-content: start; gap: 7px; flex: 1; min-height: 0; margin-top: 22px; overflow: auto; }
