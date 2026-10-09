@@ -291,9 +291,10 @@
 .anatomy-stage,.organ-panel { min-height: 0; border: 1px solid var(--line); border-radius: 20px; background: var(--panel); }
 .anatomy-stage { display: grid; place-items: center; overflow: hidden; }
 .anatomy-svg { width: min(82%,390px); height: 92%; }
-.anatomy-base { opacity: .3; filter: grayscale(1) saturate(0) brightness(1.16); transition: opacity .28s ease, filter .28s ease; }
-.anatomy-stage.has-selection .anatomy-base { opacity: .12; filter: grayscale(1) saturate(0) brightness(1.22); }
-.organ-node { color: var(--muted); outline: none; }
+.anatomy-base { opacity: .58; filter: grayscale(1) saturate(0) brightness(1.08); transition: opacity .28s ease, filter .28s ease; }
+.anatomy-stage.has-selection .anatomy-base { opacity: .2; filter: grayscale(1) saturate(0) brightness(1.16); }
+.organ-node { color: var(--muted); outline: none; opacity: 0; transition: opacity .24s ease; }
+.anatomy-stage.organs-ready .organ-node { opacity: 1; }
 .organ-node.is-context { pointer-events: none; }
 .organ-node.is-interactive { cursor: pointer; }
 .organ-node .organ-art { opacity: 1; pointer-events: none; transition: opacity .28s ease, filter .28s ease, transform .28s ease; transform-box: fill-box; transform-origin: center; }

@@ -1,4 +1,4 @@
-const DATA_VERSION='20261009-anatomy-organs-v5';
+const DATA_VERSION='20261009-anatomy-organs-v6';
 const state={data:null,filtered:[],page:1,pageSize:25,samplePage:1,samplePageSize:12,detailCache:new Map(),lang:localStorage.getItem('fusion-language')||'en'};
 const $=id=>document.getElementById(id);
 const escapeHtml=value=>String(value??'').replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));
@@ -61,8 +61,11 @@ const ORGANS=[
 ].map(o=>({...o,x:o.art[0]+o.art[2]/2,y:o.art[1]+o.art[3]/2,rx:o.art[2]/2,ry:o.art[3]/2}));
 function renderAnatomy(){
   const stage=$('anatomyStage');
-  const layers=[...ORGANS].sort((a,b)=>Number(Boolean(a.codes.length))-Number(Boolean(b.codes.length)));
+  const layers=ORGANS.filter(o=>o.codes.length);
+  stage.classList.remove('organs-ready');
   stage.innerHTML=`<svg class="anatomy-svg" viewBox="110 0 804 1536" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeHtml(t('tissueTitle'))}"><image class="anatomy-base" href="medical_anatomy_with_skin.svg?v=${DATA_VERSION}" x="0" y="0" width="1024" height="1536" preserveAspectRatio="none"/>${layers.map(o=>`<g class="organ-node${o.codes.length?' is-interactive':' is-context'}" data-organ="${o.id}" ${o.codes.length?`tabindex="0" role="button" aria-label="${escapeHtml(o.name[state.lang==='zh'?1:0])}"`:''}><image class="organ-art" href="organs/${o.asset}?v=${DATA_VERSION}" x="${o.art[0]}" y="${o.art[1]}" width="${o.art[2]}" height="${o.art[3]}" preserveAspectRatio="xMidYMid meet"/><ellipse class="hit-area" cx="${o.x}" cy="${o.y}" rx="${Math.max(o.rx,28)}" ry="${Math.max(o.ry,28)}"/></g>`).join('')}</svg>`;
+  const organImages=[...stage.querySelectorAll('.organ-art')];
+  Promise.all(organImages.map(image=>image.complete?Promise.resolve():new Promise(resolve=>{image.addEventListener('load',resolve,{once:true});image.addEventListener('error',resolve,{once:true})}))).then(()=>requestAnimationFrame(()=>stage.classList.add('organs-ready')));
   stage.querySelectorAll('.organ-node.is-interactive').forEach(node=>{const toggle=()=>node.classList.contains('selected')?clearOrgan():showOrgan(node.dataset.organ);node.addEventListener('click',toggle);node.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();toggle()}})});
 }
 function clearOrgan(){
