@@ -1,4 +1,4 @@
-const DATA_VERSION='20261009-anatomy-organs-v3';
+const DATA_VERSION='20261009-anatomy-organs-v4';
 const state={data:null,filtered:[],page:1,pageSize:25,samplePage:1,samplePageSize:12,detailCache:new Map(),lang:localStorage.getItem('fusion-language')||'en'};
 const $=id=>document.getElementById(id);
 const escapeHtml=value=>String(value??'').replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));
@@ -37,16 +37,16 @@ function renderOverview(){const {counts,meta,samples}=state.data;const cancers=n
 const ORGANS=[
   {id:'neural',name:['Neural / adrenal','神经/肾上腺'],codes:['NB'],x:603,y:603,rx:58,ry:50,asset:'adrenal.svg',art:[555,550,96,96]},
   {id:'blood',name:['Blood / vasculature','血液/血管'],codes:['B-ALL','LAML','LCML'],x:600,y:245,rx:55,ry:42,asset:'blood-vessels.svg',art:[360,172,304,174]},
-  {id:'lung',name:['Lung','肺'],codes:['LUAD','LUSC'],x:475,y:423,rx:112,ry:118,asset:'lung.svg',art:[350,310,250,250]},
+  {id:'lung',name:['Lung','肺'],codes:['LUAD','LUSC'],x:475,y:423,rx:160,ry:135,asset:'lung.svg',art:[315,285,320,320]},
   {id:'breast',name:['Breast','乳腺'],codes:['BRCA'],x:625,y:450,rx:62,ry:58,asset:'breast.svg',art:[570,395,110,110]},
   {id:'esophagus',name:['Esophagus','食管'],codes:['ESCC'],x:503,y:303,rx:34,ry:86,asset:'esophagus.svg',art:[463,220,80,160]},
-  {id:'liver',name:['Liver','肝脏'],codes:['LIHC'],x:438,y:558,rx:88,ry:62,asset:'liver.svg',art:[348,488,180,140]},
+  {id:'liver',name:['Liver','肝脏'],codes:['LIHC'],x:445,y:558,rx:125,ry:90,asset:'liver.svg',art:[320,430,250,250]},
   {id:'stomach',name:['Stomach','胃'],codes:['STAD'],x:552,y:584,rx:55,ry:64,asset:'stomach.svg',art:[497,520,110,130]},
-  {id:'colon',name:['Colon / rectum','结直肠'],codes:['COAD'],x:475,y:738,rx:105,ry:112,asset:'colon.svg',art:[365,625,220,225]},
+  {id:'colon',name:['Colon / rectum','结直肠'],codes:['COAD'],x:475,y:742,rx:160,ry:145,asset:'colon.svg',art:[315,580,320,320]},
   {id:'pancreas',name:['Pancreas','胰腺'],codes:['PAAD'],x:523,y:655,rx:82,ry:38,asset:'pancreas.svg',art:[440,610,166,90]},
-  {id:'kidney',name:['Kidney','肾脏'],codes:['KIRC'],x:568,y:645,rx:88,ry:72,asset:'kidney.svg',art:[478,570,180,150]},
-  {id:'ovary',name:['Ovary / cervix','卵巢/宫颈'],codes:['OV','CESC'],x:511,y:900,rx:82,ry:60,asset:'ovary.svg',art:[431,835,160,130]},
-  {id:'prostate',name:['Prostate','前列腺'],codes:['PRAD'],x:511,y:965,rx:46,ry:42,asset:'prostate.svg',art:[459,914,104,104]},
+  {id:'kidney',name:['Kidney','肾脏'],codes:['KIRC'],x:615,y:644,rx:58,ry:76,asset:'kidney.svg',art:[555,568,120,150]},
+  {id:'ovary',name:['Ovary / cervix','卵巢/宫颈'],codes:['OV','CESC'],x:511,y:900,rx:52,ry:38,asset:'ovary.svg',art:[459,862,104,76]},
+  {id:'prostate',name:['Prostate','前列腺'],codes:['PRAD'],x:511,y:982,rx:38,ry:40,asset:'prostate.svg',art:[471,938,80,88]},
   {id:'skin',name:['Skin','皮肤'],codes:['SKCM'],x:306,y:497,rx:48,ry:102,asset:'skin.svg',art:[258,395,96,204]}
 ];
 function renderAnatomy(){
