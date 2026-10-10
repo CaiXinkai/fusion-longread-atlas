@@ -137,6 +137,20 @@ CREATE TABLE isoform_sample_call (
     PRIMARY KEY (run_id, sample_id, isoform_id)
 );
 
+CREATE TABLE isoform_sequence (
+    isoform_id TEXT PRIMARY KEY REFERENCES isoform(isoform_id) ON DELETE CASCADE,
+    sequence_id TEXT NOT NULL UNIQUE,
+    sample_id TEXT NOT NULL REFERENCES sample(sample_id),
+    nr_isoform_id TEXT NOT NULL,
+    sequence_type TEXT NOT NULL CHECK (sequence_type IN ('READ_CONSENSUS', 'SINGLE_READ')),
+    consensus_method TEXT NOT NULL,
+    support_reads INTEGER NOT NULL CHECK (support_reads >= 1),
+    sequence_length INTEGER NOT NULL CHECK (sequence_length >= 1),
+    breakpoint_offset INTEGER,
+    breakpoint_mapping_method TEXT NOT NULL,
+    sequence TEXT NOT NULL
+);
+
 CREATE TABLE hotspot_gene (
     run_id TEXT NOT NULL REFERENCES pipeline_run(run_id) ON DELETE CASCADE,
     gene TEXT NOT NULL,
@@ -185,6 +199,7 @@ CREATE INDEX idx_isoform_splice_type ON isoform(splice_type);
 CREATE INDEX idx_gp_call_sample ON gene_pair_sample_call(sample_id);
 CREATE INDEX idx_bp_call_sample ON breakpoint_sample_call(sample_id);
 CREATE INDEX idx_iso_call_sample ON isoform_sample_call(sample_id);
+CREATE INDEX idx_isoform_sequence_sample ON isoform_sequence(sample_id);
 CREATE INDEX idx_excluded_call_sample ON excluded_call(sample_id);
 CREATE INDEX idx_excluded_call_category ON excluded_call(exclusion_category);
 

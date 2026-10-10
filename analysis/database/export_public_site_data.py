@@ -277,6 +277,22 @@ def main():
         row["ffpm"] = round(row["reads"] * 1_000_000 / row["mappedReads"], 6) if row.get("mappedReads") else None
         isoform_observations[row.pop("isoform_id")].append(row)
 
+    isoform_sequences = {}
+    if connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='isoform_sequence'").fetchone():
+        for row in rows(connection, """
+            SELECT isoform_id, sequence_id, sample_id, nr_isoform_id, sequence_type,
+                   consensus_method, support_reads, sequence_length,
+                   breakpoint_offset, breakpoint_mapping_method, sequence
+            FROM isoform_sequence
+        """):
+            isoform_sequences[row.pop("isoform_id")] = {
+                "id": row["sequence_id"], "sampleId": row["sample_id"],
+                "nrIsoformId": row["nr_isoform_id"], "type": row["sequence_type"],
+                "method": row["consensus_method"], "supportReads": row["support_reads"],
+                "length": row["sequence_length"], "breakpointOffset": row["breakpoint_offset"],
+                "breakpointMapping": row["breakpoint_mapping_method"], "bases": row["sequence"],
+            }
+
     isoforms = defaultdict(list)
     for row in rows(connection, """
         SELECT i.breakpoint_id, i.isoform_id AS id, i.splice_type AS spliceType,
@@ -291,6 +307,7 @@ def main():
     """, (run_id,)):
         breakpoint_id = row.pop("breakpoint_id")
         row["expression"] = isoform_observations.get(row["id"], [])
+        row["sequence"] = isoform_sequences.get(row["id"])
         isoforms[breakpoint_id].append(row)
 
     breakpoints = defaultdict(list)
