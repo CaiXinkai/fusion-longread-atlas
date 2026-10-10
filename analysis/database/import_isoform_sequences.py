@@ -246,6 +246,50 @@ def rescue_by_breakpoint_motif(connection, flank=12):
     return rescued
 
 
+def flag_ambiguous_junction_motifs(connection, flank=12):
+    """Remove asserted offsets from consensuses containing repeated junctions."""
+    trusted = defaultdict(list)
+    for row in connection.execute("""SELECT i.breakpoint_id, s.isoform_id,
+               s.support_reads, s.breakpoint_offset, s.sequence
+               FROM isoform_sequence s JOIN isoform i USING (isoform_id)
+               WHERE s.breakpoint_mapping_method IN
+               ('ALIGNMENT_PROJECTED', 'EXACT_SINGLE_READ')"""):
+        breakpoint_id, isoform_id, support, boundary, sequence = row
+        if boundary is not None and boundary >= flank and boundary + flank <= len(sequence):
+            trusted[breakpoint_id].append(
+                (sequence[boundary-flank:boundary+flank].upper(), integer(support), isoform_id)
+            )
+    anchors = {}
+    for breakpoint_id, observations in trusted.items():
+        grouped = defaultdict(list)
+        for motif, support, isoform_id in observations:
+            grouped[motif].append((support, isoform_id))
+        motif, evidence = max(grouped.items(), key=lambda item: (sum(x[0] for x in item[1]), len(item[1])))
+        if len({isoform_id for _, isoform_id in evidence}) >= 2:
+            anchors[breakpoint_id] = motif
+
+    flagged, previously_located = 0, 0
+    candidates = connection.execute("""SELECT i.breakpoint_id, s.isoform_id,
+                  s.breakpoint_offset, s.sequence
+                  FROM isoform_sequence s JOIN isoform i USING (isoform_id)""").fetchall()
+    for breakpoint_id, isoform_id, boundary, sequence in candidates:
+        motif = anchors.get(breakpoint_id)
+        if not motif:
+            continue
+        reverse_motif = reverse_complement(motif)
+        forward_count = sequence.upper().count(motif)
+        reverse_count = 0 if reverse_motif == motif else sequence.upper().count(reverse_motif)
+        if forward_count + reverse_count <= 1:
+            continue
+        previously_located += boundary is not None
+        connection.execute("""UPDATE isoform_sequence
+                              SET breakpoint_offset=NULL,
+                                  breakpoint_mapping_method='AMBIGUOUS_MULTIPLE_JUNCTION_MOTIFS'
+                              WHERE isoform_id=?""", (isoform_id,))
+        flagged += 1
+    return flagged, previously_located
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--database", default="analysis/database/fusion_longread_core.sqlite")
@@ -350,12 +394,15 @@ def main():
         inserted += 1
     rescued = rescue_by_breakpoint_motif(connection)
     located += rescued
+    ambiguous, ambiguous_located = flag_ambiguous_junction_motifs(connection)
+    located -= ambiguous_located
     connection.commit()
     connection.close()
     print(f"Imported isoform sequences: {inserted:,}")
     print(f"Breakpoint offsets located: {located:,}")
     print(f"Breakpoint offsets unresolved: {inserted - located:,}")
     print(f"Breakpoint offsets rescued by motif: {rescued:,}")
+    print(f"Ambiguous multiple-junction consensuses: {ambiguous:,}")
 
 
 if __name__ == "__main__":
