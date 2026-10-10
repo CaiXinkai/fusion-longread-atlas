@@ -7,6 +7,8 @@ import csv
 import gzip
 import re
 import sqlite3
+import subprocess
+import tempfile
 from collections import defaultdict
 from pathlib import Path
 
@@ -19,7 +21,8 @@ def rows(path):
 
 
 def fasta(path):
-    with gzip.open(path, "rt", encoding="utf-8") as handle:
+    opener = gzip.open if str(path).endswith(".gz") else open
+    with opener(path, "rt", encoding="utf-8") as handle:
         header, parts = None, []
         for line in handle:
             line = line.strip()
@@ -31,6 +34,82 @@ def fasta(path):
                 parts.append(line)
         if header is not None:
             yield header, "".join(parts)
+
+
+def selected_fasta(path, wanted):
+    return {name: sequence for name, sequence in fasta(path) if name in wanted}
+
+
+def cigar_boundary(cigar, query_start, target_start, query_boundary):
+    """Project a zero-based query boundary through a minimap2 cg CIGAR.
+
+    A boundary inside an insertion relative to the consensus is deliberately
+    rejected because it has no unique target coordinate.
+    """
+    query_pos, target_pos = query_start, target_start
+    for length_text, operation in re.findall(r"(\d+)([MIDNSHP=X])", cigar):
+        length = int(length_text)
+        consumes_query = operation in "MI=S X".replace(" ", "")
+        consumes_target = operation in "MDN=X"
+        if consumes_query and query_pos <= query_boundary <= query_pos + length:
+            if not consumes_target:
+                return None
+            return target_pos + (query_boundary - query_pos)
+        if consumes_query:
+            query_pos += length
+        if consumes_target:
+            target_pos += length
+    return None
+
+
+def alignment_projections(rows_by_feature, sequences, raw_sequences, raw_offsets, minimap2):
+    if not minimap2:
+        return {}
+    token_by_feature = {feature_id: f"seq{i}" for i, feature_id in enumerate(rows_by_feature, 1)}
+    feature_by_token = {token: feature_id for feature_id, token in token_by_feature.items()}
+    expected = {}
+    with tempfile.TemporaryDirectory(prefix="fusion-breakpoint-") as temporary:
+        temporary = Path(temporary)
+        references, queries = temporary / "consensus.fa", temporary / "representative.fa"
+        with references.open("w", encoding="ascii") as ref_handle, queries.open("w", encoding="ascii") as query_handle:
+            for feature_id, row in rows_by_feature.items():
+                if row["read_sequence_type"] != "READ_CONSENSUS":
+                    continue
+                raw_id = row.get("_representative_raw_id", "")
+                raw_sequence = raw_sequences.get(raw_id)
+                raw_offset = raw_offsets.get(raw_id)
+                consensus = sequences.get(row["read_sequence_id"])
+                if not raw_sequence or not raw_offset or not consensus:
+                    continue
+                token = token_by_feature[feature_id]
+                ref_handle.write(f">{token}\n{consensus}\n")
+                query_handle.write(f">{token}\n{raw_sequence}\n")
+                expected[token] = (len(raw_sequence), raw_offset)
+        command = [minimap2, "-x", "map-ont", "-c", "--eqx", "--secondary=no", str(references), str(queries)]
+        completed = subprocess.run(command, check=True, text=True, capture_output=True)
+    projected = {}
+    for line in completed.stdout.splitlines():
+        fields = line.split("\t")
+        if len(fields) < 12 or fields[0] != fields[5] or fields[0] not in expected:
+            continue
+        tags = {tag[:2]: tag[5:] for tag in fields[12:] if len(tag) > 5 and tag[2:5] == ":Z:"}
+        cigar = tags.get("cg")
+        if not cigar:
+            continue
+        query_length, raw_offset = expected[fields[0]]
+        query_start, query_end = int(fields[2]), int(fields[3])
+        target_start = int(fields[7])
+        identity = int(fields[9]) / max(1, int(fields[10]))
+        if fields[4] == "+":
+            oriented_start, oriented_boundary = query_start, raw_offset
+        else:
+            oriented_start, oriented_boundary = query_length - query_end, query_length - raw_offset
+        if identity < 0.80 or not (oriented_start <= oriented_boundary <= oriented_start + (query_end - query_start)):
+            continue
+        boundary = cigar_boundary(cigar, oriented_start, target_start, oriented_boundary)
+        if boundary is not None:
+            projected[feature_by_token[fields[0]]] = boundary
+    return projected
 
 
 def integer(value):
@@ -111,6 +190,7 @@ def main():
     parser.add_argument("--catalog", default="analysis_WithoutNormalSample/result/05.isoform_sequences/05_hc_read_derived_sequence_catalog.tsv.gz")
     parser.add_argument("--fasta", default="analysis_WithoutNormalSample/result/05.isoform_sequences/05_hc_read_derived_sequences.fa.gz")
     parser.add_argument("--metadata-root", default="data/metadata")
+    parser.add_argument("--minimap2", default="", help="minimap2 executable used for exact read-to-consensus breakpoint projection")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
     database, catalog, fasta_path, metadata_root = [(root / value).resolve() for value in (args.database, args.catalog, args.fasta, args.metadata_root)]
@@ -131,7 +211,7 @@ def main():
     by_sample = defaultdict(list)
     for row in best.values():
         by_sample[row["sample_id"]].append(row)
-    offsets = {}
+    offsets, raw_sequences = {}, {}
     for sample, sample_rows in by_sample.items():
         core = metadata_root / sample / "core"
         metadata = nr_metadata(core, {row["nr_isoform_id"] for row in sample_rows})
@@ -149,6 +229,11 @@ def main():
                 wanted_by_read[raw_id] = row
         local = local_breakpoints(core, keys)
         offsets.update(raw_read_offsets(core, wanted_by_read, local))
+        raw_files = list(core.glob("*.fusion_isoforms.raw_reads.fa")) + list(core.glob("*.fusion_isoforms.raw_reads.fa.gz"))
+        if raw_files:
+            raw_sequences.update(selected_fasta(raw_files[0], set(wanted_by_read)))
+
+    projections = alignment_projections(best, sequences, raw_sequences, offsets, args.minimap2)
 
     connection = sqlite3.connect(database)
     connection.execute("PRAGMA foreign_keys=ON")
@@ -165,7 +250,11 @@ def main():
         sequence = sequences[row["read_sequence_id"]]
         raw_offset = offsets.get(row.get("_representative_raw_id", ""))
         raw_length = integer(row.get("_representative_raw_length"))
-        if raw_offset and raw_length and row["read_sequence_type"] == "SINGLE_READ":
+        if feature_id in projections:
+            boundary = max(1, min(len(sequence) - 1, projections[feature_id]))
+            method = "ALIGNMENT_PROJECTED"
+            located += 1
+        elif raw_offset and raw_length and row["read_sequence_type"] == "SINGLE_READ":
             # A singleton is the original read, so the raw-read target coordinate
             # is an exact sequence coordinate.  A SPOA consensus can contain
             # insertions/deletions relative to its representative read; scaling
