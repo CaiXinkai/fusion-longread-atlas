@@ -165,12 +165,22 @@ def main():
         sequence = sequences[row["read_sequence_id"]]
         raw_offset = offsets.get(row.get("_representative_raw_id", ""))
         raw_length = integer(row.get("_representative_raw_length"))
-        if raw_offset and raw_length:
-            boundary = max(1, min(len(sequence) - 1, round(raw_offset * len(sequence) / raw_length)))
-            method = "EXACT_SINGLE_READ" if row["read_sequence_type"] == "SINGLE_READ" else "SCALED_FROM_CLUSTER_REPRESENTATIVE_READ"
+        if raw_offset and raw_length and row["read_sequence_type"] == "SINGLE_READ":
+            # A singleton is the original read, so the raw-read target coordinate
+            # is an exact sequence coordinate.  A SPOA consensus can contain
+            # insertions/deletions relative to its representative read; scaling
+            # the coordinate by the two sequence lengths is therefore not a
+            # valid breakpoint projection.
+            boundary = max(1, min(len(sequence) - 1, raw_offset))
+            method = "EXACT_SINGLE_READ"
             located += 1
         else:
-            boundary, method = None, "UNRESOLVED"
+            boundary = None
+            method = (
+                "REQUIRES_READ_TO_CONSENSUS_ALIGNMENT"
+                if raw_offset and row["read_sequence_type"] == "READ_CONSENSUS"
+                else "UNRESOLVED"
+            )
         connection.execute("INSERT INTO isoform_sequence VALUES (?,?,?,?,?,?,?,?,?,?,?)", (
             feature_id, row["read_sequence_id"], row["sample_id"], row["nr_isoform_id"],
             row["read_sequence_type"], row["read_consensus_method"], integer(row["recovered_support_reads"]),
