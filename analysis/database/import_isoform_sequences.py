@@ -77,14 +77,15 @@ def alignment_projections(rows_by_feature, sequences, raw_sequences, raw_offsets
                     continue
                 raw_id = row.get("_representative_raw_id", "")
                 raw_sequence = raw_sequences.get(raw_id)
-                raw_offset = raw_offsets.get(raw_id)
+                raw_info = raw_offsets.get(raw_id)
                 consensus = sequences.get(row["read_sequence_id"])
-                if not raw_sequence or not raw_offset or not consensus:
+                if not raw_sequence or not raw_info or not consensus:
                     continue
+                raw_offset, fusion_strand = raw_info
                 token = token_by_feature[feature_id]
                 ref_handle.write(f">{token}\n{consensus}\n")
                 query_handle.write(f">{token}\n{raw_sequence}\n")
-                expected[token] = (len(raw_sequence), raw_offset)
+                expected[token] = (len(raw_sequence), raw_offset, fusion_strand)
         command = [minimap2, "-x", "map-ont", "-c", "--eqx", "--secondary=no", str(references), str(queries)]
         completed = subprocess.run(command, check=True, text=True, capture_output=True)
     projected = {}
@@ -96,7 +97,7 @@ def alignment_projections(rows_by_feature, sequences, raw_sequences, raw_offsets
         cigar = tags.get("cg")
         if not cigar:
             continue
-        query_length, raw_offset = expected[fields[0]]
+        query_length, raw_offset, fusion_strand = expected[fields[0]]
         query_start, query_end = int(fields[2]), int(fields[3])
         target_start = int(fields[7])
         identity = int(fields[9]) / max(1, int(fields[10]))
@@ -108,7 +109,8 @@ def alignment_projections(rows_by_feature, sequences, raw_sequences, raw_offsets
             continue
         boundary = cigar_boundary(cigar, oriented_start, target_start, oriented_boundary)
         if boundary is not None:
-            projected[feature_by_token[fields[0]]] = boundary
+            reverse_consensus = (fields[4] == "+") != (fusion_strand == "+")
+            projected[feature_by_token[fields[0]]] = (boundary, reverse_consensus)
     return projected
 
 
@@ -117,6 +119,10 @@ def integer(value):
         return int(value)
     except (TypeError, ValueError):
         return 0
+
+
+def reverse_complement(sequence):
+    return sequence.translate(str.maketrans("ACGTNacgtn", "TGCANtgcan"))[::-1]
 
 
 def candidate_rank(row):
@@ -180,8 +186,64 @@ def raw_read_offsets(sample_dir, wanted_by_read, locals_by_key):
                 continue
             start, end = integer(fields[3]), integer(fields[4])
             if end == local[0]:
-                result[raw_id] = integer(attrs.get("target_end"))
+                if fields[6] == "-":
+                    result[raw_id] = (max(1, integer(attrs.get("target_start")) - 1), "-")
+                else:
+                    result[raw_id] = (integer(attrs.get("target_end")), "+")
     return result
+
+
+def rescue_by_breakpoint_motif(connection, flank=12):
+    """Rescue unresolved offsets with a unique, breakpoint-specific motif.
+
+    The motif must be observed in at least two independently projected
+    isoforms of the same genomic breakpoint.  Both orientations are searched;
+    ambiguous or repeated matches are left unresolved.
+    """
+    trusted = defaultdict(list)
+    query = """SELECT i.breakpoint_id, s.isoform_id, s.support_reads,
+                      s.breakpoint_offset, s.sequence
+               FROM isoform_sequence s JOIN isoform i USING (isoform_id)
+               WHERE s.breakpoint_mapping_method IN
+                     ('ALIGNMENT_PROJECTED', 'EXACT_SINGLE_READ')"""
+    for breakpoint_id, isoform_id, support, boundary, sequence in connection.execute(query):
+        if boundary is None or boundary < flank or boundary + flank > len(sequence):
+            continue
+        motif = sequence[boundary - flank:boundary + flank].upper()
+        trusted[breakpoint_id].append((motif, integer(support), isoform_id))
+
+    anchors = {}
+    for breakpoint_id, observations in trusted.items():
+        by_motif = defaultdict(list)
+        for motif, support, isoform_id in observations:
+            by_motif[motif].append((support, isoform_id))
+        motif, evidence = max(by_motif.items(), key=lambda item: (sum(x[0] for x in item[1]), len(item[1])))
+        if len({isoform_id for _, isoform_id in evidence}) >= 2:
+            anchors[breakpoint_id] = motif
+
+    rescued = 0
+    unresolved = """SELECT i.breakpoint_id, s.isoform_id, s.sequence
+                    FROM isoform_sequence s JOIN isoform i USING (isoform_id)
+                    WHERE s.breakpoint_offset IS NULL"""
+    for breakpoint_id, isoform_id, sequence in connection.execute(unresolved).fetchall():
+        motif = anchors.get(breakpoint_id)
+        if not motif:
+            continue
+        forward = [m.start() for m in re.finditer(f"(?={re.escape(motif)})", sequence.upper())]
+        reversed_sequence = reverse_complement(sequence)
+        reverse_hits = [m.start() for m in re.finditer(f"(?={re.escape(motif)})", reversed_sequence.upper())]
+        if len(forward) + len(reverse_hits) != 1:
+            continue
+        if forward:
+            normalized, boundary = sequence, forward[0] + flank
+        else:
+            normalized, boundary = reversed_sequence, reverse_hits[0] + flank
+        connection.execute("""UPDATE isoform_sequence
+                              SET sequence=?, breakpoint_offset=?,
+                                  breakpoint_mapping_method='BREAKPOINT_MOTIF_RESCUED'
+                              WHERE isoform_id=?""", (normalized, boundary, isoform_id))
+        rescued += 1
+    return rescued
 
 
 def main():
@@ -248,10 +310,16 @@ def main():
     inserted, located = 0, 0
     for feature_id, row in best.items():
         sequence = sequences[row["read_sequence_id"]]
-        raw_offset = offsets.get(row.get("_representative_raw_id", ""))
+        raw_info = offsets.get(row.get("_representative_raw_id", ""))
+        raw_offset = raw_info[0] if raw_info else None
+        raw_fusion_strand = raw_info[1] if raw_info else None
         raw_length = integer(row.get("_representative_raw_length"))
         if feature_id in projections:
-            boundary = max(1, min(len(sequence) - 1, projections[feature_id]))
+            boundary, reverse_sequence = projections[feature_id]
+            if reverse_sequence:
+                sequence = reverse_complement(sequence)
+                boundary = len(sequence) - boundary
+            boundary = max(1, min(len(sequence) - 1, boundary))
             method = "ALIGNMENT_PROJECTED"
             located += 1
         elif raw_offset and raw_length and row["read_sequence_type"] == "SINGLE_READ":
@@ -260,7 +328,11 @@ def main():
             # insertions/deletions relative to its representative read; scaling
             # the coordinate by the two sequence lengths is therefore not a
             # valid breakpoint projection.
-            boundary = max(1, min(len(sequence) - 1, raw_offset))
+            boundary = raw_offset
+            if raw_fusion_strand == "-":
+                sequence = reverse_complement(sequence)
+                boundary = len(sequence) - boundary
+            boundary = max(1, min(len(sequence) - 1, boundary))
             method = "EXACT_SINGLE_READ"
             located += 1
         else:
@@ -276,11 +348,14 @@ def main():
             len(sequence), boundary, method, sequence,
         ))
         inserted += 1
+    rescued = rescue_by_breakpoint_motif(connection)
+    located += rescued
     connection.commit()
     connection.close()
     print(f"Imported isoform sequences: {inserted:,}")
     print(f"Breakpoint offsets located: {located:,}")
     print(f"Breakpoint offsets unresolved: {inserted - located:,}")
+    print(f"Breakpoint offsets rescued by motif: {rescued:,}")
 
 
 if __name__ == "__main__":
