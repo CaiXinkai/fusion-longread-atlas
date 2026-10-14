@@ -281,16 +281,24 @@ def main():
     if connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='isoform_sequence'").fetchone():
         for row in rows(connection, """
             SELECT isoform_id, sequence_id, sample_id, nr_isoform_id, sequence_type,
-                   consensus_method, support_reads, sequence_length,
-                   breakpoint_offset, breakpoint_mapping_method, sequence
+                   sequence_class, sequence_source, support_reads, sequence_length,
+                   breakpoint_offset, breakpoint_mapping_method, left_transcript_id,
+                   right_transcript_id, five_prime_completion, three_prime_completion,
+                   transcript_pair_selection_method, association_rule, sequence
             FROM isoform_sequence
         """):
             isoform_sequences[row.pop("isoform_id")] = {
                 "id": row["sequence_id"], "sampleId": row["sample_id"],
                 "nrIsoformId": row["nr_isoform_id"], "type": row["sequence_type"],
-                "method": row["consensus_method"], "supportReads": row["support_reads"],
+                "class": row["sequence_class"], "source": row["sequence_source"],
+                "supportReads": row["support_reads"],
                 "length": row["sequence_length"], "breakpointOffset": row["breakpoint_offset"],
                 "breakpointMapping": row["breakpoint_mapping_method"], "bases": row["sequence"],
+                "leftTranscript": row["left_transcript_id"], "rightTranscript": row["right_transcript_id"],
+                "fivePrimeCompletion": row["five_prime_completion"],
+                "threePrimeCompletion": row["three_prime_completion"],
+                "pairSelection": row["transcript_pair_selection_method"],
+                "associationRule": row["association_rule"],
             }
 
     isoforms = defaultdict(list)
@@ -405,6 +413,36 @@ def main():
     for stale in detail_dir.glob("*.json"):
         if stale.name not in expected_names:
             stale.unlink()
+
+    # Sequence tools use dedicated shards so opening a fusion detail never has
+    # to download the complete sequence collection.  The BLAST-like browser
+    # tool loads these shards only after the user starts a search.
+    sequence_tool_dir = output.parent / "sequence-tools"
+    sequence_tool_dir.mkdir(parents=True, exist_ok=True)
+    sequence_shards = defaultdict(list)
+    sequence_catalog = []
+    for row in rows(connection, """
+        SELECT s.isoform_id AS id, i.gene_pair_id AS pairId, i.fusion_name AS fusion,
+               i.splice_type AS spliceType, s.sequence_type AS type,
+               s.sequence_class AS class, s.sequence_length AS length,
+               s.breakpoint_offset AS junctionOffset, s.sample_id AS sampleId,
+               s.support_reads AS supportReads, s.sequence AS bases
+        FROM isoform_sequence s JOIN isoform i ON i.isoform_id=s.isoform_id
+        ORDER BY i.fusion_name, s.isoform_id
+    """):
+        shard = shard_number(row["id"])
+        metadata = {key: row[key] for key in (
+            "id", "pairId", "fusion", "spliceType", "type", "class", "length",
+            "junctionOffset", "sampleId", "supportReads")}
+        metadata["shard"] = shard
+        sequence_catalog.append(metadata)
+        sequence_shards[shard].append({**metadata, "bases": row["bases"]})
+    (sequence_tool_dir / "catalog.json").write_text(
+        json.dumps(sequence_catalog, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    for shard in range(64):
+        (sequence_tool_dir / f"{shard:02d}.json").write_text(
+            json.dumps(sequence_shards.get(shard, []), ensure_ascii=False, separators=(",", ":")),
+            encoding="utf-8")
     connection.close()
     print(f"Created: {output}")
     print(f"Bytes: {output.stat().st_size:,}")

@@ -142,12 +142,19 @@ CREATE TABLE isoform_sequence (
     sequence_id TEXT NOT NULL UNIQUE,
     sample_id TEXT NOT NULL REFERENCES sample(sample_id),
     nr_isoform_id TEXT NOT NULL,
-    sequence_type TEXT NOT NULL CHECK (sequence_type IN ('READ_CONSENSUS', 'SINGLE_READ')),
-    consensus_method TEXT NOT NULL,
+    sequence_type TEXT NOT NULL CHECK (sequence_type IN ('REFERENCE_GUIDED_FULL_LENGTH', 'READ_DERIVED')),
+    sequence_class TEXT NOT NULL,
+    sequence_source TEXT NOT NULL,
     support_reads INTEGER NOT NULL CHECK (support_reads >= 1),
     sequence_length INTEGER NOT NULL CHECK (sequence_length >= 1),
     breakpoint_offset INTEGER,
     breakpoint_mapping_method TEXT NOT NULL,
+    left_transcript_id TEXT,
+    right_transcript_id TEXT,
+    five_prime_completion TEXT,
+    three_prime_completion TEXT,
+    transcript_pair_selection_method TEXT,
+    association_rule TEXT,
     sequence TEXT NOT NULL
 );
 
