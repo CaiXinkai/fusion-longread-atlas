@@ -1,5 +1,60 @@
 .brand-logo{width:64px;height:60px;object-fit:contain;flex:0 0 auto}.brand>strong{display:block;max-width:290px;font-size:.96rem;line-height:1.15;letter-spacing:-.01em}.brand-mark{display:none}
 
+/* Homepage molecular hero: generated for this atlas, with protected copy space. */
+body[data-page="home"] main#top { max-width: 100%; padding-inline: 0; }
+body[data-page="home"] main#top > :not(.home-hero) { max-width: 1240px; margin-inline: auto; }
+.home-hero {
+  position: relative;
+  overflow: hidden;
+  padding: 0 max(24px, calc((100vw - 1240px) / 2));
+  background:
+    linear-gradient(90deg, rgba(243,248,250,.99) 0%, rgba(243,248,250,.93) 34%, rgba(243,248,250,.42) 56%, rgba(243,248,250,.05) 100%),
+    url("assets/fusion-rna-hero-v1.png") 58% center / cover no-repeat;
+}
+:root:not([data-theme="light"]) .home-hero {
+  background:
+    linear-gradient(90deg, rgba(6,16,26,.98) 0%, rgba(6,16,26,.90) 38%, rgba(6,16,26,.40) 65%, rgba(6,16,26,.20) 100%),
+    url("assets/fusion-rna-hero-v1.png") 58% center / cover no-repeat;
+}
+.home-hero .intro {
+  min-height: 530px;
+  grid-template-columns: minmax(0, 690px) 1fr;
+  padding-top: 70px;
+  padding-bottom: 34px;
+}
+.home-hero .intro h1 { max-width: 700px; font-size: clamp(3rem, 5.35vw, 5.35rem); }
+.home-hero .lede { max-width: 650px; }
+.home-hero .run-card { display: none; }
+.home-hero .metrics { margin-bottom: 58px; }
+.home-hero .metrics article {
+  border: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+  background: color-mix(in srgb, var(--panel) 87%, transparent);
+  backdrop-filter: blur(12px);
+}
+.tissue-section { padding-inline: 24px; }
+
+@media (max-width: 900px) {
+  .home-hero {
+    background:
+      linear-gradient(90deg, rgba(243,248,250,.98) 0%, rgba(243,248,250,.91) 58%, rgba(243,248,250,.28) 100%),
+      url("assets/fusion-rna-hero-v1.png") 68% center / cover no-repeat;
+  }
+  :root:not([data-theme="light"]) .home-hero {
+    background:
+      linear-gradient(90deg, rgba(6,16,26,.98) 0%, rgba(6,16,26,.91) 58%, rgba(6,16,26,.45) 100%),
+      url("assets/fusion-rna-hero-v1.png") 68% center / cover no-repeat;
+  }
+  .home-hero .intro { grid-template-columns: 1fr; min-height: 500px; }
+}
+
+@media (max-width: 600px) {
+  .home-hero { padding-inline: 16px; background-position: 72% center; }
+  .home-hero .intro { min-height: 0; padding-top: 54px; }
+  .home-hero .intro h1 { font-size: 2.55rem; }
+  .home-hero .metrics { margin-bottom: 42px; }
+  .tissue-section { padding-inline: 16px; }
+}
+
 .metrics {
   grid-template-columns: repeat(5, 1fr);
 }
