@@ -12,13 +12,13 @@ body[data-page="home"] main#top > :not(.home-hero) { max-width: 1240px; margin-i
   background:
     linear-gradient(to bottom, transparent 0%, transparent 52%, rgba(243,248,250,.54) 70%, var(--bg) 94%),
     linear-gradient(90deg, rgba(243,248,250,.99) 0%, rgba(243,248,250,.93) 34%, rgba(243,248,250,.42) 56%, rgba(243,248,250,.05) 100%),
-    url("assets/fusion-rna-hero-v1.png") right 8px top 16px / auto 82% no-repeat;
+    url("assets/fusion-rna-hero-v2.png") right 8px top 16px / auto 82% no-repeat;
 }
 :root:not([data-theme="light"]) .home-hero {
   background:
     linear-gradient(to bottom, transparent 0%, transparent 52%, rgba(6,16,26,.56) 70%, var(--bg) 94%),
     linear-gradient(90deg, rgba(6,16,26,.98) 0%, rgba(6,16,26,.90) 38%, rgba(6,16,26,.40) 65%, rgba(6,16,26,.20) 100%),
-    url("assets/fusion-rna-hero-v1.png") right 8px top 16px / auto 82% no-repeat;
+    url("assets/fusion-rna-hero-v2.png") right 8px top 16px / auto 82% no-repeat;
 }
 .home-hero::after {
   content: "";
