@@ -10,13 +10,13 @@ body[data-page="home"] main#top > :not(.home-hero) { max-width: 1240px; margin-i
   padding: 0 max(24px, calc((100vw - 1240px) / 2));
   background:
     linear-gradient(90deg, rgba(243,248,250,.99) 0%, rgba(243,248,250,.94) 28%, rgba(243,248,250,.58) 43%, rgba(243,248,250,.12) 60%, rgba(243,248,250,0) 73%),
-    url("assets/fusion-rna-hero-v3.png") center top / 100% auto no-repeat,
+    url("assets/fusion-rna-hero-v3.png") center top / auto 720px no-repeat,
     var(--bg);
 }
 :root:not([data-theme="light"]) .home-hero {
   background:
     linear-gradient(90deg, rgba(6,16,26,.98) 0%, rgba(6,16,26,.92) 28%, rgba(6,16,26,.55) 43%, rgba(6,16,26,.12) 60%, rgba(6,16,26,0) 73%),
-    url("assets/fusion-rna-hero-v3.png") center top / 100% auto no-repeat,
+    url("assets/fusion-rna-hero-v3.png") center top / auto 720px no-repeat,
     var(--bg);
 }
 .home-hero::after {
