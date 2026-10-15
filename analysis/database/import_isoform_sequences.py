@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Import the final best-available sequence for each HC fusion isoform."""
+"""Import one reconstructed sequence for every global HC fusion isoform."""
 from __future__ import annotations
 
 import argparse
@@ -25,6 +25,14 @@ def fasta(path: Path):
 
 
 def parse_header(header: str):
+    if "|entity=GLOBAL_HC_ISOFORM" in header:
+        feature_id, tail = header.split("|entity=GLOBAL_HC_ISOFORM", 1)
+        values = {"feature_id": feature_id, "entity": "GLOBAL_HC_ISOFORM"}
+        for token in tail.lstrip("|").split("|"):
+            if "=" in token:
+                key, value = token.split("=", 1)
+                values[key] = value
+        return values
     feature_id, tail = header.split("|sample=", 1)
     values = {"feature_id": feature_id.removeprefix("feature_id=")}
     for token in ("sample=" + tail).split("|"):
@@ -44,13 +52,13 @@ def integer(value):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--database", default="analysis/database/fusion_longread_core.sqlite")
-    parser.add_argument("--sequence-dir", default="analysis_WithoutNormalSample/result/fusion_isoform_sequences_final")
+    parser.add_argument("--sequence-dir", default="analysis_WithoutNormalSample/result/global_fusion_isoform_sequences_v2")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
     database = (root / args.database).resolve()
     source = (root / args.sequence_dir).resolve()
-    fasta_path = source / "fusion_isoform_sequences.best_available_unique.fa.gz"
-    audit_path = source / "fusion_isoform_sequence_audit.tsv.gz"
+    fasta_path = source / "global_hc_isoform_reference_sequences.fa.gz"
+    audit_path = source / "global_hc_isoform_reference_sequences.audit.tsv.gz"
     if not fasta_path.is_file() or not audit_path.is_file():
         raise FileNotFoundError(f"Final sequence outputs are incomplete: {source}")
 
@@ -58,10 +66,9 @@ def main():
     audit = {}
     with gzip.open(audit_path, "rt", encoding="utf-8", newline="") as handle:
         for row in csv.DictReader(handle, delimiter="\t"):
-            if row.get("sequence_available", "").upper() != "TRUE":
+            if row.get("status", "PASS").upper() != "PASS":
                 continue
-            key = (row["feature_id"], row["sample_id"], row["nr_isoform_id"], row["sequence_class"])
-            audit[key] = row
+            audit[row["feature_id"]] = row
 
     connection = sqlite3.connect(database)
     connection.execute("PRAGMA foreign_keys=ON")
@@ -86,9 +93,12 @@ def main():
         association_rule TEXT,
         sequence TEXT NOT NULL
     )""")
-    sample_support = dict(connection.execute(
-        "SELECT isoform_id || char(9) || sample_id, sample_support_reads FROM isoform_sample_call"
-    ))
+    representative_sample = {}
+    for isoform_id, sample_id, reads in connection.execute(
+        "SELECT isoform_id, sample_id, sample_support_reads "
+        "FROM isoform_sample_call ORDER BY isoform_id, sample_support_reads DESC, sample_id"
+    ):
+        representative_sample.setdefault(isoform_id, (sample_id, reads))
 
     inserted = reference = read_derived = located = 0
     missing_isoforms = []
@@ -98,21 +108,22 @@ def main():
         if not connection.execute("SELECT 1 FROM isoform WHERE isoform_id=?", (feature_id,)).fetchone():
             missing_isoforms.append(feature_id)
             continue
-        key = (feature_id, meta.get("sample", ""), meta.get("nr", ""), meta.get("class", ""))
-        row = audit.get(key, {})
+        row = audit.get(feature_id, {})
+        sample_id, sample_reads = representative_sample.get(feature_id, (None, None))
+        if sample_id is None:
+            missing_isoforms.append(feature_id)
+            continue
         offset = integer(meta.get("junction_offset"))
         sequence_class = meta.get("class", row.get("sequence_class", ""))
-        is_reference = sequence_class in {"REFERENCE_COMPLETED_FULL_LENGTH", "AMBIGUOUS_REFERENCE_COMPLETION"}
-        sequence_type = "REFERENCE_GUIDED_FULL_LENGTH" if is_reference else "READ_DERIVED"
-        mapping = row.get("junction_offset_status") or ("RESOLVED" if offset else "UNRESOLVED")
-        support = sample_support.get(feature_id + "\t" + meta.get("sample", ""), 0)
+        is_reference = True
+        sequence_type = "REFERENCE_GUIDED_FULL_LENGTH"
+        mapping = row.get("local_breakpoint_method") or ("RESOLVED" if offset else "UNRESOLVED")
+        support = integer(meta.get("total_support_reads")) or sample_reads
         connection.execute("INSERT INTO isoform_sequence VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (
-            feature_id, f"finalseq{number:06d}", meta.get("sample", ""), meta.get("nr", ""),
-            sequence_type, sequence_class, row.get("sequence_source", ""), support,
-            len(sequence), offset, mapping, meta.get("left_tx") or row.get("left_transcript_id"),
-            meta.get("right_tx") or row.get("right_transcript_id"), row.get("five_prime_completion", ""),
-            row.get("three_prime_completion", ""), row.get("transcript_pair_selection_method", ""),
-            row.get("association_rule", ""), sequence.upper(),
+            feature_id, f"globalrefseq{number:06d}", sample_id, "",
+            sequence_type, sequence_class, "GLOBAL_HC_CHAIN_PROJECTION", support,
+            len(sequence), offset, mapping, "", "", "", "",
+            "GLOBAL_ISOFORM_ENTITY", "DIRECT_STEP01_LOCAL_BREAKPOINT", sequence.upper(),
         ))
         inserted += 1
         reference += int(is_reference)
