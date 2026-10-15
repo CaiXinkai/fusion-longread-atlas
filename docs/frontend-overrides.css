@@ -10,14 +10,14 @@ body[data-page="home"] main#top > :not(.home-hero) { max-width: 1240px; margin-i
   padding: 0 max(24px, calc((100vw - 1240px) / 2));
   background-color: var(--bg);
   background:
-    linear-gradient(to bottom, transparent 0%, transparent 52%, rgba(243,248,250,.54) 70%, var(--bg) 94%),
-    linear-gradient(90deg, rgba(243,248,250,.99) 0%, rgba(243,248,250,.93) 34%, rgba(243,248,250,.42) 56%, rgba(243,248,250,.05) 100%),
+    linear-gradient(to bottom, transparent 0%, transparent 64%, rgba(243,248,250,.28) 82%, var(--bg) 100%),
+    linear-gradient(90deg, rgba(243,248,250,.98) 0%, rgba(243,248,250,.82) 28%, rgba(243,248,250,.18) 50%, rgba(243,248,250,0) 68%),
     url("assets/fusion-rna-hero-v2.png") right top / auto 82% no-repeat;
 }
 :root:not([data-theme="light"]) .home-hero {
   background:
-    linear-gradient(to bottom, transparent 0%, transparent 52%, rgba(6,16,26,.56) 70%, var(--bg) 94%),
-    linear-gradient(90deg, rgba(6,16,26,.98) 0%, rgba(6,16,26,.90) 38%, rgba(6,16,26,.40) 65%, rgba(6,16,26,.20) 100%),
+    linear-gradient(to bottom, transparent 0%, transparent 64%, rgba(6,16,26,.28) 82%, var(--bg) 100%),
+    linear-gradient(90deg, rgba(6,16,26,.98) 0%, rgba(6,16,26,.78) 31%, rgba(6,16,26,.16) 53%, rgba(6,16,26,0) 70%),
     url("assets/fusion-rna-hero-v2.png") right top / auto 82% no-repeat;
 }
 .home-hero::after {
@@ -25,9 +25,9 @@ body[data-page="home"] main#top > :not(.home-hero) { max-width: 1240px; margin-i
   position: absolute;
   z-index: 0;
   inset: auto 0 0;
-  height: 240px;
+  height: 190px;
   pointer-events: none;
-  background: linear-gradient(to bottom, transparent 0%, color-mix(in srgb, var(--bg) 62%, transparent) 46%, var(--bg) 96%);
+  background: linear-gradient(to bottom, transparent 0%, color-mix(in srgb, var(--bg) 30%, transparent) 58%, var(--bg) 100%);
   -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
   -webkit-mask-image: linear-gradient(to bottom, transparent, #000 42%);
