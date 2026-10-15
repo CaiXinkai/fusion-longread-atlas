@@ -10,13 +10,13 @@ body[data-page="home"] main#top > :not(.home-hero) { max-width: 1240px; margin-i
   padding: 0 max(24px, calc((100vw - 1240px) / 2));
   background:
     linear-gradient(90deg, rgba(243,248,250,.99) 0%, rgba(243,248,250,.94) 28%, rgba(243,248,250,.58) 43%, rgba(243,248,250,.12) 60%, rgba(243,248,250,0) 73%),
-    url("assets/fusion-rna-hero-v3.png") center top / 100% auto no-repeat,
+    url("assets/fusion-rna-hero-v3.png") center top / 100% clamp(670px, 44vw, 780px) no-repeat,
     var(--bg);
 }
 :root:not([data-theme="light"]) .home-hero {
   background:
     linear-gradient(90deg, rgba(6,16,26,.98) 0%, rgba(6,16,26,.92) 28%, rgba(6,16,26,.55) 43%, rgba(6,16,26,.12) 60%, rgba(6,16,26,0) 73%),
-    url("assets/fusion-rna-hero-v3.png") center top / 100% auto no-repeat,
+    url("assets/fusion-rna-hero-v3.png") center top / 100% clamp(670px, 44vw, 780px) no-repeat,
     var(--bg);
 }
 .home-hero::after {
@@ -24,9 +24,9 @@ body[data-page="home"] main#top > :not(.home-hero) { max-width: 1240px; margin-i
   position: absolute;
   z-index: 0;
   inset: auto 0 0;
-  height: 190px;
+  height: 280px;
   pointer-events: none;
-  background: linear-gradient(to bottom, transparent 0%, color-mix(in srgb, var(--bg) 30%, transparent) 58%, var(--bg) 100%);
+  background: linear-gradient(to bottom, transparent 0%, color-mix(in srgb, var(--bg) 14%, transparent) 36%, color-mix(in srgb, var(--bg) 58%, transparent) 72%, var(--bg) 100%);
   -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
   -webkit-mask-image: linear-gradient(to bottom, transparent, #000 42%);
