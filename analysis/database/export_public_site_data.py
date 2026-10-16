@@ -282,7 +282,7 @@ def main():
         for row in rows(connection, """
             SELECT isoform_id, sequence_id, sample_id, nr_isoform_id, sequence_type,
                    sequence_class, sequence_source, support_reads, sequence_length,
-                   breakpoint_offset, breakpoint_mapping_method, left_transcript_id,
+                   breakpoint_offset, breakpoint_mapping_method, rna_fusion_junction, left_transcript_id,
                    right_transcript_id, five_prime_completion, three_prime_completion,
                    transcript_pair_selection_method, association_rule, sequence
             FROM isoform_sequence
@@ -293,7 +293,8 @@ def main():
                 "class": row["sequence_class"], "source": row["sequence_source"],
                 "supportReads": row["support_reads"],
                 "length": row["sequence_length"], "breakpointOffset": row["breakpoint_offset"],
-                "breakpointMapping": row["breakpoint_mapping_method"], "bases": row["sequence"],
+                "breakpointMapping": row["breakpoint_mapping_method"],
+                "rnaFusionJunction": row["rna_fusion_junction"], "bases": row["sequence"],
                 "leftTranscript": row["left_transcript_id"], "rightTranscript": row["right_transcript_id"],
                 "fivePrimeCompletion": row["five_prime_completion"],
                 "threePrimeCompletion": row["three_prime_completion"],

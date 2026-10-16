@@ -277,6 +277,7 @@ body[data-page="home"] main#top > :not(.home-hero) { max-width: 1240px; margin-i
   font-size: .78rem;
   cursor: pointer;
 }
+.breakpoint-summary::before{content:"Structural breakpoint";display:block;margin-bottom:4px;color:var(--accent);font-family:inherit;font-size:.7rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
 
 .iso-actions { margin: 10px 0; }
 .expression-card { padding: 22px; border: 1px solid var(--line); border-radius: 18px; background: var(--panel); box-shadow: var(--shadow); }

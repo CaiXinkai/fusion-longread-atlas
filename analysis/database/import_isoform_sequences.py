@@ -52,7 +52,7 @@ def integer(value):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--database", default="analysis/database/fusion_longread_core.sqlite")
-    parser.add_argument("--sequence-dir", default="analysis_WithoutNormalSample/result/global_fusion_isoform_sequences_v2")
+    parser.add_argument("--sequence-dir", default="analysis_WithoutNormalSample/result/global_fusion_isoform_sequences_v3")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
     database = (root / args.database).resolve()
@@ -85,6 +85,7 @@ def main():
         sequence_length INTEGER NOT NULL,
         breakpoint_offset INTEGER,
         breakpoint_mapping_method TEXT NOT NULL,
+        rna_fusion_junction TEXT,
         left_transcript_id TEXT,
         right_transcript_id TEXT,
         five_prime_completion TEXT,
@@ -119,10 +120,10 @@ def main():
         sequence_type = "REFERENCE_GUIDED_FULL_LENGTH"
         mapping = row.get("local_breakpoint_method") or ("RESOLVED" if offset else "UNRESOLVED")
         support = integer(meta.get("total_support_reads")) or sample_reads
-        connection.execute("INSERT INTO isoform_sequence VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (
+        connection.execute("INSERT INTO isoform_sequence VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (
             feature_id, f"globalrefseq{number:06d}", sample_id, "",
             sequence_type, sequence_class, "GLOBAL_HC_CHAIN_PROJECTION", support,
-            len(sequence), offset, mapping, "", "", "", "",
+            len(sequence), offset, mapping, meta.get("rna_fusion_junction") or row.get("rna_fusion_junction", ""), "", "", "", "",
             "GLOBAL_ISOFORM_ENTITY", "DIRECT_STEP01_LOCAL_BREAKPOINT", sequence.upper(),
         ))
         inserted += 1
