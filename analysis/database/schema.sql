@@ -137,25 +137,37 @@ CREATE TABLE isoform_sample_call (
     PRIMARY KEY (run_id, sample_id, isoform_id)
 );
 
+CREATE TABLE sequence_object (
+    sequence_id TEXT PRIMARY KEY,
+    sequence_sha256 TEXT NOT NULL UNIQUE,
+    sequence_length INTEGER NOT NULL CHECK (sequence_length >= 1),
+    sequence TEXT NOT NULL
+);
+
 CREATE TABLE isoform_sequence (
     isoform_id TEXT PRIMARY KEY REFERENCES isoform(isoform_id) ON DELETE CASCADE,
-    sequence_id TEXT NOT NULL UNIQUE,
-    sample_id TEXT NOT NULL REFERENCES sample(sample_id),
-    nr_isoform_id TEXT NOT NULL,
+    sequence_id TEXT NOT NULL REFERENCES sequence_object(sequence_id),
+    sample_id TEXT REFERENCES sample(sample_id),
+    nr_isoform_id TEXT,
     sequence_type TEXT NOT NULL CHECK (sequence_type IN ('REFERENCE_GUIDED_FULL_LENGTH', 'READ_DERIVED')),
     sequence_class TEXT NOT NULL,
     sequence_source TEXT NOT NULL,
     support_reads INTEGER NOT NULL CHECK (support_reads >= 1),
-    sequence_length INTEGER NOT NULL CHECK (sequence_length >= 1),
     breakpoint_offset INTEGER,
     breakpoint_mapping_method TEXT NOT NULL,
+    rna_fusion_junction TEXT,
+    rna_junction_relationship TEXT,
+    original_partner_order TEXT,
+    orientation_normalized INTEGER CHECK (orientation_normalized IN (0, 1)),
+    sequence_equivalence_class TEXT,
+    sequence_equivalence_group_size INTEGER NOT NULL CHECK (sequence_equivalence_group_size >= 1),
+    sequence_review_status TEXT,
     left_transcript_id TEXT,
     right_transcript_id TEXT,
     five_prime_completion TEXT,
     three_prime_completion TEXT,
     transcript_pair_selection_method TEXT,
-    association_rule TEXT,
-    sequence TEXT NOT NULL
+    association_rule TEXT
 );
 
 CREATE TABLE hotspot_gene (
@@ -207,6 +219,7 @@ CREATE INDEX idx_gp_call_sample ON gene_pair_sample_call(sample_id);
 CREATE INDEX idx_bp_call_sample ON breakpoint_sample_call(sample_id);
 CREATE INDEX idx_iso_call_sample ON isoform_sample_call(sample_id);
 CREATE INDEX idx_isoform_sequence_sample ON isoform_sequence(sample_id);
+CREATE INDEX idx_isoform_sequence_object ON isoform_sequence(sequence_id);
 CREATE INDEX idx_excluded_call_sample ON excluded_call(sample_id);
 CREATE INDEX idx_excluded_call_category ON excluded_call(exclusion_category);
 

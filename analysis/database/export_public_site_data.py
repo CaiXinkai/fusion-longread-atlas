@@ -280,12 +280,15 @@ def main():
     isoform_sequences = {}
     if connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='isoform_sequence'").fetchone():
         for row in rows(connection, """
-            SELECT isoform_id, sequence_id, sample_id, nr_isoform_id, sequence_type,
-                   sequence_class, sequence_source, support_reads, sequence_length,
+            SELECT s.isoform_id, s.sequence_id, s.sample_id, s.nr_isoform_id, s.sequence_type,
+                   s.sequence_class, s.sequence_source, s.support_reads, o.sequence_length,
                    breakpoint_offset, breakpoint_mapping_method, rna_fusion_junction, left_transcript_id,
                    right_transcript_id, five_prime_completion, three_prime_completion,
-                   transcript_pair_selection_method, association_rule, sequence
-            FROM isoform_sequence
+                   transcript_pair_selection_method, association_rule,
+                   rna_junction_relationship, original_partner_order, orientation_normalized,
+                   sequence_equivalence_class, sequence_equivalence_group_size,
+                   sequence_review_status, o.sequence
+            FROM isoform_sequence s JOIN sequence_object o ON o.sequence_id=s.sequence_id
         """):
             isoform_sequences[row.pop("isoform_id")] = {
                 "id": row["sequence_id"], "sampleId": row["sample_id"],
@@ -300,6 +303,12 @@ def main():
                 "threePrimeCompletion": row["three_prime_completion"],
                 "pairSelection": row["transcript_pair_selection_method"],
                 "associationRule": row["association_rule"],
+                "rnaJunctionRelationship": row["rna_junction_relationship"],
+                "originalPartnerOrder": row["original_partner_order"],
+                "orientationNormalized": bool(row["orientation_normalized"]),
+                "equivalenceClass": row["sequence_equivalence_class"],
+                "equivalenceGroupSize": row["sequence_equivalence_group_size"],
+                "sequenceReviewStatus": row["sequence_review_status"],
             }
 
     isoforms = defaultdict(list)
@@ -425,16 +434,20 @@ def main():
     for row in rows(connection, """
         SELECT s.isoform_id AS id, i.gene_pair_id AS pairId, i.fusion_name AS fusion,
                i.splice_type AS spliceType, s.sequence_type AS type,
-               s.sequence_class AS class, s.sequence_length AS length,
+               s.sequence_class AS class, o.sequence_length AS length,
                s.breakpoint_offset AS junctionOffset, s.sample_id AS sampleId,
-               s.support_reads AS supportReads, s.sequence AS bases
-        FROM isoform_sequence s JOIN isoform i ON i.isoform_id=s.isoform_id
+               s.support_reads AS supportReads, s.rna_fusion_junction AS rnaFusionJunction,
+               s.rna_junction_relationship AS rnaJunctionRelationship,
+               s.sequence_id AS sequenceId, o.sequence AS bases
+        FROM isoform_sequence s JOIN sequence_object o ON o.sequence_id=s.sequence_id
+        JOIN isoform i ON i.isoform_id=s.isoform_id
         ORDER BY i.fusion_name, s.isoform_id
     """):
         shard = shard_number(row["id"])
         metadata = {key: row[key] for key in (
             "id", "pairId", "fusion", "spliceType", "type", "class", "length",
-            "junctionOffset", "sampleId", "supportReads")}
+            "junctionOffset", "sampleId", "supportReads", "rnaFusionJunction",
+            "rnaJunctionRelationship", "sequenceId")}
         metadata["shard"] = shard
         sequence_catalog.append(metadata)
         sequence_shards[shard].append({**metadata, "bases": row["bases"]})

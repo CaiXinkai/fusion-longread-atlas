@@ -38,13 +38,18 @@ default inputs are:
 The database contains the 167 cancer samples only. Singh 2020 GTEx matches are
 external annotations and are not inserted as locally detected Normal samples.
 
-The rebuild command also imports the final sequence collection from
-`analysis_WithoutNormalSample/result/fusion_isoform_sequences_final`. It uses
-`fusion_isoform_sequences.best_available_unique.fa.gz`, giving preference to
-reference-guided full-length reconstructions and retaining the standardized
-CTAT read-derived sequence when reference completion is not reliable. The
-public exporter creates on-demand detail data plus dedicated sequence-tool
-shards for the browser-local similarity search and junction-primer designer.
+The rebuild command also imports the final v4 global sequence collection from
+`analysis_WithoutNormalSample/result/global_fusion_isoform_sequences_v4`.
+`sequence_object` stores each distinct sequence once, while `isoform_sequence`
+maps all 21,708 global HC isoforms to those objects and retains the normalized
+RNA-junction direction, breakpoint offset and equivalence audit fields. Exact
+sequence identity never merges the biological isoform entities. The public
+exporter creates on-demand detail data plus dedicated sequence-tool shards for
+the browser-local similarity search and junction-primer designer.
+
+Global reconstructed sequences are deliberately not assigned to a single
+representative sample. Per-sample observations and read support remain in
+`isoform_sample_call`; the sequence layer describes the global isoform entity.
 
 ## Important semantics
 
