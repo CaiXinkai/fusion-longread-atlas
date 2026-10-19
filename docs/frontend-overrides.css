@@ -307,6 +307,15 @@ body[data-page="home"] main#top > :not(.home-hero) { max-width: 1240px; margin-i
 }
 .normal-isoform-evidence p { margin: 7px 0 2px; font-size: .82rem; }
 .normal-isoform-evidence small { color: var(--muted); }
+.gtex-breakpoint-evidence {
+  margin: 11px 0;
+  padding: 11px 13px;
+  border-left: 3px solid var(--blue);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--blue) 7%, var(--panel));
+}
+.gtex-breakpoint-evidence p { margin: 7px 0 2px; font-size: .82rem; }
+.gtex-breakpoint-evidence small { color: var(--muted); }
 .breakpoint-summary::before{content:"Structural breakpoint";display:block;margin-bottom:4px;color:var(--accent);font-family:inherit;font-size:.7rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
 
 .iso-actions { margin: 10px 0; }
