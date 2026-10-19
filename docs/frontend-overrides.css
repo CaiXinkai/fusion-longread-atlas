@@ -291,6 +291,13 @@ body[data-page="home"] main#top > :not(.home-hero) { max-width: 1240px; margin-i
   white-space: nowrap;
 }
 .normal-sample-empty { color: var(--muted); }
+.normal-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 24px; margin: 10px 0 14px; color: var(--muted); font-size: .76rem; }
+.normal-legend > span { display: inline-flex; align-items: center; gap: 8px; }
+.normal-labels { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 150px; }
+.normal-labels .normal-tag.reported { white-space: nowrap; }
+.view-column { width: 92px; }
+.view-cell { width: 92px; min-width: 92px; white-space: nowrap; }
+.view-cell .detail-button { display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; }
 .normal-isoform-evidence {
   margin: 11px 0;
   padding: 11px 13px;
