@@ -277,6 +277,36 @@ body[data-page="home"] main#top > :not(.home-hero) { max-width: 1240px; margin-i
   font-size: .78rem;
   cursor: pointer;
 }
+.normal-sample-tag {
+  display: inline-flex;
+  align-items: center;
+  width: max-content;
+  padding: 4px 9px;
+  border: 1px solid color-mix(in srgb, var(--teal) 45%, var(--line));
+  border-radius: 999px;
+  color: var(--teal);
+  background: color-mix(in srgb, var(--teal) 10%, var(--panel2));
+  font-size: .72rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.normal-sample-empty { color: var(--muted); }
+.normal-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 24px; margin: 10px 0 14px; color: var(--muted); font-size: .76rem; }
+.normal-legend > span { display: inline-flex; align-items: center; gap: 8px; }
+.normal-labels { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 150px; }
+.normal-labels .normal-tag.reported { white-space: nowrap; }
+.view-column { width: 92px; }
+.view-cell { width: 92px; min-width: 92px; white-space: nowrap; }
+.view-cell .detail-button { display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; }
+.normal-isoform-evidence {
+  margin: 11px 0;
+  padding: 11px 13px;
+  border-left: 3px solid var(--teal);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--teal) 7%, var(--panel));
+}
+.normal-isoform-evidence p { margin: 7px 0 2px; font-size: .82rem; }
+.normal-isoform-evidence small { color: var(--muted); }
 .breakpoint-summary::before{content:"Structural breakpoint";display:block;margin-bottom:4px;color:var(--accent);font-family:inherit;font-size:.7rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
 
 .iso-actions { margin: 10px 0; }
