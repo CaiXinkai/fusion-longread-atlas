@@ -1,102 +1,51 @@
-"""Export filtered cancer/normal sample statistics for the public site."""
-
+"""Export complete cancer and normal sample statistics for the public site."""
 from __future__ import annotations
-
-import argparse
-import csv
-import json
+import csv, gzip, json
 from collections import defaultdict
 from pathlib import Path
 from statistics import median
 
-
-ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_INPUT = ROOT / "analysis" / "result" / "02.cancer_normal_fusion_burden_ctat_ffpm0_plus_hc3" / "02_sample_fusion_burden.tsv"
-DEFAULT_OUTPUT = ROOT / "docs" / "data" / "statistics.json"
-
-
-def number(value: str | None, cast=float):
-    try:
-        return cast(value or 0)
-    except (TypeError, ValueError):
-        return cast(0)
-
-
-def median_or_zero(values):
-    return median(values) if values else 0
-
-
-def summarize(rows):
-    return {
-        "samples": len(rows),
-        "genePairs": sum(row["genePairs"] for row in rows),
-        "breakpoints": sum(row["breakpoints"] for row in rows),
-        "isoforms": sum(row["isoforms"] for row in rows),
-        "medianGenePairs": median_or_zero([row["genePairs"] for row in rows]),
-        "medianBreakpoints": median_or_zero([row["breakpoints"] for row in rows]),
-        "medianIsoforms": median_or_zero([row["isoforms"] for row in rows]),
-        "medianGenePairsPerMillion": median_or_zero([row["genePairsPerMillion"] for row in rows]),
-        "medianBreakpointsPerMillion": median_or_zero([row["breakpointsPerMillion"] for row in rows]),
-        "medianIsoformsPerMillion": median_or_zero([row["isoformsPerMillion"] for row in rows]),
-        "medianMappingRate": median_or_zero([row["mappingRate"] for row in rows]),
-    }
-
-
+ROOT=Path(__file__).resolve().parents[2]
+ATLAS=ROOT/'docs/data/fusion-atlas.json'
+NORMAL_META=ROOT/'analysis_WithoutNormalSample/result/04.normal_longread_annotation/00_normal_sample_metadata.tsv'
+NORMAL_CALLS=ROOT/'analysis_WithoutNormalSample/result/04.normal_longread_annotation/01.normal_standardized_fusion_keys/01_high_confidence_isoform_sample_calls.tsv.gz'
+OUTPUT=ROOT/'docs/data/statistics.json'
+def n(v,kind=float):
+    try:return kind(v or 0)
+    except (TypeError,ValueError):return kind(0)
+def ppm(value,mapped):return value*1_000_000/mapped if mapped else 0
+def summary(rows):
+    med=lambda key:median([row[key] for row in rows]) if rows else 0
+    return {'samples':len(rows),'genePairs':sum(x['genePairs'] for x in rows),'breakpoints':sum(x['breakpoints'] for x in rows),'isoforms':sum(x['isoforms'] for x in rows),'medianGenePairs':med('genePairs'),'medianBreakpoints':med('breakpoints'),'medianIsoforms':med('isoforms'),'medianGenePairsPerMillion':med('genePairsPerMillion'),'medianBreakpointsPerMillion':med('breakpointsPerMillion'),'medianIsoformsPerMillion':med('isoformsPerMillion'),'medianMappingRate':med('mappingRate')}
+def enrich(row):
+    mapped=row['mappedReads']; row['genePairsPerMillion']=ppm(row['genePairs'],mapped);row['breakpointsPerMillion']=ppm(row['breakpoints'],mapped);row['isoformsPerMillion']=ppm(row['isoforms'],mapped);return row
+def cancer_rows():
+    rows=[]
+    for source in json.loads(ATLAS.read_text(encoding='utf-8'))['samples']:
+        mapped=n(source.get('mappedReads'),int);total=n(source.get('totalReads'),int)
+        row=enrich({'id':source['id'],'cohort':'Cancer','cellLine':source.get('cellLine',''),'cancer':source.get('cancer',''),'project':source.get('project',''),'platform':source.get('platform',''),'genePairs':n(source.get('genePairs'),int),'breakpoints':n(source.get('breakpoints'),int),'isoforms':n(source.get('isoforms'),int),'totalReads':total,'mappedReads':mapped,'mappingRate':100*mapped/total if total else 0})
+        if row['isoforms']>0:rows.append(row)
+    return rows
+def normal_rows():
+    calls=defaultdict(lambda:{'genePairs':set(),'breakpoints':set(),'isoforms':set()})
+    with gzip.open(NORMAL_CALLS,'rt',encoding='utf-8',newline='') as handle:
+        for raw in csv.DictReader(handle,delimiter='\t'):
+            item=calls[raw['sample_id']];item['genePairs'].add(raw['gene_pair_id']);item['breakpoints'].add(raw['breakpoint_id']);item['isoforms'].add(raw['feature_id'])
+    rows=[]
+    with NORMAL_META.open(encoding='utf-8-sig',newline='') as handle:
+        for raw in csv.DictReader(handle,delimiter='\t'):
+            item=calls[raw['sample_id']];mapped=n(raw.get('mapped_reads'),int);total=n(raw.get('total_reads'),int);rate=n(raw.get('mapping_rate'));rate=rate*100 if rate<=1 else rate
+            row=enrich({'id':raw['sample_id'],'cohort':'Normal','cellLine':raw.get('cell_line',''),'cancer':raw.get('cancer',''),'project':raw.get('project',''),'platform':raw.get('platform',''),'genePairs':len(item['genePairs']),'breakpoints':len(item['breakpoints']),'isoforms':len(item['isoforms']),'totalReads':total,'mappedReads':mapped,'mappingRate':rate})
+            if row['isoforms']>0:rows.append(row)
+    return rows
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--input", type=Path, default=DEFAULT_INPUT)
-    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
-    args = parser.parse_args()
-
-    with args.input.open(encoding="utf-8-sig", newline="") as handle:
-        raw_rows = list(csv.DictReader(handle, delimiter="\t"))
-
-    samples = []
-    for raw in raw_rows:
-        row = {
-            "id": raw["sample_id"], "cohort": raw["cohort"], "cellLine": raw["cell_line"],
-            "cancer": raw["cancer"], "project": raw["project"], "platform": raw["platform"],
-            "genePairs": number(raw["gene_pair_count"], int), "breakpoints": number(raw["breakpoint_count"], int),
-            "isoforms": number(raw["isoform_count"], int), "totalReads": number(raw["total_reads"], int),
-            "mappedReads": number(raw["mapped_reads"], int), "mappingRate": number(raw["mapping_rate"]),
-            "genePairsPerMillion": number(raw["gene_pairs_per_million_mapped"]),
-            "breakpointsPerMillion": number(raw["breakpoints_per_million_mapped"]),
-            "isoformsPerMillion": number(raw["isoforms_per_million_mapped"]),
-        }
-        if row["isoforms"] > 0:
-            samples.append(row)
-
-    by_cohort = defaultdict(list)
-    by_cancer = defaultdict(list)
-    for sample in samples:
-        by_cohort[sample["cohort"]].append(sample)
-        by_cancer[(sample["cohort"], sample["cancer"] or "Unspecified")].append(sample)
-
-    cohorts = []
-    for cohort in ("Cancer", "Normal"):
-        rows = by_cohort.get(cohort, [])
-        item = {"cohort": cohort, **summarize(rows)}
-        item["cellLines"] = len({row["cellLine"] for row in rows if row["cellLine"]})
-        item["cancerTypes"] = len({row["cancer"] for row in rows if row["cancer"]})
-        cohorts.append(item)
-
-    cancer_groups = [
-        {"cohort": cohort, "cancer": cancer, **summarize(rows)}
-        for (cohort, cancer), rows in by_cancer.items()
-    ]
-    cancer_groups.sort(key=lambda item: (item["cohort"] != "Cancer", -item["samples"], item["cancer"]))
-    samples.sort(key=lambda row: (row["cohort"] != "Cancer", -row["isoforms"], row["id"]))
-
-    output = {
-        "meta": {"source": str(args.input.relative_to(ROOT)).replace("\\", "/")},
-        "summary": {
-            "samples": len(samples), "cohorts": cohorts,
-        },
-        "byCancer": cancer_groups, "samples": samples,
-    }
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(output, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-
-
-if __name__ == "__main__":
-    main()
+    rows=cancer_rows()+normal_rows();by_cohort=defaultdict(list);by_cancer=defaultdict(list)
+    for row in rows:by_cohort[row['cohort']].append(row);by_cancer[(row['cohort'],row['cancer'] or 'Unspecified')].append(row)
+    cohorts=[]
+    for cohort in ('Cancer','Normal'):
+        items=by_cohort[cohort];item={'cohort':cohort,**summary(items)};item['cellLines']=len({x['cellLine'] for x in items if x['cellLine']});item['cancerTypes']=len({x['cancer'] for x in items if x['cancer']});cohorts.append(item)
+    groups=[{'cohort':cohort,'cancer':cancer,**summary(items)} for (cohort,cancer),items in by_cancer.items()]
+    groups.sort(key=lambda x:(x['cohort']!='Cancer',-x['samples'],x['cancer']));rows.sort(key=lambda x:(x['cohort']!='Cancer',-x['isoforms'],x['id']))
+    output={'meta':{'sources':['docs/data/fusion-atlas.json','analysis_WithoutNormalSample/result/04.normal_longread_annotation/00_normal_sample_metadata.tsv']},'summary':{'samples':len(rows),'cohorts':cohorts},'byCancer':groups,'samples':rows}
+    OUTPUT.write_text(json.dumps(output,ensure_ascii=False,separators=(',',':')),encoding='utf-8')
+if __name__=='__main__':main()
