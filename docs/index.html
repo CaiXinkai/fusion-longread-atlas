@@ -8,7 +8,7 @@
 <body data-page="home">
   <header class="topbar">
     <a class="brand" href="index.html"><img class="brand-logo" src="database-icon.svg?v=20261005-logo2" alt=""><strong>Pan-Cancer Fusion RNA Isoform Atlas</strong></a>
-    <nav aria-label="Primary navigation"><a class="active" href="index.html" data-i18n="navHome">Home</a><a href="explorer.html" data-i18n="navExplore">Fusion explorer</a><a href="expression.html" data-i18n="navExpression">Isoform expression</a><a href="statistics.html" data-i18n="navStatistics">Statistics</a><div class="nav-tools"><a href="tools.html" data-i18n="toolMenu">Sequence tools⌄</a><div class="nav-tools-menu"><a href="blast.html" data-i18n="navBlast">Fast k-mer screening</a><a href="primer.html" data-i18n="navPrimer">Primer design</a></div></div><a href="#samples" data-i18n="navSamples">Samples</a><a href="#methods" data-i18n="navMethods">Methods</a></nav>
+    <nav aria-label="Primary navigation"><a class="active" href="index.html" data-i18n="navHome">Home</a><a href="statistics.html" data-i18n="navStatistics">Statistics</a><a href="explorer.html" data-i18n="navExplore">Fusion explorer</a><a href="expression.html" data-i18n="navExpression">Isoform expression</a><div class="nav-tools"><a href="tools.html" data-i18n="toolMenu">Sequence tools⌄</a><div class="nav-tools-menu"><a href="blast.html" data-i18n="navBlast">Fast k-mer screening</a><a href="primer.html" data-i18n="navPrimer">Primer design</a></div></div></nav>
     <button id="langButton" class="text-button" type="button" aria-label="Switch language">中文</button><button id="themeButton" class="icon-button" type="button" aria-label="Toggle color theme">◐</button>
   </header>
   <main id="top">
@@ -24,12 +24,6 @@
     <section class="tissue-section" aria-labelledby="tissue-title">
       <div class="section-heading"><div><p class="eyebrow" data-i18n="tissueEyebrow">TISSUE LANDSCAPE</p><h2 id="tissue-title" data-i18n="tissueTitle">Explore cancer models by tissue</h2></div><p data-i18n="tissueHint">Hover or focus an organ to inspect cell lines and fusion counts.</p></div>
       <div class="anatomy-layout"><div class="anatomy-stage" id="anatomyStage" aria-label="Interactive tissue diagram"></div><aside class="organ-panel" id="organPanel" aria-live="polite"><p class="eyebrow" id="organCode">OVERVIEW</p><h3 id="organName">Cancer cell-line atlas</h3><p id="organSummary" class="muted">Select an organ to inspect its models.</p><div id="organCellLines" class="organ-lines"></div></aside></div>
-    </section>
-    <section id="samples" class="sample-section" aria-labelledby="sample-title">
-      <div class="section-heading"><div><p class="eyebrow" data-i18n="sampleEyebrow">SAMPLE DIRECTORY</p><h2 id="sample-title" data-i18n="sampleTitle">Samples in the current snapshot</h2></div><p id="sampleResult" aria-live="polite">—</p></div>
-      <label class="search sample-search"><span class="sr-only" data-i18n="searchSamples">Search samples</span><input id="sampleSearch" type="search" data-i18n-placeholder="samplePlaceholder" placeholder="Search sample, cell line, cancer or platform…"></label>
-      <div class="table-wrap"><table><thead><tr><th data-i18n="sampleId">Sample ID</th><th data-i18n="cellLine">Cell line</th><th data-i18n="cancer">Cancer</th><th data-i18n="platform">Platform</th><th data-i18n="genePair">Gene pairs</th><th data-i18n="isoforms">Isoforms</th></tr></thead><tbody id="sampleRows"></tbody></table></div>
-      <div class="pagination"><button id="prevSample" type="button" data-i18n="previous">Previous</button><span id="samplePage">—</span><button id="nextSample" type="button" data-i18n="next">Next</button></div>
     </section>
     <section id="methods" class="method-section" aria-labelledby="methods-title">
       <div><p class="eyebrow" data-i18n="dataModelEyebrow">DATA MODEL</p><h2 id="methods-title" data-i18n="traceable">A traceable three-level hierarchy</h2></div>
