@@ -88,14 +88,9 @@ def main():
     samples.sort(key=lambda row: (row["cohort"] != "Cancer", -row["isoforms"], row["id"]))
 
     output = {
-        "meta": {
-            "source": str(args.input.relative_to(ROOT)).replace("\\", "/"),
-            "filter": "isoform_count > 0",
-            "filterDescription": "Samples with zero identified fusion isoforms are excluded.",
-        },
+        "meta": {"source": str(args.input.relative_to(ROOT)).replace("\\", "/")},
         "summary": {
-            "inputSamples": len(raw_rows), "retainedSamples": len(samples),
-            "excludedZeroIdentificationSamples": len(raw_rows) - len(samples), "cohorts": cohorts,
+            "samples": len(samples), "cohorts": cohorts,
         },
         "byCancer": cancer_groups, "samples": samples,
     }
