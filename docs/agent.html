@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="Ask questions about long-read fusion evidence">
+  <meta name="fusion-agent-api" content="">
+  <title>Ask Agent · Pan-Cancer Fusion RNA Isoform Atlas</title>
+  <link rel="icon" href="database-icon.svg?v=20261005-logo2" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="frontend-overrides.css?v=20261027-agent-v1">
+</head>
+<body data-page="agent">
+  <header class="topbar">
+    <a class="brand" href="index.html"><img class="brand-logo" src="database-icon.svg?v=20261005-logo2" alt=""><strong>Pan-Cancer Fusion RNA Isoform Atlas</strong></a>
+    <nav aria-label="Primary navigation">
+      <a href="index.html" data-i18n="navHome">Home</a>
+      <a href="statistics.html" data-i18n="navStatistics">Statistics</a>
+      <a href="explorer.html" data-i18n="navExplore">Fusion explorer</a>
+      <a href="expression.html" data-i18n="navExpression">Isoform expression</a>
+      <div class="nav-tools"><a href="tools.html" data-i18n="toolMenu">Sequence tools⌄</a><div class="nav-tools-menu"><a href="blast.html" data-i18n="navBlast">Fast k-mer screening</a><a href="primer.html" data-i18n="navPrimer">Primer design</a></div></div>
+      <a class="active" href="agent.html" data-i18n="navAgent">Ask Agent</a>
+    </nav>
+    <button id="langButton" class="text-button" type="button">中文</button>
+    <button id="themeButton" class="icon-button" type="button">◐</button>
+  </header>
+  <main class="agent-main">
+    <section class="page-hero agent-hero">
+      <p class="eyebrow" id="agentEyebrow">EVIDENCE-GROUNDED ASSISTANT</p>
+      <h1 id="agentTitle">Ask the Fusion Atlas</h1>
+      <p id="agentLead">Query gene pairs, breakpoints, isoforms and normal-background evidence in natural language.</p>
+    </section>
+    <section class="agent-shell" aria-label="Fusion Atlas assistant">
+      <aside class="agent-sidebar">
+        <div class="agent-status"><span id="agentStatusDot"></span><div><strong id="agentStatus">Connecting…</strong><small id="agentMode"></small></div></div>
+        <h2 id="exampleHeading">Example questions</h2>
+        <div id="agentExamples" class="agent-examples"></div>
+        <div class="agent-scope">
+          <strong id="scopeHeading">Evidence boundaries</strong>
+          <p id="scopeText">High-confidence detection is not pathogenicity. Absence from normal references does not prove cancer specificity.</p>
+        </div>
+      </aside>
+      <div class="agent-chat">
+        <div id="agentMessages" class="agent-messages" role="log" aria-live="polite"></div>
+        <form id="agentForm" class="agent-composer">
+          <label class="sr-only" for="agentInput">Question</label>
+          <textarea id="agentInput" rows="2" maxlength="2000" placeholder="Ask about a fusion, isoform or database method…" required></textarea>
+          <button id="agentSend" type="submit"><span id="sendLabel">Send</span><span aria-hidden="true">↑</span></button>
+        </form>
+        <p id="agentDisclaimer" class="agent-disclaimer">Research use only. The assistant does not provide clinical diagnosis or treatment advice.</p>
+      </div>
+    </section>
+  </main>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="app.js?v=20261027-agent-v1" defer></script>
+  <script src="agent.js?v=20261027-agent-v1" defer></script>
+</body>
+</html>
+

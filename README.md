@@ -7,6 +7,12 @@ and a static, privacy-conscious browser for the current high-confidence result.
 - Database design: `analysis/database/DATABASE_DESIGN.md`
 - Database builder: `analysis/database/build_fusion_database.py`
 - Frontend data exporter: `analysis/database/export_public_site_data.py`
+- Evidence-grounded database Agent: `agent_backend/README.md`
+
+The public frontend includes `docs/agent.html`. Its companion FastAPI service
+uses parameterized, read-only database tools and can optionally use the OpenAI
+Responses API for natural-language tool routing. API keys remain server-side;
+without a key the service provides a limited deterministic query mode.
 
 Raw reads, alignments, sample paths, intermediate results, local databases and
 research documents are intentionally excluded from version control.
