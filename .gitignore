@@ -12,6 +12,9 @@
 !analysis/script/
 !analysis/script/*.py
 !analysis/script/*.ps1
+!agent_backend/
+!agent_backend/**
+agent_backend/.venv/
 
 # Never publish local databases, caches, raw/processed data or credentials.
 *.sqlite
@@ -38,6 +41,7 @@
 *.tmp
 *.env
 .env*
+!agent_backend/.env.example
 __pycache__/
 *.py[cod]
 node_modules/
