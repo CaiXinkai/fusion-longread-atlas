@@ -2,6 +2,8 @@
 *
 !.gitignore
 !README.md
+!.github/
+!.github/**
 !docs/
 !docs/**
 !analysis/
@@ -12,6 +14,9 @@
 !analysis/script/
 !analysis/script/*.py
 !analysis/script/*.ps1
+!analysis/pipeline/
+!analysis/pipeline/**
+analysis/pipeline/*.zip
 !agent_backend/
 !agent_backend/**
 agent_backend/.venv/

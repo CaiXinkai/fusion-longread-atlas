@@ -1,0 +1,38 @@
+name: quality
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile Python sources
+        run: python -m compileall -q agent_backend analysis/pipeline/core analysis/database
+      - name: Enforce one canonical production pipeline
+        run: python analysis/pipeline/verify_canonical_layout.py
+      - name: Install backend test dependencies
+        run: python -m pip install -r agent_backend/requirements.txt
+      - name: Validate schema contract
+        run: |
+          python - <<'PY'
+          import sqlite3
+          from pathlib import Path
+          db = sqlite3.connect(":memory:")
+          db.execute("PRAGMA foreign_keys=ON")
+          db.executescript(Path("analysis/pipeline/core/09_schema.sql").read_text())
+          required = {"dataset_version", "workflow_execution", "data_asset", "v_isoform_normal_evidence"}
+          actual = {row[0] for row in db.execute("SELECT name FROM sqlite_master")}
+          missing = required - actual
+          if missing:
+              raise SystemExit(f"Missing schema objects: {sorted(missing)}")
+          print("schema contract: PASS")
+          PY
+      - name: Run agent and query gold-standard tests
+        working-directory: agent_backend
+        run: python -m unittest discover -v

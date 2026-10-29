@@ -55,7 +55,7 @@ def main():
     parser.add_argument("--database", default="analysis/database/fusion_longread_core.sqlite")
     parser.add_argument("--sequence-dir", default="analysis_WithoutNormalSample/result/global_fusion_isoform_sequences_v4")
     args = parser.parse_args()
-    root = Path(__file__).resolve().parents[2]
+    root = Path(__file__).resolve().parents[3]
     database = (root / args.database).resolve()
     source = (root / args.sequence_dir).resolve()
     fasta_path = source / "global_hc_isoform_reference_sequences.fa.gz"

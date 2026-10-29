@@ -24,7 +24,7 @@
     $('agentMessages').append(article);$('agentMessages').scrollTop=$('agentMessages').scrollHeight;return article;
   }
   async function health(){
-    try{const response=await fetch(`${api}/api/health`,{headers:{Accept:'application/json'}});if(!response.ok)throw new Error(response.status);const data=await response.json();$('agentStatusDot').className='online';$('agentStatus').textContent=data.mode==='agent'?copy.online:copy.local;$('agentMode').textContent=data.mode==='agent'?'OpenAI + read-only tools':'read-only tools';}
+    try{const response=await fetch(`${api}/api/health`,{headers:{Accept:'application/json'}});if(!response.ok)throw new Error(response.status);const data=await response.json();$('agentStatusDot').className='online';$('agentStatus').textContent=data.mode==='agent'?copy.online:(data.mode==='deepseek'?'DeepSeek Agent':(data.mode==='local_llm'?(lang==='zh'?'本地 Qwen 模型':'Local Qwen model'):copy.local));$('agentMode').textContent=data.mode==='agent'?'OpenAI + read-only tools':(data.mode==='deepseek'?'DeepSeek + read-only tools':(data.mode==='local_llm'?'Qwen + read-only tools':'read-only tools'));}
     catch(error){$('agentStatusDot').className='offline';$('agentStatus').textContent=copy.offline;$('agentMode').textContent=apiMeta||'/api';}
   }
   async function submit(event){

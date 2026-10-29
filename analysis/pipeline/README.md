@@ -34,6 +34,8 @@ order. Historical, experimental and superseded implementations are retained in
     normal isoforms back to cancer isoforms at directed gene-pair, breakpoint
     and internal-chain levels. `normal_detected=TRUE` requires all three levels
     plus the same splice type.
+16. `15_import_normal_isoform_tags.py` — transactionally import the complete
+    normal-evidence vocabulary and match audit into the canonical database.
 
 Convenience runners:
 
@@ -41,6 +43,11 @@ Convenience runners:
 - `run_09_to_11_database.ps1`
 - `run_12_functional_inputs.ps1`
 - `run_13_14_normal_clustering_and_tagging.ps1`
+
+`run_09_to_11_database.ps1` is the canonical database release runner. It
+rebuilds the core, imports sequences, reimports the existing normal-evidence
+outputs, applies quality gates, and then refreshes the public export. It refuses
+to publish when normal-evidence outputs are missing.
 
 ## Long-read normal clustering and cancer tagging
 

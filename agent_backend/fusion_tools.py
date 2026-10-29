@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -16,12 +17,16 @@ class FusionTools:
         if not self.database.is_file():
             raise FileNotFoundError(self.database)
 
-    def _connect(self) -> sqlite3.Connection:
+    @contextmanager
+    def _connect(self):
         # URI mode=ro prevents accidental writes even if a future query changes.
         connection = sqlite3.connect(f"file:{self.database.as_posix()}?mode=ro", uri=True)
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA query_only=ON")
-        return connection
+        try:
+            yield connection
+        finally:
+            connection.close()
 
     @staticmethod
     def _rows(cursor: sqlite3.Cursor) -> list[dict[str, Any]]:
@@ -75,31 +80,59 @@ class FusionTools:
             params.append(f"%{cancer}%")
         normal_clause = ""
         if normal_detected is not None:
-            normal_clause = "HAVING normal_isoform_count > 0" if normal_detected else "HAVING normal_isoform_count = 0"
+            normal_clause = "AND COALESCE(n.normal_isoform_count, 0) > 0" if normal_detected else "AND COALESCE(n.normal_isoform_count, 0) = 0"
+        min_cell_lines = max(0, int(min_cell_lines))
         sql = f"""
+            WITH structure AS (
+                SELECT g.gene_pair_id,
+                       COUNT(DISTINCT b.breakpoint_id) AS breakpoint_count,
+                       COUNT(DISTINCT i.isoform_id) AS isoform_count
+                FROM gene_pair g
+                LEFT JOIN breakpoint b ON b.gene_pair_id=g.gene_pair_id
+                LEFT JOIN isoform i ON i.gene_pair_id=g.gene_pair_id
+                GROUP BY g.gene_pair_id
+            ), observations AS (
+                SELECT c.gene_pair_id,
+                       COUNT(DISTINCT c.sample_id) AS cancer_sample_count,
+                       COUNT(DISTINCT s.cell_line) AS cancer_cell_line_count,
+                       SUM(c.sample_support_reads) AS supporting_reads
+                FROM gene_pair_sample_call c
+                JOIN sample s ON s.sample_id=c.sample_id AND s.cohort='Cancer'
+                GROUP BY c.gene_pair_id
+            ), normal AS (
+                SELECT i.gene_pair_id,
+                       COUNT(DISTINCT CASE WHEN n.normal_detected=1 THEN i.isoform_id END) AS normal_isoform_count,
+                       COUNT(DISTINCT CASE WHEN n.normal_match_level <> 'NOT_DETECTED' THEN i.isoform_id END) AS normal_related_isoform_count
+                FROM isoform i
+                LEFT JOIN isoform_normal_annotation n ON n.isoform_id=i.isoform_id
+                GROUP BY i.gene_pair_id
+            )
             SELECT g.gene_pair_id, g.fusion_name, g.left_gene, g.right_gene,
-                   COUNT(DISTINCT b.breakpoint_id) AS breakpoint_count,
-                   COUNT(DISTINCT i.isoform_id) AS isoform_count,
-                   COUNT(DISTINCT c.sample_id) AS cancer_sample_count,
-                   COUNT(DISTINCT s.cell_line) AS cancer_cell_line_count,
-                   COALESCE(SUM(c.sample_support_reads), 0) AS supporting_reads,
-                   COUNT(DISTINCT CASE WHEN n.normal_detected=1 THEN i.isoform_id END) AS normal_isoform_count
+                   st.breakpoint_count, st.isoform_count,
+                   COALESCE(o.cancer_sample_count, 0) AS cancer_sample_count,
+                   COALESCE(o.cancer_cell_line_count, 0) AS cancer_cell_line_count,
+                   COALESCE(o.supporting_reads, 0) AS supporting_reads,
+                   COALESCE(n.normal_isoform_count, 0) AS normal_isoform_count,
+                   COALESCE(n.normal_related_isoform_count, 0) AS normal_related_isoform_count,
+                   CASE
+                     WHEN COALESCE(n.normal_isoform_count, 0) > 0 THEN 'DETECTED_EXACT_ISOFORM'
+                     WHEN COALESCE(n.normal_related_isoform_count, 0) > 0 THEN 'RELATED_EVIDENCE_ONLY'
+                     ELSE 'NOT_DETECTED_IN_TESTED_NORMAL_DATA'
+                   END AS normal_evidence_status
             FROM gene_pair g
-            LEFT JOIN breakpoint b ON b.gene_pair_id=g.gene_pair_id
-            LEFT JOIN isoform i ON i.breakpoint_id=b.breakpoint_id
-            LEFT JOIN isoform_normal_annotation n ON n.isoform_id=i.isoform_id
-            LEFT JOIN gene_pair_sample_call c ON c.gene_pair_id=g.gene_pair_id
-            LEFT JOIN sample s ON s.sample_id=c.sample_id AND s.cohort='Cancer'
+            JOIN structure st ON st.gene_pair_id=g.gene_pair_id
+            LEFT JOIN observations o ON o.gene_pair_id=g.gene_pair_id
+            LEFT JOIN normal n ON n.gene_pair_id=g.gene_pair_id
             WHERE {' AND '.join(where)}
-            GROUP BY g.gene_pair_id
-            {normal_clause}
+              AND COALESCE(o.cancer_cell_line_count, 0) >= ?
+              {normal_clause}
             ORDER BY cancer_cell_line_count DESC, supporting_reads DESC, g.fusion_name
             LIMIT ?
         """
-        params.append(limit)
+        params.extend([min_cell_lines, limit])
         with self._connect() as db:
             rows = self._rows(db.execute(sql, params))
-        return [row for row in rows if row["cancer_cell_line_count"] >= max(0, int(min_cell_lines))]
+        return rows
 
     def get_gene_pair(self, gene_pair_id: str) -> dict[str, Any] | None:
         with self._connect() as db:

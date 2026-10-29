@@ -5,8 +5,9 @@ and a static, privacy-conscious browser for the current high-confidence result.
 
 - Public browser: GitHub Pages (configured from `docs/`)
 - Database design: `analysis/database/DATABASE_DESIGN.md`
-- Database builder: `analysis/database/build_fusion_database.py`
-- Frontend data exporter: `analysis/database/export_public_site_data.py`
+- Ordered production pipeline: `analysis/pipeline/core/`
+- Database builder: `analysis/pipeline/core/09_build_fusion_database.py`
+- Frontend data exporter: `analysis/pipeline/core/11_export_public_site_data.py`
 - Evidence-grounded database Agent: `agent_backend/README.md`
 
 The public frontend includes `docs/agent.html`. Its companion FastAPI service

@@ -5,7 +5,9 @@ import json
 import os
 from pathlib import Path
 from typing import Any, Literal
+from urllib.error import HTTPError, URLError
 from urllib.parse import quote
+from urllib.request import Request, urlopen
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -49,9 +51,9 @@ class Citation(BaseModel):
 
 class ChatResponse(BaseModel):
     answer: str
-    citations: list[Citation] = []
-    mode: Literal["agent", "local"]
-    tools_used: list[str] = []
+    citations: list[Citation] = Field(default_factory=list)
+    mode: Literal["agent", "deepseek", "local_llm", "local"]
+    tools_used: list[str] = Field(default_factory=list)
 
 
 TOOL_SCHEMAS = [
@@ -62,6 +64,52 @@ TOOL_SCHEMAS = [
     {"type": "function", "name": "compare_isoforms", "description": "Compare up to ten exact isoform IDs.", "parameters": {"type": "object", "properties": {"isoform_ids": {"type": "array", "items": {"type": "string"}, "maxItems": 10}}, "required": ["isoform_ids"], "additionalProperties": False}},
     {"type": "function", "name": "methodology", "description": "Explain database scope and caveats.", "parameters": {"type": "object", "properties": {"topic": {"type": "string", "enum": ["overview", "normal", "sequence", "confidence"]}}, "required": ["topic"], "additionalProperties": False}},
 ]
+
+
+SYSTEM_INSTRUCTIONS = """You are the read-only assistant for the Pan-Cancer Fusion RNA Isoform Atlas.
+Use tools for every factual database claim. Never invent counts, identifiers, clinical meaning or citations.
+High-confidence detection is not pathogenicity. Absence from normal references is not proof of cancer specificity.
+Reference-guided sequence reconstruction is not experimental full-length validation.
+Answer in the user's requested language. Be concise, state the entity level, and distinguish database evidence from interpretation.
+Do not provide clinical diagnosis or treatment recommendations."""
+
+
+def ollama_tools() -> list[dict[str, Any]]:
+    """Convert Responses API tool schemas to Ollama chat tool schemas."""
+    return [{
+        "type": "function",
+        "function": {
+            "name": tool["name"],
+            "description": tool["description"],
+            "parameters": tool["parameters"],
+        },
+    } for tool in TOOL_SCHEMAS]
+
+
+def ollama_chat(messages: list[dict[str, Any]]) -> dict[str, Any]:
+    base_url = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
+    payload = json.dumps({
+        "model": os.getenv("OLLAMA_MODEL", "qwen3:4b-instruct"),
+        "messages": messages,
+        "tools": ollama_tools(),
+        "stream": False,
+        "think": False,
+        "options": {"temperature": 0.1, "num_ctx": 8192},
+    }, ensure_ascii=False).encode("utf-8")
+    request = Request(
+        f"{base_url}/api/chat",
+        data=payload,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urlopen(request, timeout=float(os.getenv("OLLAMA_TIMEOUT", "180"))) as response:
+            return json.load(response)
+    except HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")[:500]
+        raise RuntimeError(f"Ollama returned HTTP {exc.code}: {detail}") from exc
+    except URLError as exc:
+        raise RuntimeError("Cannot connect to the local Ollama service") from exc
 
 
 def execute_tool(name: str, arguments: dict[str, Any]) -> Any:
@@ -138,12 +186,7 @@ def agent_answer(request: ChatRequest) -> ChatResponse:
 
     client = OpenAI()
     model = os.getenv("OPENAI_MODEL", "gpt-5.4-mini")
-    instructions = """You are the read-only assistant for the Pan-Cancer Fusion RNA Isoform Atlas.
-Use tools for every factual database claim. Never invent counts, identifiers, clinical meaning or citations.
-High-confidence detection is not pathogenicity. Absence from normal references is not proof of cancer specificity.
-Reference-guided sequence reconstruction is not experimental full-length validation.
-Answer in the user's requested language. Be concise, state the entity level, and distinguish database evidence from interpretation.
-Do not provide clinical diagnosis or treatment recommendations."""
+    instructions = SYSTEM_INSTRUCTIONS
     input_items: list[Any] = [
         {"role": m.role, "content": m.content} for m in request.history[-8:]
     ] + [{"role": "user", "content": request.message}]
@@ -177,15 +220,124 @@ Do not provide clinical diagnosis or treatment recommendations."""
     raise RuntimeError("Agent exceeded the tool-call limit")
 
 
+def deepseek_answer(request: ChatRequest) -> ChatResponse:
+    """Use DeepSeek's OpenAI-compatible Chat Completions tool interface."""
+    from openai import OpenAI
+
+    client = OpenAI(
+        api_key=os.environ["DEEPSEEK_API_KEY"],
+        base_url=os.getenv("DEEPSEEK_BASE_URL", "https://api.deepseek.com"),
+    )
+    messages: list[Any] = [{
+        "role": "system",
+        "content": SYSTEM_INSTRUCTIONS + f"\nRequested language: {request.language}",
+    }]
+    messages.extend({"role": m.role, "content": m.content} for m in request.history[-8:])
+    messages.append({"role": "user", "content": request.message})
+    used: list[str] = []
+    citations: list[dict[str, str]] = []
+    for _ in range(5):
+        completion = client.chat.completions.create(
+            model=os.getenv("DEEPSEEK_MODEL", "deepseek-flash"),
+            messages=messages,
+            tools=ollama_tools(),
+            stream=False,
+            extra_body={"thinking": {"type": "disabled"}},
+        )
+        message = completion.choices[0].message
+        calls = message.tool_calls or []
+        if not calls:
+            answer = (message.content or "").strip()
+            if not answer:
+                answer = "暂无可用回答。" if request.language == "zh" else "No answer is available."
+            return ChatResponse(
+                answer=answer,
+                citations=[Citation(**x) for x in citations],
+                mode="deepseek",
+                tools_used=used,
+            )
+        messages.append(message)
+        for call in calls:
+            name = call.function.name
+            arguments = json.loads(call.function.arguments)
+            result = execute_tool(name, arguments)
+            used.append(name)
+            citations.extend(citations_for_payload(result))
+            messages.append({
+                "role": "tool",
+                "tool_call_id": call.id,
+                "content": json.dumps(result, ensure_ascii=False, default=str),
+            })
+    raise RuntimeError("DeepSeek exceeded the tool-call limit")
+
+
+def local_llm_answer(request: ChatRequest) -> ChatResponse:
+    messages: list[dict[str, Any]] = [{
+        "role": "system",
+        "content": SYSTEM_INSTRUCTIONS + f"\nRequested language: {request.language}",
+    }]
+    messages.extend({"role": m.role, "content": m.content} for m in request.history[-8:])
+    messages.append({"role": "user", "content": request.message})
+    used: list[str] = []
+    citations: list[dict[str, str]] = []
+    for _ in range(5):
+        response = ollama_chat(messages)
+        message = response.get("message") or {}
+        calls = message.get("tool_calls") or []
+        if not calls:
+            answer = str(message.get("content") or "").strip()
+            if not answer:
+                answer = "暂无可用回答。" if request.language == "zh" else "No answer is available."
+            return ChatResponse(
+                answer=answer,
+                citations=[Citation(**x) for x in citations],
+                mode="local_llm",
+                tools_used=used,
+            )
+        messages.append(message)
+        for call in calls:
+            function = call.get("function") or {}
+            name = str(function.get("name") or "")
+            arguments = function.get("arguments") or {}
+            if isinstance(arguments, str):
+                arguments = json.loads(arguments)
+            result = execute_tool(name, arguments)
+            used.append(name)
+            citations.extend(citations_for_payload(result))
+            messages.append({
+                "role": "tool",
+                "tool_name": name,
+                "content": json.dumps(result, ensure_ascii=False, default=str),
+            })
+    raise RuntimeError("Local model exceeded the tool-call limit")
+
+
+def configured_mode() -> Literal["agent", "deepseek", "local_llm", "local"]:
+    if os.getenv("OPENAI_API_KEY"):
+        return "agent"
+    if os.getenv("DEEPSEEK_API_KEY"):
+        return "deepseek"
+    if os.getenv("OLLAMA_ENABLED", "").lower() in {"1", "true", "yes"}:
+        return "local_llm"
+    return "local"
+
+
 @app.get("/api/health")
 def health() -> dict[str, Any]:
-    return {"status": "ok", "mode": "agent" if os.getenv("OPENAI_API_KEY") else "local", "database": tools.overview()}
+    return {"status": "ok", "mode": configured_mode(), "database": tools.overview()}
 
 
 @app.post("/api/chat", response_model=ChatResponse)
 def chat(request: ChatRequest) -> ChatResponse:
     try:
-        return agent_answer(request) if os.getenv("OPENAI_API_KEY") else local_answer(request)
+        mode = configured_mode()
+        if mode == "agent":
+            return agent_answer(request)
+        if mode == "deepseek":
+            return deepseek_answer(request)
+        if mode == "local_llm":
+            return local_llm_answer(request)
+        return local_answer(request)
     except Exception as exc:
         # Do not leak API keys, paths or database internals through production errors.
         raise HTTPException(status_code=500, detail=f"Agent request failed: {type(exc).__name__}") from exc

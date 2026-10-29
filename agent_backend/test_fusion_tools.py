@@ -7,6 +7,7 @@ from fusion_tools import FusionTools, extract_fusion_term
 DB = Path(__file__).resolve().parents[1] / "analysis/database/fusion_longread_core.sqlite"
 
 
+@unittest.skipUnless(DB.is_file(), "local research database is not present")
 class FusionToolsTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

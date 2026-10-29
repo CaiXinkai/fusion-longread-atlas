@@ -17,6 +17,43 @@ CREATE TABLE run_metric (
     PRIMARY KEY (run_id, metric)
 );
 
+-- Stable sample metadata is deliberately separated from files and executions.
+CREATE TABLE dataset_version (
+    dataset_version_id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    version TEXT NOT NULL,
+    source_uri TEXT,
+    source_fingerprint TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL,
+    UNIQUE (name, version)
+);
+
+CREATE TABLE workflow_execution (
+    execution_id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL REFERENCES pipeline_run(run_id) ON DELETE CASCADE,
+    sample_id TEXT REFERENCES sample(sample_id) ON DELETE CASCADE,
+    workflow_name TEXT NOT NULL,
+    workflow_version TEXT,
+    started_at TEXT,
+    completed_at TEXT,
+    elapsed TEXT,
+    status TEXT NOT NULL CHECK (status IN ('completed', 'failed', 'partial', 'unknown')),
+    parameter_json TEXT NOT NULL DEFAULT '{}'
+);
+
+CREATE TABLE data_asset (
+    asset_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sample_id TEXT REFERENCES sample(sample_id) ON DELETE CASCADE,
+    dataset_version_id TEXT REFERENCES dataset_version(dataset_version_id),
+    execution_id TEXT REFERENCES workflow_execution(execution_id) ON DELETE SET NULL,
+    asset_role TEXT NOT NULL CHECK (asset_role IN (
+        'input_fastq', 'output_bam', 'alignment_report', 'reference_index', 'other')),
+    uri TEXT NOT NULL,
+    size_text TEXT,
+    checksum_sha256 TEXT,
+    UNIQUE (sample_id, execution_id, asset_role, uri)
+);
+
 CREATE TABLE sample (
     sample_id TEXT PRIMARY KEY,
     cohort TEXT NOT NULL CHECK (cohort IN ('Cancer', 'Normal')),
@@ -247,6 +284,8 @@ CREATE TABLE excluded_call (
 
 CREATE INDEX idx_sample_cohort_cancer ON sample(cohort, cancer);
 CREATE INDEX idx_sample_cell_line ON sample(cell_line);
+CREATE INDEX idx_data_asset_sample_role ON data_asset(sample_id, asset_role);
+CREATE INDEX idx_workflow_execution_run ON workflow_execution(run_id, sample_id);
 CREATE INDEX idx_gene_pair_genes ON gene_pair(left_gene, right_gene);
 CREATE INDEX idx_breakpoint_gene_pair ON breakpoint(gene_pair_id);
 CREATE INDEX idx_breakpoint_coordinates ON breakpoint(left_chromosome, left_position, right_chromosome, right_position);
@@ -308,3 +347,20 @@ SELECT c.run_id, c.gene_pair_id,
 FROM gene_pair_sample_call c
 JOIN sample s ON s.sample_id = c.sample_id
 GROUP BY c.run_id, c.gene_pair_id;
+
+-- A missing exact normal match is not a biological negative.  This view uses
+-- explicit, user-facing evidence states and keeps weaker related evidence.
+CREATE VIEW v_isoform_normal_evidence AS
+SELECT i.isoform_id, i.gene_pair_id, i.breakpoint_id,
+       CASE
+         WHEN n.isoform_id IS NULL THEN 'UNTESTED'
+         WHEN n.normal_detected = 1 THEN 'DETECTED_EXACT_ISOFORM'
+         WHEN n.normal_match_level <> 'NOT_DETECTED' THEN 'RELATED_EVIDENCE_ONLY'
+         ELSE 'NOT_DETECTED_IN_TESTED_NORMAL_DATA'
+       END AS evidence_status,
+       COALESCE(n.normal_match_level, 'UNTESTED') AS match_level,
+       n.normal_sample_count, n.normal_cell_type_count,
+       n.normal_total_support_reads, n.annotation_method,
+       n.coordinate_tolerance_bp, n.annotated_at
+FROM isoform i
+LEFT JOIN isoform_normal_annotation n ON n.isoform_id=i.isoform_id;

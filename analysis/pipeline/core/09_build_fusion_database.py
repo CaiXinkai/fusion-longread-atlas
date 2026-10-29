@@ -11,7 +11,7 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
-SCHEMA_VERSION = "1.1.0"
+SCHEMA_VERSION = "1.2.0"
 BP_RE = re.compile(r"^([^:]+):(\d+):([+-])$")
 
 
@@ -85,7 +85,12 @@ def breakpoint_parts(feature_id):
 
 
 def insert_samples(connection, metadata):
-    sql = """INSERT INTO sample VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"""
+    sql = """INSERT INTO sample (
+        sample_id,cohort,cell_line,cancer,project,platform,instrument,source_database,
+        sex,selection_method,cellosaurus,total_reads,mapped_reads,mapping_rate,bam_size,
+        alignment_qc_status,alignment_qc_reason,alignment_report_found,
+        alignment_report_path,alignment_completed_at,alignment_elapsed,input_fastq,
+        output_bam,reference_mmi) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"""
     rows = []
     handle, records = reader(metadata)
     try:
@@ -104,6 +109,58 @@ def insert_samples(connection, metadata):
     finally:
         handle.close()
     connection.executemany(sql, rows)
+
+
+def insert_provenance(connection, metadata, run_id, source_fingerprint, created_at):
+    """Normalize file locations and alignment execution metadata.
+
+    Legacy path columns remain populated for schema-1.x readers, but new code
+    should use these provenance tables.
+    """
+    dataset_id = f"cancer_metadata_{source_fingerprint[:16]}"
+    connection.execute(
+        "INSERT INTO dataset_version VALUES (?,?,?,?,?,?)",
+        (dataset_id, "Fusion-longread cancer sample inventory", run_id,
+         str(metadata), source_fingerprint, created_at),
+    )
+    executions = []
+    assets = []
+    handle, records = reader(metadata)
+    try:
+        for row in records:
+            sample_id = clean(row["sample_id"])
+            execution_id = f"alignment_{hashlib.sha256((run_id + '|' + sample_id).encode()).hexdigest()[:20]}"
+            qc = clean(row.get("alignment_qc_status")).upper()
+            status = "completed" if qc in {"PASS", "COMPLETED", "OK"} else "unknown"
+            executions.append((
+                execution_id, run_id, sample_id, "long-read alignment", None, None,
+                nullable(row.get("alignment_completed_at")), nullable(row.get("alignment_elapsed")),
+                status, "{}",
+            ))
+            for role, column, size_column in (
+                ("input_fastq", "input_fastq", None),
+                ("output_bam", "output_bam", "bam_size"),
+                ("alignment_report", "alignment_report_path", None),
+                ("reference_index", "reference_mmi", None),
+            ):
+                uri = nullable(row.get(column))
+                if uri:
+                    assets.append((sample_id, dataset_id, execution_id, role, uri,
+                                   nullable(row.get(size_column)) if size_column else None, None))
+    finally:
+        handle.close()
+    connection.executemany(
+        """INSERT INTO workflow_execution
+           (execution_id,run_id,sample_id,workflow_name,workflow_version,started_at,completed_at,
+            elapsed,status,parameter_json) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+        executions,
+    )
+    connection.executemany(
+        """INSERT INTO data_asset
+           (sample_id,dataset_version_id,execution_id,asset_role,uri,size_text,checksum_sha256)
+           VALUES (?,?,?,?,?,?,?)""",
+        assets,
+    )
 
 
 def insert_run_status(connection, path, run_id):
@@ -265,7 +322,7 @@ def count_rows(path):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("project_root", nargs="?", default=Path(__file__).resolve().parents[2])
+    parser.add_argument("project_root", nargs="?", default=Path(__file__).resolve().parents[3])
     parser.add_argument("--step01-dir", default="analysis_WithoutNormalSample/result/01.cancer167_recommended_ctat_ffpm0_plus_hc3")
     parser.add_argument("--metadata", default="analysis_WithoutNormalSample/result/00.cancer_samples/00_cancer_sample_metadata.tsv")
     parser.add_argument("--output", default="analysis/database/fusion_longread_core.sqlite")
@@ -276,7 +333,7 @@ def main():
     source = (root / args.step01_dir).resolve()
     metadata = (root / args.metadata).resolve()
     output = (root / args.output).resolve()
-    schema = Path(__file__).with_name("schema.sql")
+    schema = Path(__file__).with_name("09_schema.sql")
     files = {
         "gene_pair": source / "01_high_confidence_gene_pair_sample_calls.tsv.gz",
         "breakpoint": source / "01_high_confidence_breakpoint_sample_calls.tsv.gz",
@@ -309,12 +366,14 @@ def main():
     try:
         connection.execute("PRAGMA foreign_keys=ON")
         connection.executescript(schema.read_text(encoding="utf-8"))
+        created_at = datetime.now(timezone.utc).isoformat()
         with connection:
             connection.execute("INSERT INTO pipeline_run VALUES (?,?,?,?,?,?,?)", (
-                run_id, datetime.now(timezone.utc).isoformat(), str(source), str(metadata),
-                "01.build_standardized_fusion_keys.py", SCHEMA_VERSION, source_fingerprint,
+                run_id, created_at, str(source), str(metadata),
+                "03_build_standardized_fusion_keys.py", SCHEMA_VERSION, source_fingerprint,
             ))
             insert_samples(connection, metadata)
+            insert_provenance(connection, metadata, run_id, source_fingerprint, created_at)
             insert_run_status(connection, files["status"], run_id)
             insert_gene_pairs(connection, files["gene_pair"], run_id)
             insert_breakpoints(connection, files["breakpoint"], run_id)

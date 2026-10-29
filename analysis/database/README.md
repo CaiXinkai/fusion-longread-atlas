@@ -24,7 +24,7 @@ duplicating structural annotations while preserving the exact filtering run.
 ## Build
 
 ```powershell
-python "analysis/database/build_fusion_database.py" `
+python "analysis/pipeline/core/09_build_fusion_database.py" `
   "." `
   --force
 ```
