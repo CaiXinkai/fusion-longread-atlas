@@ -185,7 +185,7 @@ def main():
     parser.add_argument("--hgnc", default="analysis/reference/hgnc_complete_set.txt")
     parser.add_argument("--sample-workbook", default="outputs/sample_alignment_metrics/样本信息比对_含比对指标.xlsx")
     parser.add_argument("--gtex-gene-pairs", default="analysis_WithoutNormalSample/reference/GTEx_Singh2020/processed/gtex_normal_directional_gene_pairs.tsv.gz")
-    parser.add_argument("--gtex-breakpoints", default="analysis_WithoutNormalSample/result/02.external_normal_annotation/02_breakpoint_sample_calls_with_gtex_normal_annotation.tsv.gz")
+    parser.add_argument("--gtex-breakpoints", default="analysis/result/02.external_normal_annotation/02_breakpoint_sample_calls_with_gtex_normal_annotation.tsv.gz")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[3]
     database = (root / args.database).resolve()

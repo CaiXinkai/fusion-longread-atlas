@@ -323,8 +323,8 @@ def count_rows(path):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("project_root", nargs="?", default=Path(__file__).resolve().parents[3])
-    parser.add_argument("--step01-dir", default="analysis_WithoutNormalSample/result/01.cancer167_recommended_ctat_ffpm0_plus_hc3")
-    parser.add_argument("--metadata", default="analysis_WithoutNormalSample/result/00.cancer_samples/00_cancer_sample_metadata.tsv")
+    parser.add_argument("--step01-dir", default="analysis/result/01.cancer167_recommended_ctat_ffpm0_plus_hc3")
+    parser.add_argument("--metadata", default="analysis/result/00.cancer_samples/00_cancer_sample_metadata.tsv")
     parser.add_argument("--output", default="analysis/database/fusion_longread_core.sqlite")
     parser.add_argument("--force", action="store_true")
     args = parser.parse_args()

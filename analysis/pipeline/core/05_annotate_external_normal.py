@@ -67,11 +67,13 @@ def match_breakpoint(query, refs, tolerance):
 
 
 def main():
-    base = Path(__file__).resolve().parents[3] / "analysis_WithoutNormalSample"
+    project_root = Path(__file__).resolve().parents[3]
+    reference_root = project_root / "analysis_WithoutNormalSample" / "reference"
+    result_root = project_root / "analysis" / "result"
     parser = argparse.ArgumentParser()
-    parser.add_argument("--normal-reference", type=Path, default=base / "reference" / "GTEx_Singh2020" / "processed" / "gtex_normal_recurrent_breakpoints_grch38.tsv.gz")
-    parser.add_argument("--calls-dir", type=Path, default=base / "result" / "01.cancer_only_calls")
-    parser.add_argument("--output-dir", type=Path, default=base / "result" / "02.external_normal_annotation")
+    parser.add_argument("--normal-reference", type=Path, default=reference_root / "GTEx_Singh2020" / "processed" / "gtex_normal_recurrent_breakpoints_grch38.tsv.gz")
+    parser.add_argument("--calls-dir", type=Path, default=result_root / "01.cancer_only_calls")
+    parser.add_argument("--output-dir", type=Path, default=result_root / "02.external_normal_annotation")
     parser.add_argument("--breakpoint-tolerance", type=int, default=10)
     args = parser.parse_args()
     normal = read_normal(args.normal_reference)

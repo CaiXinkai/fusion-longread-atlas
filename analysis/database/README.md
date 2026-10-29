@@ -32,14 +32,14 @@ python "analysis/pipeline/core/09_build_fusion_database.py" `
 The default output is `analysis/database/fusion_longread_core.sqlite`. The
 default inputs are:
 
-- `analysis_WithoutNormalSample/result/00.cancer_samples/00_cancer_sample_metadata.tsv`
-- `analysis_WithoutNormalSample/result/01.cancer167_recommended_ctat_ffpm0_plus_hc3`
+- `analysis/result/00.cancer_samples/00_cancer_sample_metadata.tsv`
+- `analysis/result/01.cancer167_recommended_ctat_ffpm0_plus_hc3`
 
 The database contains the 167 cancer samples only. Singh 2020 GTEx matches are
 external annotations and are not inserted as locally detected Normal samples.
 
 The rebuild command also imports the final v4 global sequence collection from
-`analysis_WithoutNormalSample/result/global_fusion_isoform_sequences_v4`.
+`analysis/result/global_fusion_isoform_sequences_v4`.
 `sequence_object` stores each distinct sequence once, while `isoform_sequence`
 maps all 21,708 global HC isoforms to those objects and retains the normalized
 RNA-junction direction, breakpoint offset and equivalence audit fields. Exact

@@ -177,7 +177,7 @@ def write_fasta(path: Path, records: list[tuple[str, str]]) -> None:
 def main() -> None:
     project_root = Path(__file__).resolve().parents[3]
     default_sequence_dir = (
-        project_root / "analysis_WithoutNormalSample/result/global_fusion_isoform_sequences_v4"
+        project_root / "analysis/result/global_fusion_isoform_sequences_v4"
     )
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--database", type=Path,
@@ -185,9 +185,9 @@ def main() -> None:
     parser.add_argument("--sequence-audit", type=Path,
                         default=default_sequence_dir / "global_hc_isoform_reference_sequences.audit.tsv.gz")
     parser.add_argument("--normal-annotation", type=Path,
-                        default=project_root / "analysis_WithoutNormalSample/result/02.external_normal_annotation/02_isoform_sample_calls_with_gtex_normal_annotation.tsv.gz")
+                        default=project_root / "analysis/result/02.external_normal_annotation/02_isoform_sample_calls_with_gtex_normal_annotation.tsv.gz")
     parser.add_argument("--output-dir", type=Path,
-                        default=project_root / "analysis_WithoutNormalSample/result/functional_annotation/12.inputs_qc")
+                        default=project_root / "analysis/result/functional_annotation/12.inputs_qc")
     parser.add_argument("--min-sequence-nt", type=int, default=60,
                         help="Hard-filter sequences shorter than this length.")
     parser.add_argument("--min-arm-nt", type=int, default=30,

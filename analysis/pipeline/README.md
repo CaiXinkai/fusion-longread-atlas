@@ -61,7 +61,7 @@ then annotate (but do not expand) the cancer isoform catalogue:
 
 The default breakpoint/internal-chain coordinate tolerance is 5 bp. Outputs
 are written to
-`analysis_WithoutNormalSample/result/04.normal_longread_annotation/`. The
+`analysis/result/04.normal_longread_annotation/`. The
 match-evidence table is retained separately so every positive normal tag is
 auditable down to the normal cluster and sample IDs.
 
@@ -86,7 +86,7 @@ junction offset. These thresholds can be changed explicitly:
 ```
 
 Outputs are written to
-`analysis_WithoutNormalSample/result/functional_annotation/12.inputs_qc/`.
+`analysis/result/functional_annotation/12.inputs_qc/`.
 The exported sequences are labelled `REFERENCE_GUIDED_EXON_CHAIN`; structural
 QC does not assert that their unobserved transcript ends are full length.
 

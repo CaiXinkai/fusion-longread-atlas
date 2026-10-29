@@ -10,6 +10,10 @@ The schema authority is `core/09_schema.sql`; the build authority is
 `analysis/database/` or `analysis/script/` are historical paths, not parallel
 implementations. New changes must not recreate those duplicates.
 
+The sole formal result root is `analysis/result/`. The former
+`analysis_WithoutNormalSample/result/` path must not be recreated; only external
+reference material may remain under `analysis_WithoutNormalSample/`.
+
 Baseline schema version 1.2 introduces normalized dataset, workflow execution,
 and data-asset provenance. A build is releasable only when its generated
 database report passes integrity, foreign-key, hierarchy, and coverage gates,

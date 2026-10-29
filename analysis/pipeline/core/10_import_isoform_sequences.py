@@ -53,7 +53,7 @@ def integer(value):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--database", default="analysis/database/fusion_longread_core.sqlite")
-    parser.add_argument("--sequence-dir", default="analysis_WithoutNormalSample/result/global_fusion_isoform_sequences_v4")
+    parser.add_argument("--sequence-dir", default="analysis/result/global_fusion_isoform_sequences_v4")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[3]
     database = (root / args.database).resolve()

@@ -7,8 +7,8 @@ from statistics import median
 
 ROOT=Path(__file__).resolve().parents[2]
 ATLAS=ROOT/'docs/data/fusion-atlas.json'
-NORMAL_META=ROOT/'analysis_WithoutNormalSample/result/04.normal_longread_annotation/00_normal_sample_metadata.tsv'
-NORMAL_CALLS=ROOT/'analysis_WithoutNormalSample/result/04.normal_longread_annotation/01.normal_standardized_fusion_keys/01_high_confidence_isoform_sample_calls.tsv.gz'
+NORMAL_META=ROOT/'analysis/result/04.normal_longread_annotation/00_normal_sample_metadata.tsv'
+NORMAL_CALLS=ROOT/'analysis/result/04.normal_longread_annotation/01.normal_standardized_fusion_keys/01_high_confidence_isoform_sample_calls.tsv.gz'
 OUTPUT=ROOT/'docs/data/statistics.json'
 def n(v,kind=float):
     try:return kind(v or 0)
@@ -46,6 +46,6 @@ def main():
         items=by_cohort[cohort];item={'cohort':cohort,**summary(items)};item['cellLines']=len({x['cellLine'] for x in items if x['cellLine']});item['cancerTypes']=len({x['cancer'] for x in items if x['cancer']});cohorts.append(item)
     groups=[{'cohort':cohort,'cancer':cancer,**summary(items)} for (cohort,cancer),items in by_cancer.items()]
     groups.sort(key=lambda x:(x['cohort']!='Cancer',-x['samples'],x['cancer']));rows.sort(key=lambda x:(x['cohort']!='Cancer',-x['isoforms'],x['id']))
-    output={'meta':{'sources':['docs/data/fusion-atlas.json','analysis_WithoutNormalSample/result/04.normal_longread_annotation/00_normal_sample_metadata.tsv']},'summary':{'samples':len(rows),'cohorts':cohorts},'byCancer':groups,'samples':rows}
+    output={'meta':{'sources':['docs/data/fusion-atlas.json','analysis/result/04.normal_longread_annotation/00_normal_sample_metadata.tsv']},'summary':{'samples':len(rows),'cohorts':cohorts},'byCancer':groups,'samples':rows}
     OUTPUT.write_text(json.dumps(output,ensure_ascii=False,separators=(',',':')),encoding='utf-8')
 if __name__=='__main__':main()

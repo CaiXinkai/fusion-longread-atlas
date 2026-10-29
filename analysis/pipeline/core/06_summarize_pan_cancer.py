@@ -39,12 +39,12 @@ def write_tsv(path, rows, fields):
 
 
 def main():
-    base = Path(__file__).resolve().parents[3] / "analysis_WithoutNormalSample"
+    result_root = Path(__file__).resolve().parents[3] / "analysis" / "result"
     parser = argparse.ArgumentParser()
-    parser.add_argument("--sample-metadata", type=Path, default=base / "result" / "00.cancer_samples" / "00_cancer_samples.tsv")
-    parser.add_argument("--sample-availability", type=Path, default=base / "result" / "00.cancer_samples" / "00_cancer_sample_call_availability.tsv")
-    parser.add_argument("--annotation-dir", type=Path, default=base / "result" / "02.external_normal_annotation")
-    parser.add_argument("--output-dir", type=Path, default=base / "result" / "03.pan_cancer_statistics")
+    parser.add_argument("--sample-metadata", type=Path, default=result_root / "00.cancer_samples" / "00_cancer_samples.tsv")
+    parser.add_argument("--sample-availability", type=Path, default=result_root / "00.cancer_samples" / "00_cancer_sample_call_availability.tsv")
+    parser.add_argument("--annotation-dir", type=Path, default=result_root / "02.external_normal_annotation")
+    parser.add_argument("--output-dir", type=Path, default=result_root / "03.pan_cancer_statistics")
     args = parser.parse_args()
     args.output_dir.mkdir(parents=True, exist_ok=True)
     meta = read_sample_metadata(args.sample_metadata)

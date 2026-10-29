@@ -6,7 +6,7 @@ param(
 $ErrorActionPreference = "Stop"
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $ProjectRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $ScriptDir))
-$BaseDir = Join-Path $ProjectRoot "analysis_WithoutNormalSample"
+$ResultDir = Join-Path $ProjectRoot "analysis\result"
 $WorkbookDir = Join-Path $ProjectRoot "outputs\sample_alignment_metrics"
 $WorkbookCandidates = @(Get-ChildItem -LiteralPath $WorkbookDir -File -Filter "*.xlsx")
 if ($WorkbookCandidates.Count -ne 1) {
@@ -14,8 +14,8 @@ if ($WorkbookCandidates.Count -ne 1) {
 }
 $CancerWorkbook = $WorkbookCandidates[0].FullName
 $PreviousStep01 = Join-Path $ProjectRoot "analysis\result\01.recommended_ctat_ffpm0_plus_hc3"
-$CancerMetadata = Join-Path $BaseDir "result\00.cancer_samples\00_cancer_sample_metadata.tsv"
-$CancerStep01 = Join-Path $BaseDir "result\01.cancer167_recommended_ctat_ffpm0_plus_hc3"
+$CancerMetadata = Join-Path $ResultDir "00.cancer_samples\00_cancer_sample_metadata.tsv"
+$CancerStep01 = Join-Path $ResultDir "01.cancer167_recommended_ctat_ffpm0_plus_hc3"
 $NrMetadataRoot = Join-Path $ProjectRoot "data\metadata"
 $Step01Script = Join-Path $ScriptDir "03_build_standardized_fusion_keys.py"
 

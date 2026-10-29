@@ -9,6 +9,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 CORE = ROOT / "analysis" / "pipeline" / "core"
 ARCHIVE = ROOT / "analysis" / "pipeline" / "archive"
+FORMAL_RESULTS = ROOT / "analysis" / "result"
+LEGACY_RESULTS = ROOT / "analysis_WithoutNormalSample" / "result"
 
 # These paths were the former production locations. Keeping a second copy here
 # makes it ambiguous which implementation builds a release.
@@ -64,6 +66,15 @@ def main() -> None:
 
     if not ARCHIVE.is_dir():
         errors.append("archive directory is missing; historical code must not be mixed into core")
+    if not FORMAL_RESULTS.is_dir():
+        errors.append("formal result directory is missing: analysis/result")
+    if LEGACY_RESULTS.exists():
+        errors.append("legacy result directory exists: analysis_WithoutNormalSample/result")
+    for path in (*PRODUCTION_DOCS, *CORE.glob("*"), ROOT / "analysis" / "database" / "export_statistics_page_data.py"):
+        if path == ROOT / "analysis" / "pipeline" / "MIGRATION_BASELINE.md":
+            continue
+        if path.is_file() and "analysis_WithoutNormalSample/result" in path.read_text(encoding="utf-8", errors="ignore"):
+            errors.append(f"legacy result path is referenced: {path.relative_to(ROOT)}")
     if errors:
         raise SystemExit("Canonical-layout check failed:\n- " + "\n- ".join(errors))
     print("canonical production pipeline: analysis/pipeline/core (PASS)")

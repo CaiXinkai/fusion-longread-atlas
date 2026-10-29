@@ -29,11 +29,11 @@ def write_tsv(path, rows, fields):
 
 def main():
     project = Path(__file__).resolve().parents[3]
-    base = project / "analysis_WithoutNormalSample"
+    result_root = project / "analysis" / "result"
     parser = argparse.ArgumentParser()
-    parser.add_argument("--cancer-samples", type=Path, default=base / "result" / "00.cancer_samples" / "00_cancer_samples.tsv")
+    parser.add_argument("--cancer-samples", type=Path, default=result_root / "00.cancer_samples" / "00_cancer_samples.tsv")
     parser.add_argument("--step01-dir", type=Path, default=project / "analysis" / "result" / "01.recommended_ctat_ffpm0_plus_hc3")
-    parser.add_argument("--output-dir", type=Path, default=base / "result" / "01.cancer_only_calls")
+    parser.add_argument("--output-dir", type=Path, default=result_root / "01.cancer_only_calls")
     args = parser.parse_args()
     wanted = read_ids(args.cancer_samples)
     args.output_dir.mkdir(parents=True, exist_ok=True)

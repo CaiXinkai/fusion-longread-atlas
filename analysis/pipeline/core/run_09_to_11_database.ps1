@@ -12,7 +12,7 @@ $NormalImporter = Join-Path $ScriptDir "15_import_normal_isoform_tags.py"
 $Reporter = Join-Path $ProjectRoot "analysis/database/generate_database_report.py"
 $ReportDirectory = Join-Path $ProjectRoot "outputs/database-report"
 $Database = Join-Path $ProjectRoot "analysis/database/fusion_longread_core.sqlite"
-$NormalTagDirectory = Join-Path $ProjectRoot "analysis_WithoutNormalSample/result/04.normal_longread_annotation/02.cancer_isoform_normal_tags"
+$NormalTagDirectory = Join-Path $ProjectRoot "analysis/result/04.normal_longread_annotation/02.cancer_isoform_normal_tags"
 $NormalAnnotations = Join-Path $NormalTagDirectory "cancer_isoforms.normal_tagged.tsv.gz"
 $NormalEvidence = Join-Path $NormalTagDirectory "cancer_normal_isoform_match_evidence.tsv.gz"
 
