@@ -193,8 +193,8 @@ done
 [[ -n "$outdir" ]] || die "--outdir is required"
 [[ -n "$ctat_genome_lib" ]] || die "--ctat-genome-lib is required, or export CTAT_GENOME_LIB first"
 [[ -d "$ctat_genome_lib" ]] || die "CTAT genome library directory not found: $ctat_genome_lib"
-[[ -s "$scripts_dir/00a_build_ctat_nr_isoforms.py" ]] || die "Missing make script in: $scripts_dir"
-[[ -s "$scripts_dir/00b_qc_ctat_nr_isoforms.py" ]] || die "Missing QC script in: $scripts_dir"
+[[ -s "$scripts_dir/make_ctat_lr_fusion_isoform_database.py" ]] || die "Missing make script in: $scripts_dir"
+[[ -s "$scripts_dir/qc_ctat_lr_fusion_isoform_database.py" ]] || die "Missing QC script in: $scripts_dir"
 
 command -v ctat-LR-fusion >/dev/null 2>&1 || die "ctat-LR-fusion not found in PATH"
 command -v python >/dev/null 2>&1 || die "python not found in PATH"
@@ -297,7 +297,7 @@ for bam in "${bams[@]}"; do
         fi
 
         run_command "Building fusion isoform database" "$sample_log" \
-            python "$scripts_dir/00a_build_ctat_nr_isoforms.py" \
+            python "$scripts_dir/make_ctat_lr_fusion_isoform_database.py" \
             --fusion_tsv "$fusion_tsv" \
             --read_fasta "$read_fasta" \
             --fusion_gff3 "$fusion_gff3" \
@@ -309,7 +309,7 @@ for bam in "${bams[@]}"; do
             --ignore_alignment_strand_for_clustering
 
         run_command "Running database QC" "$sample_log" \
-            python "$scripts_dir/00b_qc_ctat_nr_isoforms.py" \
+            python "$scripts_dir/qc_ctat_lr_fusion_isoform_database.py" \
             --fusion_tsv "$fusion_tsv" \
             --nr_metadata "$db_out/fusion_isoforms.nr_metadata.tsv" \
             --nr_support "$db_out/fusion_isoform_read_support.tsv" \
