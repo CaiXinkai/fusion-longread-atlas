@@ -39,6 +39,8 @@ curl -H "X-Internal-Token: $DATA_API_TOKEN" http://127.0.0.1:18100/api/ready
 - `GET /api/v1/research/gene-pairs/{gene_pair_id}/brief`
 - `POST /api/v1/research/cell-lines/compare`
 - `GET /api/v1/research/cancers/{cancer}/context`
+- `GET /api/v1/graph/{entity_type}/{entity_id}`
+- `GET /api/v1/annotations/coverage`
 - `GET /api/v1/statistics`
 - `GET /api/v1/methodology/{topic}`
 

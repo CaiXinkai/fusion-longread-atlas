@@ -60,7 +60,7 @@ class ReadOnlyDataApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         payload = response.json()
         self.assertGreater(payload["data"]["counts"]["isoform"], 0)
-        self.assertEqual(payload["meta"]["data_release"]["schema_version"], "1.3.0")
+        self.assertEqual(payload["meta"]["data_release"]["schema_version"], "1.4.0")
         self.assertNotIn("source_directory", response.text)
         self.assertNotIn("metadata_path", response.text)
 
@@ -251,6 +251,20 @@ class ReadOnlyDataApiTests(unittest.TestCase):
             json={"cell_lines": ["MCF7", "MCF-7"]}, headers=self.headers(),
         )
         self.assertEqual(response.status_code, 422)
+
+    def test_stage4_graph_and_annotation_coverage_are_provenance_bounded(self):
+        graph = self.client.get(
+            f"/api/v1/graph/gene_pair/{self.gene_pair_id}?limit=10", headers=self.headers()
+        )
+        self.assertEqual(graph.status_code, 200)
+        payload = graph.json()
+        self.assertEqual(payload["data"]["node"]["node_type"], "gene_pair")
+        self.assertLessEqual(len(payload["data"]["edges"]), 10)
+        self.assertTrue(payload["meta"]["evidence_limits"])
+
+        coverage = self.client.get("/api/v1/annotations/coverage", headers=self.headers())
+        self.assertEqual(coverage.status_code, 200)
+        self.assertIn(coverage.json()["data"]["domain_prediction_status"], {"NOT_IMPORTED", "IMPORTED"})
 
 
 if __name__ == "__main__":

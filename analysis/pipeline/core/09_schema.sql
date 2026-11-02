@@ -282,6 +282,34 @@ CREATE TABLE excluded_call (
     exclusion_reason TEXT
 );
 
+-- Versioned external annotations are optional and remain separate from locally
+-- observed fusion evidence. Empty tables explicitly mean "not imported", not a
+-- negative biological result.
+CREATE TABLE annotation_source (
+    source_id TEXT PRIMARY KEY,
+    source_name TEXT NOT NULL,
+    source_version TEXT NOT NULL,
+    source_url TEXT,
+    source_license TEXT,
+    retrieved_at TEXT NOT NULL,
+    source_checksum_sha256 TEXT NOT NULL,
+    citation TEXT,
+    UNIQUE (source_name, source_version, source_checksum_sha256)
+);
+
+CREATE TABLE entity_annotation (
+    annotation_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_id TEXT NOT NULL REFERENCES annotation_source(source_id),
+    entity_type TEXT NOT NULL CHECK (entity_type IN ('gene','gene_pair','breakpoint','isoform')),
+    entity_id TEXT NOT NULL,
+    annotation_type TEXT NOT NULL,
+    annotation_value TEXT NOT NULL,
+    evidence_level TEXT NOT NULL CHECK (evidence_level IN ('CURATED','COMPUTATIONAL','REPORTED','UNKNOWN')),
+    source_record_id TEXT,
+    imported_at TEXT NOT NULL,
+    UNIQUE (source_id, entity_type, entity_id, annotation_type, annotation_value, source_record_id)
+);
+
 CREATE INDEX idx_sample_cohort_cancer ON sample(cohort, cancer);
 CREATE INDEX idx_sample_cell_line ON sample(cell_line);
 CREATE INDEX idx_data_asset_sample_role ON data_asset(sample_id, asset_role);
@@ -304,6 +332,8 @@ CREATE INDEX idx_isoform_sequence_sample ON isoform_sequence(sample_id);
 CREATE INDEX idx_isoform_sequence_object ON isoform_sequence(sequence_id);
 CREATE INDEX idx_excluded_call_sample ON excluded_call(sample_id);
 CREATE INDEX idx_excluded_call_category ON excluded_call(exclusion_category);
+CREATE INDEX idx_entity_annotation_entity ON entity_annotation(entity_type, entity_id);
+CREATE INDEX idx_entity_annotation_source ON entity_annotation(source_id);
 
 CREATE VIEW v_gene_pair_burden_by_sample AS
 SELECT r.run_id, s.sample_id, s.cohort, s.cell_line, s.cancer,
@@ -417,6 +447,53 @@ SELECT *,
                  THEN 'OBSERVATIONAL_TIER_B'
             ELSE 'OBSERVATIONAL_TIER_C' END AS evidence_tier
 FROM component;
+
+-- Lightweight evidence graph. Nodes and edges are relational views rather
+-- than a second graph database, so every relation stays traceable to the
+-- normalized core or a versioned external annotation source.
+CREATE VIEW v_evidence_graph_node AS
+SELECT 'gene' AS node_type, left_gene AS node_id, left_gene AS label FROM gene_pair
+UNION
+SELECT 'gene', right_gene, right_gene FROM gene_pair
+UNION ALL
+SELECT 'gene_pair', gene_pair_id, fusion_name FROM gene_pair
+UNION ALL
+SELECT 'breakpoint', breakpoint_id, fusion_name FROM breakpoint
+UNION ALL
+SELECT 'isoform', isoform_id, fusion_name FROM isoform
+UNION
+SELECT 'cancer', cancer, cancer FROM sample WHERE cohort='Cancer' AND COALESCE(cancer,'')<>''
+UNION
+SELECT 'cell_line', cell_line, cell_line FROM sample WHERE cohort='Cancer' AND COALESCE(cell_line,'')<>'';
+
+CREATE VIEW v_evidence_graph_edge AS
+SELECT 'gene_pair' AS source_type, gene_pair_id AS source_id,
+       'HAS_LEFT_PARTNER' AS edge_type, 'gene' AS target_type, left_gene AS target_id,
+       'core_hierarchy' AS provenance, NULL AS source_id_ref
+FROM gene_pair
+UNION ALL
+SELECT 'gene_pair', gene_pair_id, 'HAS_RIGHT_PARTNER', 'gene', right_gene,
+       'core_hierarchy', NULL FROM gene_pair
+UNION ALL
+SELECT 'gene_pair', gene_pair_id, 'HAS_BREAKPOINT', 'breakpoint', breakpoint_id,
+       'core_hierarchy', NULL FROM breakpoint
+UNION ALL
+SELECT 'breakpoint', breakpoint_id, 'HAS_ISOFORM', 'isoform', isoform_id,
+       'core_hierarchy', NULL FROM isoform
+UNION
+SELECT 'gene_pair', c.gene_pair_id, 'OBSERVED_IN_CANCER', 'cancer', s.cancer,
+       'cancer_sample_observation', NULL
+FROM gene_pair_sample_call c JOIN sample s ON s.sample_id=c.sample_id
+WHERE s.cohort='Cancer' AND COALESCE(s.cancer,'')<>''
+UNION
+SELECT 'gene_pair', c.gene_pair_id, 'OBSERVED_IN_CELL_LINE', 'cell_line', s.cell_line,
+       'cancer_sample_observation', NULL
+FROM gene_pair_sample_call c JOIN sample s ON s.sample_id=c.sample_id
+WHERE s.cohort='Cancer' AND COALESCE(s.cell_line,'')<>''
+UNION ALL
+SELECT entity_type, entity_id, 'HAS_EXTERNAL_ANNOTATION', 'annotation',
+       CAST(annotation_id AS TEXT), 'external_annotation', source_id
+FROM entity_annotation;
 
 CREATE VIEW v_breakpoint_evidence_summary AS
 WITH observation AS (

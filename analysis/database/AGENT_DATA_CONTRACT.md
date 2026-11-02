@@ -2,7 +2,7 @@
 
 状态：第二阶段数据库基线  
 日期：2026-10-29  
-适用数据库：SQLite schema 1.3.0；未来 PostgreSQL 只读语义层
+适用数据库：SQLite schema 1.4.0；未来 PostgreSQL 只读语义层
 
 已有证据字段的计算、缺失值和解释边界以
 `evidence_catalog.json` 为机器可读真值源。Agent 不得用提示词重新定义
@@ -24,7 +24,7 @@
 
 | 项目 | 值 |
 |---|---:|
-| schema version | `1.3.0` |
+| schema version | `1.4.0` |
 | sample | 167 |
 | gene pair | 14,052 |
 | breakpoint | 20,241 |
@@ -162,7 +162,7 @@ PostgreSQL 尚未接入当前仓库。接入时必须：
 
 数据 API 启动时必须验证：
 
-- schema version 不低于 `1.3.0`；
+- schema version 不低于 `1.4.0`；
 - integrity 与 foreign key 检查通过；
 - 必需视图和索引存在；
 - 当前运行具有 `run_id`、创建时间和 source fingerprint。

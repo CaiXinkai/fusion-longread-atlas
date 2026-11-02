@@ -1,0 +1,20 @@
+{
+  "stage": 4,
+  "profile": "evidence-graph-offline-eval",
+  "status": "passed",
+  "results": [
+    {
+      "case": "zh_graph",
+      "passed": true,
+      "skill": "graph-neighborhood",
+      "route_source": "fallback"
+    },
+    {
+      "case": "en_annotation_coverage",
+      "passed": true,
+      "skill": "annotation-coverage",
+      "route_source": "fallback"
+    }
+  ],
+  "questions_or_answers_recorded": false
+}

@@ -51,6 +51,19 @@ SAFE_SCHEMA: dict[str, tuple[str, ...]] = {
         "sequence_equivalence_group_size", "sequence_review_status",
     ),
     "pipeline_run": ("run_id", "created_at", "pipeline_name", "schema_version"),
+    "annotation_source": (
+        "source_id", "source_name", "source_version", "source_url",
+        "source_license", "retrieved_at", "citation",
+    ),
+    "entity_annotation": (
+        "annotation_id", "source_id", "entity_type", "entity_id",
+        "annotation_type", "annotation_value", "evidence_level", "source_record_id",
+    ),
+    "v_evidence_graph_node": ("node_type", "node_id", "label"),
+    "v_evidence_graph_edge": (
+        "source_type", "source_id", "edge_type", "target_type", "target_id",
+        "provenance", "source_id_ref",
+    ),
     "v_gene_pair_evidence_summary": (
         "run_id", "gene_pair_id", "fusion_name", "observation_count",
         "cancer_sample_count", "cancer_cell_line_count", "cancer_type_count",
@@ -115,6 +128,7 @@ def planner_catalog() -> dict:
             "isoform.gene_pair_id = gene_pair.gene_pair_id",
             "isoform_normal_annotation.isoform_id = isoform.isoform_id",
             "isoform_sequence.isoform_id = isoform.isoform_id",
+            "entity_annotation.source_id = annotation_source.source_id",
         ],
         "semantic_rules": SEMANTIC_RULES,
     }

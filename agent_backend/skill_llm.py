@@ -19,6 +19,7 @@ DETERMINISTIC_FAST_SKILLS = {
     "cell-line-profile", "splice-landscape", "evidence-quality",
     "cell-line-isoform-ranking", "evidence-summary", "research-brief",
     "compare-cell-lines", "cancer-context",
+    "graph-neighborhood", "annotation-coverage",
 }
 
 
@@ -310,6 +311,27 @@ def fallback_plan(question: str, registry: SkillRegistry) -> SkillPlan:
             {"gene_pair_id": f"{fusion.group(1).upper()}|{fusion.group(2).upper()}"},
             "fallback", "Matched integrated gene-pair research brief intent",
         )
+    graph_intent = any(token in lower for token in (
+        "证据图谱", "图谱关系", "知识图谱", "graph neighborhood",
+        "evidence graph", "knowledge graph",
+    ))
+    if "graph-neighborhood" in available and graph_intent and fusion:
+        return SkillPlan(
+            "graph-neighborhood",
+            {"entity_type": "gene_pair", "entity_id": f"{fusion.group(1).upper()}|{fusion.group(2).upper()}", "limit": 50},
+            "fallback", "Matched gene-pair evidence graph intent",
+        )
+    graph_gene = re.search(r"(?:around|for|查看|查询)\s+([A-Za-z][A-Za-z0-9-]{1,20})", text, re.IGNORECASE)
+    if "graph-neighborhood" in available and graph_intent and graph_gene:
+        return SkillPlan(
+            "graph-neighborhood", {"entity_type": "gene", "entity_id": graph_gene.group(1).upper(), "limit": 50},
+            "fallback", "Matched gene evidence graph intent",
+        )
+    if "annotation-coverage" in available and any(token in lower for token in (
+        "外部注释", "domain 预测", "domain预测", "注释覆盖", "annotation coverage",
+        "external annotation", "domain prediction",
+    )):
+        return SkillPlan("annotation-coverage", {}, "fallback", "Matched external annotation coverage intent")
     if "evidence-summary" in available and evidence_summary_intent and fusion:
         return SkillPlan(
             "evidence-summary",
@@ -579,6 +601,29 @@ def fallback_result_answer(language: str, skill: str, output: dict[str, Any], tr
         return (f"{data.get('cancer')} is represented by {data.get('sample_count')} samples and {data.get('cell_line_count')} cell lines; "
                 f"{data.get('database_restricted_gene_pair_count')} gene pairs are restricted to this database cancer label.\n"
                 + "\n".join(lines) + "\nDatabase-restricted does not establish biological cancer specificity; counts are not prevalence or enrichment." + suffix)
+    if skill == "graph-neighborhood" and isinstance(data, dict):
+        node = data.get("node", {})
+        edges = data.get("edges", [])
+        annotations = data.get("external_annotations", [])
+        by_provenance: dict[str, int] = {}
+        for edge in edges:
+            provenance = str(edge.get("provenance", "unknown"))
+            by_provenance[provenance] = by_provenance.get(provenance, 0) + 1
+        edge_summary = ", ".join(f"{key}={value}" for key, value in sorted(by_provenance.items())) or "none"
+        if language == "zh":
+            return (f"{node.get('label', node.get('node_id'))} 的一跳证据图谱包含 {len(edges)} 条关系：{edge_summary}；"
+                    f"当前返回 {len(annotations)} 条带来源版本的外部注释。图谱连接只表示数据库层级、收录观测或已导入注释，"
+                    f"不构成因果、功能、致病性或临床证据；缺少注释不代表生物学阴性。{suffix}")
+        return (f"The one-hop evidence graph for {node.get('label', node.get('node_id'))} contains {len(edges)} edges: {edge_summary}; "
+                f"{len(annotations)} versioned external annotations were returned. Connectivity records hierarchy, represented observations, "
+                f"or imported annotations and is not causal, functional, pathogenic, or clinical evidence; missing annotations are not biological negatives.{suffix}")
+    if skill == "annotation-coverage" and isinstance(data, dict):
+        status = data.get("domain_prediction_status")
+        if language == "zh":
+            return (f"当前已登记 {data.get('source_count')} 个外部注释来源、{data.get('annotation_count')} 条注释；"
+                    f"domain 预测状态为 {status}。覆盖率只统计已导入且带版本来源的记录；零覆盖不代表生物学缺失。{suffix}")
+        return (f"The current release registers {data.get('source_count')} external sources and {data.get('annotation_count')} annotations; "
+                f"domain prediction status is {status}. Coverage counts only imported versioned records; zero coverage is not biological absence.{suffix}")
     if skill == "evidence-quality" and isinstance(data, dict):
         if language == "zh":
             return (f"证据完整性：癌症样本 {data.get('cancer_samples')}，其中 {data.get('cancer_samples_with_mapped_reads')} 个有 mapped_reads；"

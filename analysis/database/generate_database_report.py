@@ -16,6 +16,7 @@ CORE_TABLES = (
     "gene_pair_sample_call", "breakpoint_sample_call", "isoform_sample_call",
     "sequence_object", "isoform_sequence", "isoform_normal_annotation",
     "isoform_normal_match_evidence", "excluded_call",
+    "annotation_source", "entity_annotation",
 )
 
 MODULE_DIRECTORY = Path(__file__).resolve().parent
@@ -94,7 +95,7 @@ def build_report(database: Path) -> dict:
                   and quality["workflow_executions_without_sample"] == 0)
     passed = passed and agent_audit["passed"] and not catalog_errors
     return {
-        "report_format_version": "1.1.0",
+        "report_format_version": "1.2.0",
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "database": {"filename": database.name, "bytes": database.stat().st_size, "sha256": sha256(database)},
         "runs": runs,
@@ -124,6 +125,7 @@ def markdown(report: dict) -> str:
     semantic_lines = [f"| `{key}` | `{value}` |"
                       for key, value in report["semantic_quality_checks"].items()]
     coverage_lines = []
+    graph = report["evidence_coverage"].get("external_annotations_and_graph", {})
     for level, values in report["evidence_coverage"]["observations"].items():
         fraction = values["ffpm_reconstructable_fraction"]
         coverage = f"{fraction:.2%}" if fraction is not None else "N/A"
@@ -147,6 +149,12 @@ def markdown(report: dict) -> str:
         "## Reconstructed FFPM coverage", "",
         "| Entity level | Observations | Reconstructable | Coverage |",
         "|---|---:|---:|---:|", *coverage_lines, "",
+        "## External annotations and evidence graph", "",
+        f"- Annotation sources: `{graph.get('source_count', 0)}`",
+        f"- Annotation records: `{graph.get('annotation_count', 0)}`",
+        f"- Domain prediction status: `{graph.get('domain_prediction_status', 'NOT_IMPORTED')}`",
+        f"- Graph nodes: `{graph.get('graph_node_count', 0):,}`",
+        f"- Graph edges: `{graph.get('graph_edge_count', 0):,}`", "",
         f"Overall result: **{'PASS' if report['passed'] else 'FAIL'}**", "",
     ])
 

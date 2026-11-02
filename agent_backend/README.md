@@ -91,6 +91,11 @@ Stage 3 research workflows and their evidence-boundary evaluation are in
 bilingual evidence wording and prohibited-claim boundaries without recording
 questions or answers.
 
+Stage 4 introduces provenance-rich optional external annotations and a bounded
+fusion/isoform evidence graph (SQLite schema 1.4). See
+`analysis/database/STAGE4_EVIDENCE_GRAPH.md`; missing domain predictions remain
+explicitly `NOT_IMPORTED` rather than being interpreted as negative results.
+
 ## Private local model (Ollama)
 
 Run Ollama on the same host, pull `qwen3:4b-instruct`, and start the backend

@@ -57,6 +57,8 @@ class ReadOnlyRepository:
             "pipeline_run", "sample", "gene_pair", "breakpoint", "isoform",
             "gene_pair_sample_call", "breakpoint_sample_call", "isoform_sample_call",
             "v_isoform_normal_evidence",
+            "annotation_source", "entity_annotation",
+            "v_evidence_graph_node", "v_evidence_graph_edge",
         }
         with self.connect() as db:
             objects = {row[0] for row in db.execute(
@@ -502,6 +504,65 @@ class ReadOnlyRepository:
         return {
             "cancer": cancer, **dict(counts), "database_restricted_gene_pair_count": restricted,
             "top_recurrent_gene_pairs": top,
+        }, release
+
+    def graph_neighborhood(
+        self, entity_type: str, entity_id: str, limit: int = 50
+    ) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+        allowed = {"gene", "gene_pair", "breakpoint", "isoform", "cancer", "cell_line"}
+        if entity_type not in allowed:
+            raise ValueError("Unsupported graph entity type")
+        entity_id = entity_id.strip()
+        if entity_type == "gene_pair":
+            entity_id = entity_id.replace("--", "|")
+        limit = max(1, min(int(limit), 100))
+        with self.connect() as db:
+            node = db.execute(
+                "SELECT node_type,node_id,label FROM v_evidence_graph_node "
+                "WHERE node_type=? AND node_id=? COLLATE NOCASE LIMIT 1",
+                (entity_type, entity_id),
+            ).fetchone()
+            release = self.release(db)
+            if node is None:
+                return None, release
+            edges = self.rows(db.execute(
+                "SELECT source_type,source_id,edge_type,target_type,target_id,provenance,source_id_ref "
+                "FROM v_evidence_graph_edge WHERE (source_type=? AND source_id=? COLLATE NOCASE) "
+                "OR (target_type=? AND target_id=? COLLATE NOCASE) "
+                "ORDER BY edge_type,source_type,source_id,target_type,target_id LIMIT ?",
+                (entity_type, entity_id, entity_type, entity_id, limit),
+            ))
+            annotations = self.rows(db.execute(
+                "SELECT a.annotation_type,a.annotation_value,a.evidence_level,a.source_record_id,"
+                "s.source_id,s.source_name,s.source_version,s.source_url,s.source_license,"
+                "s.retrieved_at,s.citation FROM entity_annotation a "
+                "JOIN annotation_source s ON s.source_id=a.source_id "
+                "WHERE a.entity_type=? AND a.entity_id=? COLLATE NOCASE "
+                "ORDER BY a.annotation_type,s.source_name,a.annotation_value LIMIT ?",
+                (entity_type, entity_id, limit),
+            )) if entity_type in {"gene", "gene_pair", "breakpoint", "isoform"} else []
+        return {"node": dict(node), "edges": edges, "external_annotations": annotations}, release
+
+    def annotation_coverage(self) -> tuple[dict[str, Any], dict[str, Any]]:
+        with self.connect() as db:
+            source_count = db.execute("SELECT COUNT(*) FROM annotation_source").fetchone()[0]
+            annotation_count = db.execute("SELECT COUNT(*) FROM entity_annotation").fetchone()[0]
+            by_type = self.rows(db.execute(
+                "SELECT entity_type,annotation_type,evidence_level,COUNT(*) annotation_count "
+                "FROM entity_annotation GROUP BY entity_type,annotation_type,evidence_level "
+                "ORDER BY entity_type,annotation_type,evidence_level"
+            ))
+            sources = self.rows(db.execute(
+                "SELECT source_id,source_name,source_version,source_url,source_license,retrieved_at,citation "
+                "FROM annotation_source ORDER BY source_name,source_version"
+            ))
+            release = self.release(db)
+        return {
+            "source_count": source_count, "annotation_count": annotation_count,
+            "coverage": by_type, "sources": sources,
+            "domain_prediction_status": "NOT_IMPORTED" if not any(
+                row["annotation_type"].lower().startswith("domain") for row in by_type
+            ) else "IMPORTED",
         }, release
 
     def rank_cell_line_isoforms(

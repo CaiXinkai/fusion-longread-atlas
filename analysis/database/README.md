@@ -9,6 +9,11 @@ boundaries.
 Schema 1.3 transparent component summaries and observational tiers are defined
 in [`STAGE2_EVIDENCE_PROFILES.md`](STAGE2_EVIDENCE_PROFILES.md).
 
+Schema 1.4 provenance-rich external annotations and the lightweight evidence
+graph are defined in [`STAGE4_EVIDENCE_GRAPH.md`](STAGE4_EVIDENCE_GRAPH.md).
+Until real domain predictions are imported, coverage remains explicitly
+`NOT_IMPORTED`.
+
 This directory defines and builds the normalized database core from the
 167-sample cancer-only metadata and its official Step 01 high-confidence results.
 

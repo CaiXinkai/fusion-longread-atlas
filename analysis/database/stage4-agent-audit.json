@@ -1,0 +1,225 @@
+{
+  "audit_format_version": "1.3.0",
+  "database": "fusion_longread_core.sqlite",
+  "latest_run": {
+    "run_id": "step01_0951b30a28ef2aed",
+    "created_at": "2026-11-02T15:27:36.289803+00:00",
+    "schema_version": "1.4.0",
+    "source_fingerprint": "0951b30a28ef2aed9b573fce3c2ea1fb189787d4e3628a9d6b636ff434c8b028"
+  },
+  "counts": {
+    "sample": 167,
+    "gene_pair": 14052,
+    "breakpoint": 20241,
+    "isoform": 21708
+  },
+  "checks": {
+    "integrity_ok": true,
+    "foreign_key_violations": 0,
+    "missing_tables": [],
+    "missing_views": [],
+    "missing_indexes": [],
+    "sensitive_columns_in_public_views": {},
+    "schema_version_supported": true,
+    "orphan_breakpoints": 0,
+    "orphan_isoforms": 0,
+    "isoforms_without_normal_state": 0,
+    "isoforms_without_sequence": 0,
+    "invalid_sample_cohorts": 0,
+    "cancer_samples_without_cell_line": 0,
+    "cancer_samples_without_cancer_label": 0,
+    "invalid_mapping_rates": 0,
+    "invalid_gene_pair_support_reads": 0,
+    "invalid_breakpoint_support_reads": 0,
+    "invalid_isoform_support_reads": 0,
+    "isoform_parent_gene_pair_mismatches": 0,
+    "breakpoint_identity_mismatches": 0,
+    "isoform_identity_mismatches": 0,
+    "unknown_splice_types": 0,
+    "unknown_normal_evidence_states": 0,
+    "invalid_evidence_tiers": 0,
+    "orphan_entity_annotations": 0
+  },
+  "coverage": {
+    "samples": {
+      "sample_count": 167,
+      "mapped_reads_present": 167,
+      "mapping_rate_present": 167
+    },
+    "observations": {
+      "gene_pair": {
+        "observation_count": 16612,
+        "ffpm_reconstructable_count": 16612,
+        "ffpm_reconstructable_fraction": 1.0
+      },
+      "breakpoint": {
+        "observation_count": 24192,
+        "ffpm_reconstructable_count": 24192,
+        "ffpm_reconstructable_fraction": 1.0
+      },
+      "isoform": {
+        "observation_count": 25405,
+        "ffpm_reconstructable_count": 25405,
+        "ffpm_reconstructable_fraction": 1.0
+      }
+    },
+    "external_annotations_and_graph": {
+      "source_count": 0,
+      "annotation_count": 0,
+      "domain_annotation_count": 0,
+      "graph_node_count": 65817,
+      "graph_edge_count": 100022,
+      "domain_prediction_status": "NOT_IMPORTED"
+    }
+  },
+  "view_columns": {
+    "v_breakpoint_burden_by_sample": [
+      "breakpoint_count",
+      "cancer",
+      "cell_line",
+      "cohort",
+      "run_id",
+      "sample_id"
+    ],
+    "v_breakpoint_evidence_summary": [
+      "breakpoint_id",
+      "cancer_cell_line_count",
+      "cancer_sample_count",
+      "cancer_type_count",
+      "evidence_completeness",
+      "evidence_tier",
+      "ffpm_evaluable_count",
+      "fusion_name",
+      "gene_pair_id",
+      "isoform_count",
+      "max_reconstructed_ffpm",
+      "mean_reconstructed_ffpm",
+      "normal_evidence_status",
+      "observation_count",
+      "observational_breadth",
+      "pooled_reconstructed_ffpm",
+      "run_id",
+      "sequence_isoform_count",
+      "total_support_reads"
+    ],
+    "v_evidence_graph_edge": [
+      "edge_type",
+      "provenance",
+      "source_id",
+      "source_id_ref",
+      "source_type",
+      "target_id",
+      "target_type"
+    ],
+    "v_evidence_graph_node": [
+      "label",
+      "node_id",
+      "node_type"
+    ],
+    "v_gene_pair_burden_by_sample": [
+      "cancer",
+      "cell_line",
+      "cohort",
+      "gene_pair_count",
+      "run_id",
+      "sample_id"
+    ],
+    "v_gene_pair_cohort_summary": [
+      "cancer_cell_line_count",
+      "cancer_sample_count",
+      "cancer_support_reads",
+      "gene_pair_id",
+      "normal_cell_line_count",
+      "normal_sample_count",
+      "normal_support_reads",
+      "run_id"
+    ],
+    "v_gene_pair_evidence_summary": [
+      "breakpoint_count",
+      "cancer_cell_line_count",
+      "cancer_sample_count",
+      "cancer_type_count",
+      "evidence_completeness",
+      "evidence_tier",
+      "ffpm_evaluable_count",
+      "fusion_name",
+      "gene_pair_id",
+      "isoform_count",
+      "max_reconstructed_ffpm",
+      "mean_reconstructed_ffpm",
+      "normal_evidence_status",
+      "observation_count",
+      "observational_breadth",
+      "pooled_reconstructed_ffpm",
+      "run_id",
+      "sequence_isoform_count",
+      "total_support_reads"
+    ],
+    "v_isoform_burden_by_sample": [
+      "cancer",
+      "cell_line",
+      "cohort",
+      "isoform_count",
+      "run_id",
+      "sample_id"
+    ],
+    "v_isoform_evidence_summary": [
+      "breakpoint_id",
+      "cancer_cell_line_count",
+      "cancer_sample_count",
+      "cancer_type_count",
+      "evidence_completeness",
+      "evidence_tier",
+      "ffpm_evaluable_count",
+      "fusion_name",
+      "gene_pair_id",
+      "isoform_id",
+      "max_reconstructed_ffpm",
+      "mean_reconstructed_ffpm",
+      "normal_evidence_status",
+      "observation_count",
+      "observational_breadth",
+      "pooled_reconstructed_ffpm",
+      "run_id",
+      "sequence_available",
+      "splice_type",
+      "total_support_reads"
+    ],
+    "v_isoform_normal_evidence": [
+      "annotated_at",
+      "annotation_method",
+      "breakpoint_id",
+      "coordinate_tolerance_bp",
+      "evidence_status",
+      "gene_pair_id",
+      "isoform_id",
+      "match_level",
+      "normal_cell_type_count",
+      "normal_sample_count",
+      "normal_total_support_reads"
+    ],
+    "v_isoform_observation": [
+      "breakpoint_id",
+      "cancer",
+      "cell_line",
+      "cell_line_count",
+      "cohort",
+      "fusion_name",
+      "fusion_rna_special_class",
+      "gene_pair_id",
+      "high_confidence_reason",
+      "internal_junction_chain",
+      "isoform_id",
+      "left_gene",
+      "platform",
+      "project",
+      "right_gene",
+      "run_id",
+      "sample_count",
+      "sample_id",
+      "sample_support_reads",
+      "splice_type"
+    ]
+  },
+  "passed": true
+}

@@ -10,6 +10,8 @@ $MetricSync = Join-Path $ScriptDir "00c_sync_alignment_metrics.py"
 $Exporter = Join-Path $ScriptDir "11_export_public_site_data.py"
 $SequenceImporter = Join-Path $ScriptDir "10_import_isoform_sequences.py"
 $NormalImporter = Join-Path $ScriptDir "15_import_normal_isoform_tags.py"
+$ExternalAnnotationImporter = Join-Path $ScriptDir "16_import_external_annotations.py"
+$ExternalAnnotations = Join-Path $ProjectRoot "analysis/database/external_annotations.tsv"
 $Reporter = Join-Path $ProjectRoot "analysis/database/generate_database_report.py"
 $ReportDirectory = Join-Path $ProjectRoot "outputs/database-report"
 $Database = Join-Path $ProjectRoot "analysis/database/fusion_longread_core.sqlite"
@@ -47,6 +49,17 @@ if ((Test-Path -LiteralPath $NormalAnnotations) -and (Test-Path -LiteralPath $No
     }
 } else {
     throw "Normal-evidence outputs are missing; refusing to publish a database with silently lost normal tags."
+}
+
+if (Test-Path -LiteralPath $ExternalAnnotations) {
+    & $Python $ExternalAnnotationImporter --database $Database --input $ExternalAnnotations `
+        --source-id "project-curated" --source-name "PC-FRIA project-curated annotations" `
+        --source-version "1" --source-license "project-internal"
+    if ($LASTEXITCODE -ne 0) {
+        throw "External-annotation import failed with exit code $LASTEXITCODE."
+    }
+} else {
+    Write-Host "No external_annotations.tsv found; annotation coverage remains explicitly zero."
 }
 
 New-Item -ItemType Directory -Force -Path $ReportDirectory | Out-Null

@@ -268,6 +268,37 @@ def create_app(
             ],
         )
 
+    @application.get("/api/v1/graph/{entity_type}/{entity_id:path}")
+    def graph_neighborhood(
+        entity_type: str, entity_id: str,
+        limit: int = Query(default=50, ge=1, le=100), _: None = Depends(authorize),
+    ) -> dict[str, Any]:
+        try:
+            result, release = repo.graph_neighborhood(entity_type, entity_id, limit)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if result is None:
+            raise HTTPException(status_code=404, detail="Graph entity not found")
+        return envelope(
+            result, release, graph_scope="fusion_isoform_evidence_graph",
+            evidence_limits=[
+                "Graph edges represent database hierarchy, represented observations, or explicitly versioned external annotations.",
+                "Graph connectivity is not causal, functional, pathogenic, or clinical evidence.",
+                "Missing external annotations mean not imported or not represented, not a biological negative.",
+            ],
+        )
+
+    @application.get("/api/v1/annotations/coverage")
+    def annotation_coverage(_: None = Depends(authorize)) -> dict[str, Any]:
+        result, release = repo.annotation_coverage()
+        return envelope(
+            result, release,
+            evidence_limits=[
+                "Coverage reports imported records and sources only.",
+                "Zero coverage is not evidence that an annotation is biologically absent.",
+            ],
+        )
+
     @application.get("/api/v1/cell-lines/{cell_line}/isoforms/ranking")
     def rank_cell_line_isoforms(
         cell_line: str,

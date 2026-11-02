@@ -44,6 +44,15 @@ class StageTenDeploymentTests(unittest.TestCase):
         self.assertNotIn("private.env\"", script)
         self.assertIn("environment file and database were not deleted", script)
 
+    def test_database_updater_is_recoverable_and_schema_gated(self):
+        script = (DEPLOYMENT / "update_database_snapshot.sh").read_text(encoding="utf-8")
+        self.assertIn("PRAGMA integrity_check", script)
+        self.assertIn("(1, 4, 0)", script)
+        self.assertIn("Recoverable backup", script)
+        self.assertIn("systemctl --user", script)
+        self.assertNotIn("rm -rf", script)
+        self.assertNotIn("sudo ", script)
+
     def test_stack_checker_rejects_non_loopback_before_network_access(self):
         output = io.StringIO()
         with patch.dict(os.environ, {"AGENT_URL": "http://0.0.0.0:18000"}, clear=False), \

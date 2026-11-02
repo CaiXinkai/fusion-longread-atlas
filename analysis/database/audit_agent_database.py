@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 
-MINIMUM_SCHEMA_VERSION = (1, 3, 0)
+MINIMUM_SCHEMA_VERSION = (1, 4, 0)
 ALLOWED_COHORTS = {"Cancer", "Normal"}
 ALLOWED_SPLICE_TYPES = {"ONLY_REF_SPLICE", "INCL_NON_REF_SPLICE"}
 ALLOWED_NORMAL_STATES = {
@@ -37,6 +37,8 @@ REQUIRED_TABLES = {
     "isoform_sample_call",
     "sequence_object",
     "isoform_sequence",
+    "annotation_source",
+    "entity_annotation",
 }
 
 REQUIRED_VIEWS = {
@@ -49,6 +51,8 @@ REQUIRED_VIEWS = {
     "v_gene_pair_evidence_summary",
     "v_breakpoint_evidence_summary",
     "v_isoform_evidence_summary",
+    "v_evidence_graph_node",
+    "v_evidence_graph_edge",
 }
 
 REQUIRED_INDEXES = {
@@ -65,6 +69,8 @@ REQUIRED_INDEXES = {
     "idx_gp_call_sample",
     "idx_bp_call_sample",
     "idx_iso_call_sample",
+    "idx_entity_annotation_entity",
+    "idx_entity_annotation_source",
 }
 
 # These fields may exist in normalized storage but must never be exposed through
@@ -241,6 +247,14 @@ def audit(database: Path) -> dict[str, Any]:
                     "v_isoform_evidence_summary",
                 )
             ),
+            "orphan_entity_annotations": scalar(
+                db,
+                "SELECT COUNT(*) FROM entity_annotation a WHERE "
+                "(a.entity_type='gene_pair' AND NOT EXISTS (SELECT 1 FROM gene_pair g WHERE g.gene_pair_id=a.entity_id)) OR "
+                "(a.entity_type='breakpoint' AND NOT EXISTS (SELECT 1 FROM breakpoint b WHERE b.breakpoint_id=a.entity_id)) OR "
+                "(a.entity_type='isoform' AND NOT EXISTS (SELECT 1 FROM isoform i WHERE i.isoform_id=a.entity_id)) OR "
+                "(a.entity_type='gene' AND NOT EXISTS (SELECT 1 FROM gene_pair g WHERE g.left_gene=a.entity_id OR g.right_gene=a.entity_id))",
+            ),
         }
         observation_coverage = {}
         for level, call_table in (
@@ -267,6 +281,18 @@ def audit(database: Path) -> dict[str, Any]:
                 db, "SELECT COUNT(*) FROM sample WHERE mapping_rate IS NOT NULL"
             ),
         }
+        annotation_coverage = {
+            "source_count": scalar(db, "SELECT COUNT(*) FROM annotation_source"),
+            "annotation_count": scalar(db, "SELECT COUNT(*) FROM entity_annotation"),
+            "domain_annotation_count": scalar(
+                db, "SELECT COUNT(*) FROM entity_annotation WHERE lower(annotation_type) LIKE 'domain%'"
+            ),
+            "graph_node_count": scalar(db, "SELECT COUNT(*) FROM v_evidence_graph_node"),
+            "graph_edge_count": scalar(db, "SELECT COUNT(*) FROM v_evidence_graph_edge"),
+        }
+        annotation_coverage["domain_prediction_status"] = (
+            "IMPORTED" if annotation_coverage["domain_annotation_count"] else "NOT_IMPORTED"
+        )
         hard_zero_checks = (
             "foreign_key_violations",
             "orphan_breakpoints",
@@ -286,6 +312,7 @@ def audit(database: Path) -> dict[str, Any]:
             "unknown_splice_types",
             "unknown_normal_evidence_states",
             "invalid_evidence_tiers",
+            "orphan_entity_annotations",
         )
         passed = (
             checks["integrity_ok"]
@@ -301,7 +328,7 @@ def audit(database: Path) -> dict[str, Any]:
             for table in ("sample", "gene_pair", "breakpoint", "isoform")
         }
     return {
-        "audit_format_version": "1.2.0",
+        "audit_format_version": "1.3.0",
         "database": database.name,
         "latest_run": {
             "run_id": run[0],
@@ -314,6 +341,7 @@ def audit(database: Path) -> dict[str, Any]:
         "coverage": {
             "samples": sample_coverage,
             "observations": observation_coverage,
+            "external_annotations_and_graph": annotation_coverage,
         },
         "view_columns": view_columns,
         "passed": bool(passed),

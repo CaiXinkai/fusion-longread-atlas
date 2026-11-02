@@ -151,3 +151,13 @@ schema 1.3 新增 `v_gene_pair_evidence_summary`、`v_breakpoint_evidence_summar
 `v_isoform_evidence_summary`。视图保留观测广度、支持 reads、重建 FFPM、正常背景、
 序列覆盖和完整性等原始分量，并按 `STAGE2_EVIDENCE_PROFILES.md` 的公开规则生成
 `OBSERVATIONAL_TIER_A/B/C` 或 `OBSERVATIONAL_LIMITED`。该标签不得被解释为致病或临床等级。
+
+## 13. 版本化注释与轻量证据图谱
+
+schema 1.4 新增可选的 `annotation_source` / `entity_annotation` 外部注释层，
+以及 `v_evidence_graph_node` / `v_evidence_graph_edge` 轻量证据图谱。每条外部
+注释必须保留来源名称、版本、检索时间和输入校验和。
+
+图边只表示核心层级、数据库收录观测或已导入的外部注释，不表示因果、
+功能、致病性或临床意义。未导入 domain 预测时必须显示 `NOT_IMPORTED`，
+不得用空值伪装“无 domain 影响”。

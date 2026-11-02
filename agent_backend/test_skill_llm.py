@@ -111,6 +111,8 @@ class SkillModelTests(unittest.TestCase):
             "给我 EML4-ALK 的研究简报和综合证据": "research-brief",
             "比较 MCF7 和 K562 细胞系的融合图谱": "compare-cell-lines",
             "Give the fusion context for LUAD": "cancer-context",
+            "查看 EML4-ALK 的证据图谱关系": "graph-neighborhood",
+            "外部注释和 domain 预测导入了吗？": "annotation-coverage",
         }
         for question, expected in cases.items():
             with self.subTest(question=question):
