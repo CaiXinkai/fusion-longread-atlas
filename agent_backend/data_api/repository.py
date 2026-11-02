@@ -367,6 +367,143 @@ class ReadOnlyRepository:
             release = self.release(db)
         return {"cell_line": cell_line, "counts": counts, "samples": samples, "fusions": fusions}, release
 
+    def compare_cell_lines(
+        self, cell_lines: list[str]
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        cleaned = [value.strip() for value in cell_lines if value.strip()]
+        normalized = [value.replace("-", "").replace(" ", "").lower() for value in cleaned]
+        if not 2 <= len(cleaned) <= 5 or len(set(normalized)) != len(normalized):
+            raise ValueError("Provide 2 to 5 distinct cell-line names")
+        match = "LOWER(REPLACE(REPLACE(s.cell_line,'-',''),' ',''))=?"
+        profiles: list[dict[str, Any]] = []
+        observed_sets: dict[str, set[str]] = {}
+        with self.connect() as db:
+            for requested, key in zip(cleaned, normalized):
+                sample_count = db.execute(
+                    "SELECT COUNT(DISTINCT s.sample_id) FROM sample s WHERE s.cohort='Cancer' AND " + match,
+                    (key,),
+                ).fetchone()[0]
+                profile: dict[str, Any] = {"requested_cell_line": requested, "sample_count": sample_count}
+                for label, table, identifier in (
+                    ("gene_pair_count", "gene_pair_sample_call", "gene_pair_id"),
+                    ("breakpoint_count", "breakpoint_sample_call", "breakpoint_id"),
+                    ("isoform_count", "isoform_sample_call", "isoform_id"),
+                ):
+                    profile[label] = db.execute(
+                        f"SELECT COUNT(DISTINCT c.{identifier}) FROM {table} c "
+                        "JOIN sample s ON s.sample_id=c.sample_id WHERE s.cohort='Cancer' AND " + match,
+                        (key,),
+                    ).fetchone()[0]
+                profile["total_gene_pair_support_reads"] = db.execute(
+                    "SELECT COALESCE(SUM(c.sample_support_reads),0) FROM gene_pair_sample_call c "
+                    "JOIN sample s ON s.sample_id=c.sample_id WHERE s.cohort='Cancer' AND " + match,
+                    (key,),
+                ).fetchone()[0]
+                profiles.append(profile)
+                observed_sets[requested] = {
+                    item[0] for item in db.execute(
+                        "SELECT DISTINCT c.gene_pair_id FROM gene_pair_sample_call c "
+                        "JOIN sample s ON s.sample_id=c.sample_id WHERE s.cohort='Cancer' AND " + match,
+                        (key,),
+                    )
+                }
+            overlaps = []
+            for index, left in enumerate(cleaned):
+                for right in cleaned[index + 1:]:
+                    shared = observed_sets[left] & observed_sets[right]
+                    overlaps.append({
+                        "left": left, "right": right, "shared_gene_pair_count": len(shared),
+                        "left_only_gene_pair_count": len(observed_sets[left] - observed_sets[right]),
+                        "right_only_gene_pair_count": len(observed_sets[right] - observed_sets[left]),
+                    })
+            release = self.release(db)
+        return {"profiles": profiles, "pairwise_gene_pair_overlap": overlaps}, release
+
+    def gene_pair_research_brief(
+        self, gene_pair_id: str
+    ) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+        with self.connect() as db:
+            entity = db.execute(
+                "SELECT * FROM gene_pair WHERE gene_pair_id=? OR fusion_name=? COLLATE NOCASE",
+                (gene_pair_id, gene_pair_id.replace("|", "--")),
+            ).fetchone()
+            release = self.release(db)
+            if entity is None:
+                return None, release
+            identifier = entity["gene_pair_id"]
+            evidence = db.execute(
+                "SELECT * FROM v_gene_pair_evidence_summary WHERE gene_pair_id=?", (identifier,)
+            ).fetchone()
+            cancers = self.rows(db.execute(
+                "SELECT s.cancer,COUNT(DISTINCT s.sample_id) sample_count,"
+                "COUNT(DISTINCT s.cell_line) cell_line_count,SUM(c.sample_support_reads) supporting_reads "
+                "FROM gene_pair_sample_call c JOIN sample s ON s.sample_id=c.sample_id "
+                "WHERE c.gene_pair_id=? AND s.cohort='Cancer' GROUP BY s.cancer "
+                "ORDER BY sample_count DESC,supporting_reads DESC,s.cancer LIMIT 20", (identifier,),
+            ))
+            cell_lines = self.rows(db.execute(
+                "SELECT s.cell_line,COUNT(DISTINCT s.sample_id) sample_count,"
+                "SUM(c.sample_support_reads) supporting_reads FROM gene_pair_sample_call c "
+                "JOIN sample s ON s.sample_id=c.sample_id WHERE c.gene_pair_id=? "
+                "AND s.cohort='Cancer' AND COALESCE(s.cell_line,'')<>'' GROUP BY s.cell_line "
+                "ORDER BY sample_count DESC,supporting_reads DESC,s.cell_line LIMIT 20", (identifier,),
+            ))
+            structure = dict(db.execute(
+                "SELECT COUNT(DISTINCT b.breakpoint_id) breakpoint_count,"
+                "COUNT(DISTINCT i.isoform_id) isoform_count,"
+                "SUM(CASE WHEN i.splice_type='ONLY_REF_SPLICE' THEN 1 ELSE 0 END) reference_splice_isoform_count,"
+                "SUM(CASE WHEN i.splice_type='INCL_NON_REF_SPLICE' THEN 1 ELSE 0 END) non_reference_splice_isoform_count "
+                "FROM breakpoint b LEFT JOIN isoform i ON i.breakpoint_id=b.breakpoint_id "
+                "WHERE b.gene_pair_id=?", (identifier,),
+            ).fetchone())
+            normal = self.rows(db.execute(
+                "SELECT n.evidence_status,COUNT(*) isoform_count FROM isoform i "
+                "JOIN v_isoform_normal_evidence n ON n.isoform_id=i.isoform_id "
+                "WHERE i.gene_pair_id=? GROUP BY n.evidence_status ORDER BY isoform_count DESC",
+                (identifier,),
+            ))
+        return {
+            "identity": dict(entity), "evidence_profile": dict(evidence) if evidence else None,
+            "cancer_contexts": cancers, "top_cell_lines": cell_lines,
+            "structural_summary": structure, "normal_background": normal,
+        }, release
+
+    def cancer_context(
+        self, cancer: str, limit: int = 10
+    ) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+        cancer = cancer.strip()
+        if not cancer:
+            raise ValueError("A cancer label is required")
+        limit = max(1, min(int(limit), 25))
+        with self.connect() as db:
+            counts = db.execute(
+                "SELECT COUNT(DISTINCT sample_id) sample_count,COUNT(DISTINCT cell_line) cell_line_count "
+                "FROM sample WHERE cohort='Cancer' AND cancer=? COLLATE NOCASE", (cancer,),
+            ).fetchone()
+            release = self.release(db)
+            if not counts or counts["sample_count"] == 0:
+                return None, release
+            top = self.rows(db.execute(
+                "SELECT g.gene_pair_id,g.fusion_name,COUNT(DISTINCT c.sample_id) sample_count,"
+                "COUNT(DISTINCT s.cell_line) cell_line_count,SUM(c.sample_support_reads) supporting_reads "
+                "FROM gene_pair_sample_call c JOIN sample s ON s.sample_id=c.sample_id "
+                "JOIN gene_pair g ON g.gene_pair_id=c.gene_pair_id "
+                "WHERE s.cohort='Cancer' AND s.cancer=? COLLATE NOCASE GROUP BY g.gene_pair_id "
+                "ORDER BY sample_count DESC,cell_line_count DESC,supporting_reads DESC LIMIT ?",
+                (cancer, limit),
+            ))
+            restricted = db.execute(
+                "WITH represented AS (SELECT c.gene_pair_id,COUNT(DISTINCT s.cancer) cancer_count,"
+                "MAX(CASE WHEN s.cancer=? COLLATE NOCASE THEN 1 ELSE 0 END) in_target "
+                "FROM gene_pair_sample_call c JOIN sample s ON s.sample_id=c.sample_id "
+                "WHERE s.cohort='Cancer' GROUP BY c.gene_pair_id) "
+                "SELECT COUNT(*) FROM represented WHERE cancer_count=1 AND in_target=1", (cancer,),
+            ).fetchone()[0]
+        return {
+            "cancer": cancer, **dict(counts), "database_restricted_gene_pair_count": restricted,
+            "top_recurrent_gene_pairs": top,
+        }, release
+
     def rank_cell_line_isoforms(
         self, cell_line: str, metric: str = "pooled_ffpm", limit: int = 10
     ) -> tuple[list[dict[str, Any]], dict[str, Any]]:

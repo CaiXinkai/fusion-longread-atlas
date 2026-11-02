@@ -86,6 +86,11 @@ Stage 11 upload and live end-to-end instructions are in
 environments, databases and secrets; the live runner tests bilingual Skill
 routing without recording questions or answers.
 
+Stage 3 research workflows and their evidence-boundary evaluation are in
+`STAGE3_RESEARCH_AGENT.md`. The offline evaluator checks deterministic routing,
+bilingual evidence wording and prohibited-claim boundaries without recording
+questions or answers.
+
 ## Private local model (Ollama)
 
 Run Ollama on the same host, pull `qwen3:4b-instruct`, and start the backend
@@ -140,4 +145,10 @@ and request logging at the reverse proxy before opening the endpoint publicly.
 
 ```powershell
 python -m unittest discover -p "test*.py"
+```
+
+Run the stage-3 research evaluation separately with:
+
+```powershell
+python run_stage3_research_eval.py --json-report stage3-research-report.json
 ```

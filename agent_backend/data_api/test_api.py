@@ -221,6 +221,37 @@ class ReadOnlyDataApiTests(unittest.TestCase):
         self.assertIn("mapped_reads", text)
         self.assertIn("not TPM", text)
 
+    def test_stage3_research_endpoints_are_bounded_and_read_only(self):
+        brief = self.client.get(
+            f"/api/v1/research/gene-pairs/{self.gene_pair_id}/brief", headers=self.headers()
+        )
+        self.assertEqual(brief.status_code, 200)
+        self.assertIn("evidence_profile", brief.json()["data"])
+        self.assertTrue(brief.json()["meta"]["evidence_limits"])
+
+        comparison = self.client.post(
+            "/api/v1/research/cell-lines/compare",
+            json={"cell_lines": ["MCF7", "K562"]}, headers=self.headers(),
+        )
+        self.assertEqual(comparison.status_code, 200)
+        self.assertEqual(len(comparison.json()["data"]["profiles"]), 2)
+        self.assertEqual(len(comparison.json()["data"]["pairwise_gene_pair_overlap"]), 1)
+
+        landscape = self.client.get("/api/v1/landscape/cancers?limit=1", headers=self.headers())
+        cancer = landscape.json()["data"][0]["cancer"]
+        context = self.client.get(
+            f"/api/v1/research/cancers/{cancer}/context?limit=3", headers=self.headers()
+        )
+        self.assertEqual(context.status_code, 200)
+        self.assertLessEqual(len(context.json()["data"]["top_recurrent_gene_pairs"]), 3)
+
+    def test_stage3_cell_line_comparison_rejects_duplicate_names(self):
+        response = self.client.post(
+            "/api/v1/research/cell-lines/compare",
+            json={"cell_lines": ["MCF7", "MCF-7"]}, headers=self.headers(),
+        )
+        self.assertEqual(response.status_code, 422)
+
 
 if __name__ == "__main__":
     unittest.main()

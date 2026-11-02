@@ -108,6 +108,9 @@ class SkillModelTests(unittest.TestCase):
             "EML4-ALK的证据摘要和等级是什么？": "evidence-summary",
             "仅MCF7细胞系中且表达最高的isoform是哪个？": "cell-line-isoform-ranking",
             "列出MCF7中pooled FFPM最高的前10个isoform": "cell-line-isoform-ranking",
+            "给我 EML4-ALK 的研究简报和综合证据": "research-brief",
+            "比较 MCF7 和 K562 细胞系的融合图谱": "compare-cell-lines",
+            "Give the fusion context for LUAD": "cancer-context",
         }
         for question, expected in cases.items():
             with self.subTest(question=question):

@@ -28,6 +28,7 @@ class SkillPackageTests(unittest.TestCase):
                 "rank-entities", "cancer-landscape", "gene-partners",
                 "cell-line-profile", "splice-landscape", "evidence-quality",
                 "cell-line-isoform-ranking", "evidence-summary",
+                "research-brief", "compare-cell-lines", "cancer-context",
             },
         )
 

@@ -17,7 +17,8 @@ LOCAL_OLLAMA_URLS = {"http://127.0.0.1:11434", "http://localhost:11434"}
 DETERMINISTIC_FAST_SKILLS = {
     "rank-isoforms", "rank-entities", "cancer-landscape", "gene-partners",
     "cell-line-profile", "splice-landscape", "evidence-quality",
-    "cell-line-isoform-ranking", "evidence-summary",
+    "cell-line-isoform-ranking", "evidence-summary", "research-brief",
+    "compare-cell-lines", "cancer-context",
 }
 
 
@@ -299,6 +300,16 @@ def fallback_plan(question: str, registry: SkillRegistry) -> SkillPlan:
         "证据摘要", "证据档案", "证据等级", "观测等级",
         "evidence summary", "evidence profile", "evidence tier",
     ))
+    research_brief_intent = any(token in lower for token in (
+        "研究简报", "综合证据", "研究摘要", "research brief",
+        "integrated evidence", "research summary",
+    ))
+    if "research-brief" in available and research_brief_intent and fusion:
+        return SkillPlan(
+            "research-brief",
+            {"gene_pair_id": f"{fusion.group(1).upper()}|{fusion.group(2).upper()}"},
+            "fallback", "Matched integrated gene-pair research brief intent",
+        )
     if "evidence-summary" in available and evidence_summary_intent and fusion:
         return SkillPlan(
             "evidence-summary",
@@ -358,6 +369,25 @@ def fallback_plan(question: str, registry: SkillRegistry) -> SkillPlan:
         gene_match = re.search(r"(?:partners? of|partners? for)\s+([A-Za-z][A-Za-z0-9-]{1,20})\b", text, re.IGNORECASE)
     if "gene-partners" in available and gene_match:
         return SkillPlan("gene-partners", {"gene": gene_match.group(1).upper(), "limit": 25}, "fallback", "Matched gene partner intent")
+    compare_cells = re.findall(
+        r"(?<![A-Za-z0-9-])([A-Za-z][A-Za-z0-9-]{1,30})(?=\s*(?:和|与|、|,|versus|vs\.?))|"
+        r"(?:和|与|、|,|versus|vs\.?)\s*([A-Za-z][A-Za-z0-9-]{1,30})",
+        text, re.IGNORECASE,
+    )
+    compare_cell_names = []
+    for pair in compare_cells:
+        name = next((value for value in pair if value), "")
+        if name and name.lower() not in {"compare", "comparison", "比较"} and name not in compare_cell_names:
+            compare_cell_names.append(name)
+    if (
+        "compare-cell-lines" in available and len(compare_cell_names) >= 2
+        and any(token in lower for token in ("比较", "对比", "compare", "versus", " vs"))
+        and any(token in lower for token in ("细胞系", "cell line", "融合", "fusion", "图谱", "profile"))
+    ):
+        return SkillPlan(
+            "compare-cell-lines", {"cell_lines": compare_cell_names[:5]},
+            "fallback", "Matched comparative cell-line research intent",
+        )
     cell_match = abundance_cell
     if not cell_match:
         cell_match = re.search(r"\b([A-Za-z][A-Za-z0-9-]{1,30})\b\s*细胞系", text, re.IGNORECASE)
@@ -373,6 +403,17 @@ def fallback_plan(question: str, registry: SkillRegistry) -> SkillPlan:
         return SkillPlan("cell-line-profile", {"cell_line": cell_match.group(1), "limit": 25}, "fallback", "Matched cell-line profile intent")
     if "cancer-landscape" in available and any(token in lower for token in ("各癌种", "癌种分布", "cancer landscape", "cancer types", "by cancer")):
         return SkillPlan("cancer-landscape", {"cancer": "", "limit": 20}, "fallback", "Matched cancer landscape intent")
+    cancer_context = re.search(r"\b([A-Z][A-Z0-9-]{1,15})\b", text)
+    if (
+        "cancer-context" in available and cancer_context
+        and any(token in lower for token in ("癌种背景", "融合背景", "癌症背景", "cancer context", "fusion context"))
+    ):
+        limit_match = re.search(r"前\s*(\d{1,2})|top\s*(\d{1,2})", lower)
+        context_limit = 10 if not limit_match else min(25, max(1, int(next(value for value in limit_match.groups() if value))))
+        return SkillPlan(
+            "cancer-context", {"cancer": cancer_context.group(1), "limit": context_limit},
+            "fallback", "Matched exact cancer-context research intent",
+        )
     if "atlas-overview" in available and any(token in lower for token in ("多少", "概况", "总数", "how many", "overview", "规模")):
         return SkillPlan("atlas-overview", {}, "fallback", "Matched database overview intent")
     if "methodology" in available:
@@ -395,8 +436,8 @@ def fallback_plan(question: str, registry: SkillRegistry) -> SkillPlan:
 
 def out_of_scope_answer(language: str) -> str:
     if language == "zh":
-        return "这个问题目前不在已审核的数据库 Skill 范围内。可询问数据库规模、融合检索、实体详情、复发排名、癌种概览、基因伙伴、细胞系画像、剪接类型、证据完整性、正常证据、重建 FFPM 或方法边界。"
-    return "This question is outside the reviewed database Skills. Ask about atlas counts, fusion search, entity details, recurrence rankings, cancer landscapes, gene partners, cell-line profiles, splice classes, evidence completeness, normal evidence, reconstructed FFPM, or methodology."
+        return "这个问题目前不在已审核的数据库 Skill 范围内。可询问数据库规模、融合检索、研究简报、细胞系比较、癌种背景、复发排名、正常证据、重建 FFPM 或方法边界。"
+    return "This question is outside the reviewed database Skills. Ask about atlas counts, fusion search, research briefs, cell-line comparisons, cancer contexts, recurrence rankings, normal evidence, reconstructed FFPM, or methodology."
 
 
 def fallback_result_answer(language: str, skill: str, output: dict[str, Any], truncated: bool) -> str:
@@ -478,6 +519,66 @@ def fallback_result_answer(language: str, skill: str, output: dict[str, Any], tr
             f"completeness={data.get('evidence_completeness')}, normal background={data.get('normal_evidence_status')}. "
             f"This is not a pathogenicity, oncogenicity, functional-validation, or clinical grade.{suffix}"
         )
+    if skill == "research-brief" and isinstance(data, dict):
+        identity = data.get("identity", {})
+        evidence = data.get("evidence_profile") or {}
+        structure = data.get("structural_summary", {})
+        cancers = data.get("cancer_contexts", [])
+        normal = data.get("normal_background", [])
+        cancer_text = ", ".join(
+            f"{row.get('cancer')} ({row.get('sample_count')} samples/{row.get('cell_line_count')} cell lines)"
+            for row in cancers[:5]
+        ) or "none represented"
+        normal_text = ", ".join(
+            f"{row.get('evidence_status')}={row.get('isoform_count')}" for row in normal
+        ) or "not annotated"
+        label = identity.get("fusion_name") or identity.get("gene_pair_id") or "gene pair"
+        if language == "zh":
+            return (
+                f"{label} 研究简报：观测证据等级为 {evidence.get('evidence_tier')}，覆盖 "
+                f"{evidence.get('cancer_sample_count')} 个癌症样本、{evidence.get('cancer_cell_line_count')} 个细胞系；"
+                f"结构层包含 {structure.get('breakpoint_count')} 个 breakpoint 和 {structure.get('isoform_count')} 个 isoform。\n"
+                f"主要数据库癌种背景：{cancer_text}。\n正常背景状态：{normal_text}。\n"
+                f"这些结果仅整合当前版本的数据库观测；不构成致病性、致癌机制、功能验证、癌种特异性或临床等级。{suffix}"
+            )
+        return (
+            f"Research brief for {label}: observational tier={evidence.get('evidence_tier')}, "
+            f"covering {evidence.get('cancer_sample_count')} cancer samples and {evidence.get('cancer_cell_line_count')} cell lines; "
+            f"{structure.get('breakpoint_count')} breakpoints and {structure.get('isoform_count')} isoforms.\n"
+            f"Represented cancer contexts: {cancer_text}.\nNormal-background states: {normal_text}.\n"
+            f"This integrates observations in the current release only and does not establish pathogenicity, mechanism, functional validation, cancer specificity, or clinical grade.{suffix}"
+        )
+    if skill == "compare-cell-lines" and isinstance(data, dict):
+        profiles = data.get("profiles", [])
+        overlaps = data.get("pairwise_gene_pair_overlap", [])
+        lines = [
+            f"{row.get('requested_cell_line')}: samples={row.get('sample_count')}, gene pairs={row.get('gene_pair_count')}, "
+            f"breakpoints={row.get('breakpoint_count')}, isoforms={row.get('isoform_count')}"
+            for row in profiles
+        ]
+        overlap_lines = [
+            f"{row.get('left')} vs {row.get('right')}: shared gene pairs={row.get('shared_gene_pair_count')}, "
+            f"left-only={row.get('left_only_gene_pair_count')}, right-only={row.get('right_only_gene_pair_count')}"
+            for row in overlaps
+        ]
+        if language == "zh":
+            return ("细胞系数据库观测比较：\n" + "\n".join(lines + overlap_lines)
+                    + "\n比较仅覆盖数据库收录的癌症样本；独有或共享观测不等于细胞系特异性、机制或临床意义。" + suffix)
+        return ("Cell-line database observation comparison:\n" + "\n".join(lines + overlap_lines)
+                + "\nThis covers represented cancer samples only; unique or shared observations do not establish cell-line specificity, mechanism, or clinical significance." + suffix)
+    if skill == "cancer-context" and isinstance(data, dict):
+        top = data.get("top_recurrent_gene_pairs", [])
+        lines = [
+            f"{index}. {row.get('fusion_name')}: samples={row.get('sample_count')}, cell lines={row.get('cell_line_count')}, supporting_reads={row.get('supporting_reads')}"
+            for index, row in enumerate(top, 1)
+        ]
+        if language == "zh":
+            return (f"{data.get('cancer')} 在当前数据库中覆盖 {data.get('sample_count')} 个样本和 {data.get('cell_line_count')} 个细胞系；"
+                    f"仅出现在该数据库癌种标签的 gene pair 有 {data.get('database_restricted_gene_pair_count')} 个。\n"
+                    + "\n".join(lines) + "\n“数据库限定”不等于生物学癌种特异性；这些计数也不是人群患病率或富集分析。" + suffix)
+        return (f"{data.get('cancer')} is represented by {data.get('sample_count')} samples and {data.get('cell_line_count')} cell lines; "
+                f"{data.get('database_restricted_gene_pair_count')} gene pairs are restricted to this database cancer label.\n"
+                + "\n".join(lines) + "\nDatabase-restricted does not establish biological cancer specificity; counts are not prevalence or enrichment." + suffix)
     if skill == "evidence-quality" and isinstance(data, dict):
         if language == "zh":
             return (f"证据完整性：癌症样本 {data.get('cancer_samples')}，其中 {data.get('cancer_samples_with_mapped_reads')} 个有 mapped_reads；"

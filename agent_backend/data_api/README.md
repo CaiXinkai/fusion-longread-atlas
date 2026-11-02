@@ -36,6 +36,9 @@ curl -H "X-Internal-Token: $DATA_API_TOKEN" http://127.0.0.1:18100/api/ready
 - `GET /api/v1/isoforms/{isoform_id}`
 - `POST /api/v1/isoforms/compare`
 - `GET /api/v1/normal-evidence/{isoform_id}`
+- `GET /api/v1/research/gene-pairs/{gene_pair_id}/brief`
+- `POST /api/v1/research/cell-lines/compare`
+- `GET /api/v1/research/cancers/{cancer}/context`
 - `GET /api/v1/statistics`
 - `GET /api/v1/methodology/{topic}`
 

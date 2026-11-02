@@ -34,6 +34,10 @@ class CompareRequest(BaseModel):
     isoform_ids: list[str] = Field(min_length=1, max_length=10)
 
 
+class CellLineCompareRequest(BaseModel):
+    cell_lines: list[str] = Field(min_length=2, max_length=5)
+
+
 class NL2SQLRequest(BaseModel):
     sql: str = Field(min_length=1, max_length=12_000)
     parameters: list[str | int | float | bool | None] = Field(default_factory=list, max_length=100)
@@ -217,6 +221,52 @@ def create_app(
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         return envelope(result, release, queried_cell_line=cell_line, evidence_limits=["This profile describes represented samples, not all biological replicates or conditions."])
+
+    @application.post("/api/v1/research/cell-lines/compare")
+    def compare_cell_lines(body: CellLineCompareRequest, _: None = Depends(authorize)) -> dict[str, Any]:
+        try:
+            result, release = repo.compare_cell_lines(body.cell_lines)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return envelope(
+            result, release, requested_cell_lines=body.cell_lines,
+            evidence_limits=[
+                "Comparisons cover represented cancer samples only; culture conditions and biological replicates may differ.",
+                "Shared or unique observations do not establish mechanism, enrichment, or clinical significance.",
+            ],
+        )
+
+    @application.get("/api/v1/research/gene-pairs/{gene_pair_id:path}/brief")
+    def gene_pair_research_brief(gene_pair_id: str, _: None = Depends(authorize)) -> dict[str, Any]:
+        result, release = repo.gene_pair_research_brief(gene_pair_id)
+        if result is None:
+            raise HTTPException(status_code=404, detail="Gene pair not found")
+        return envelope(
+            result, release, entity_level="gene_pair",
+            evidence_limits=[
+                "This brief integrates observations in the current database release only.",
+                "Observational breadth and completeness are not pathogenicity, oncogenicity, functional validation, or a clinical grade.",
+                "Absence from tested normal data does not prove cancer specificity.",
+            ],
+        )
+
+    @application.get("/api/v1/research/cancers/{cancer}/context")
+    def cancer_context(
+        cancer: str, limit: int = Query(default=10, ge=1, le=25), _: None = Depends(authorize)
+    ) -> dict[str, Any]:
+        try:
+            result, release = repo.cancer_context(cancer, limit)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if result is None:
+            raise HTTPException(status_code=404, detail="Cancer label not found")
+        return envelope(
+            result, release, queried_cancer=cancer,
+            evidence_limits=[
+                "Database-restricted means observed in only one represented cancer label in this release; it does not prove biological cancer specificity.",
+                "Counts and rankings are not population prevalence or enrichment analyses.",
+            ],
+        )
 
     @application.get("/api/v1/cell-lines/{cell_line}/isoforms/ranking")
     def rank_cell_line_isoforms(

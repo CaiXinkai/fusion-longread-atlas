@@ -162,6 +162,13 @@ class SkillAgent:
                 route_source=plan.source,
                 evidence={
                     "data_release": result_meta.get("data_release"),
+                    "evidence_limits": result_meta.get("evidence_limits", []),
+                    "query_scope": {
+                        key: result_meta[key] for key in (
+                            "entity_level", "queried_cancer", "queried_cell_line",
+                            "requested_cell_lines", "scope", "ranking",
+                        ) if key in result_meta
+                    },
                     "empty_result": bool(result_meta.get("empty_result", False)),
                     "execution_status": execution.record.status,
                     "execution_duration_ms": execution.record.duration_ms,
