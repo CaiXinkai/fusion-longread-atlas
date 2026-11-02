@@ -14,11 +14,29 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from fusion_tools import FusionTools, extract_fusion_term
+from skill_agent import SkillAgent
 
 
 ROOT = Path(__file__).resolve().parents[1]
 DATABASE = Path(os.getenv("FUSION_DATABASE", ROOT / "analysis/database/fusion_longread_core.sqlite"))
-tools = FusionTools(DATABASE)
+SKILLS_ROOT = Path(__file__).resolve().parent / "skills"
+
+
+class LazyFusionTools:
+    """Keep legacy modes available without opening SQLite in Skill mode."""
+
+    def __init__(self, database: Path):
+        self.database = database
+        self.instance: FusionTools | None = None
+
+    def __getattr__(self, name: str):
+        if self.instance is None:
+            self.instance = FusionTools(self.database)
+        return getattr(self.instance, name)
+
+
+tools = LazyFusionTools(DATABASE)
+_skill_agent: SkillAgent | None = None
 
 app = FastAPI(title="Fusion Atlas Agent API", version="0.1.0")
 origins = [x.strip() for x in os.getenv(
@@ -52,8 +70,12 @@ class Citation(BaseModel):
 class ChatResponse(BaseModel):
     answer: str
     citations: list[Citation] = Field(default_factory=list)
-    mode: Literal["agent", "deepseek", "local_llm", "local"]
+    mode: Literal["skill_agent", "agent", "deepseek", "local_llm", "local"]
     tools_used: list[str] = Field(default_factory=list)
+    request_id: str | None = None
+    skill: str | None = None
+    route_source: str | None = None
+    evidence: dict[str, Any] = Field(default_factory=dict)
 
 
 TOOL_SCHEMAS = [
@@ -62,7 +84,7 @@ TOOL_SCHEMAS = [
     {"type": "function", "name": "get_gene_pair", "description": "Get breakpoints and observations for an exact gene-pair ID or fusion name.", "parameters": {"type": "object", "properties": {"gene_pair_id": {"type": "string"}}, "required": ["gene_pair_id"], "additionalProperties": False}},
     {"type": "function", "name": "get_isoform", "description": "Get one exact isoform and its observations.", "parameters": {"type": "object", "properties": {"isoform_id": {"type": "string"}}, "required": ["isoform_id"], "additionalProperties": False}},
     {"type": "function", "name": "compare_isoforms", "description": "Compare up to ten exact isoform IDs.", "parameters": {"type": "object", "properties": {"isoform_ids": {"type": "array", "items": {"type": "string"}, "maxItems": 10}}, "required": ["isoform_ids"], "additionalProperties": False}},
-    {"type": "function", "name": "methodology", "description": "Explain database scope and caveats.", "parameters": {"type": "object", "properties": {"topic": {"type": "string", "enum": ["overview", "normal", "sequence", "confidence"]}}, "required": ["topic"], "additionalProperties": False}},
+    {"type": "function", "name": "methodology", "description": "Explain database scope and caveats.", "parameters": {"type": "object", "properties": {"topic": {"type": "string", "enum": ["overview", "normal", "sequence", "confidence", "ffpm"]}}, "required": ["topic"], "additionalProperties": False}},
 ]
 
 
@@ -312,7 +334,34 @@ def local_llm_answer(request: ChatRequest) -> ChatResponse:
     raise RuntimeError("Local model exceeded the tool-call limit")
 
 
-def configured_mode() -> Literal["agent", "deepseek", "local_llm", "local"]:
+def skill_agent_instance() -> SkillAgent:
+    global _skill_agent
+    if _skill_agent is None:
+        _skill_agent = SkillAgent.from_default_configuration(SKILLS_ROOT)
+    return _skill_agent
+
+
+def skill_agent_answer(request: ChatRequest) -> ChatResponse:
+    turn = skill_agent_instance().handle(
+        message=request.message,
+        language=request.language,
+        history=[{"role": item.role, "content": item.content} for item in request.history[-8:]],
+    )
+    return ChatResponse(
+        answer=turn.answer,
+        citations=[Citation(**item) for item in turn.citations],
+        mode="skill_agent",
+        tools_used=turn.tools_used,
+        request_id=turn.request_id,
+        skill=turn.skill,
+        route_source=turn.route_source,
+        evidence=turn.evidence,
+    )
+
+
+def configured_mode() -> Literal["skill_agent", "agent", "deepseek", "local_llm", "local"]:
+    if os.getenv("SKILL_AGENT_ENABLED", "").lower() in {"1", "true", "yes"}:
+        return "skill_agent"
     if os.getenv("OPENAI_API_KEY"):
         return "agent"
     if os.getenv("DEEPSEEK_API_KEY"):
@@ -322,15 +371,66 @@ def configured_mode() -> Literal["agent", "deepseek", "local_llm", "local"]:
     return "local"
 
 
+def skill_agent_readiness() -> dict[str, Any]:
+    """Check private dependencies without returning tokens, paths or model lists."""
+    data_api = os.getenv("FUSION_DATA_API_URL", "http://127.0.0.1:18100").rstrip("/")
+    if data_api not in {"http://127.0.0.1:18100", "http://localhost:18100"}:
+        raise RuntimeError("Data API must remain on localhost")
+    headers = {}
+    if os.getenv("DATA_API_TOKEN"):
+        headers["X-Internal-Token"] = os.environ["DATA_API_TOKEN"]
+    request = Request(f"{data_api}/api/ready", headers=headers, method="GET")
+    with urlopen(
+        request,
+        timeout=float(os.getenv("DATA_API_READY_TIMEOUT", "30")),
+    ) as response:
+        data_status = json.load(response)
+    if not data_status.get("ready"):
+        raise RuntimeError("Data API is not ready")
+    model_status = skill_agent_instance().model.client.status()
+    if not model_status.get("reachable") or not model_status.get("model_available"):
+        raise RuntimeError("Configured local model is not ready")
+    return {
+        "status": "ready",
+        "mode": "skill_agent",
+        "data_api": "ready",
+        "model": "ready",
+        "skills": len(skill_agent_instance().registry.names()),
+        "nl2sql": "enabled" if skill_agent_instance().nl2sql is not None else "disabled",
+    }
+
+
 @app.get("/api/health")
 def health() -> dict[str, Any]:
-    return {"status": "ok", "mode": configured_mode(), "database": tools.overview()}
+    mode = configured_mode()
+    if mode == "skill_agent":
+        agent = skill_agent_instance()
+        return {
+            "status": "ok",
+            "mode": mode,
+            "skills": len(agent.registry.names()),
+            "data_api": "configured",
+            "nl2sql": "enabled" if agent.nl2sql is not None else "disabled",
+        }
+    return {"status": "ok", "mode": mode, "database": tools.overview()}
+
+
+@app.get("/api/ready")
+def ready() -> dict[str, Any]:
+    if configured_mode() != "skill_agent":
+        return {"status": "ready", "mode": configured_mode()}
+    try:
+        return skill_agent_readiness()
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Agent dependencies unavailable: {type(exc).__name__}") from exc
 
 
 @app.post("/api/chat", response_model=ChatResponse)
 def chat(request: ChatRequest) -> ChatResponse:
     try:
         mode = configured_mode()
+        if mode == "skill_agent":
+            return skill_agent_answer(request)
         if mode == "agent":
             return agent_answer(request)
         if mode == "deepseek":

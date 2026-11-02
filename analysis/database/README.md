@@ -1,5 +1,11 @@
 # Fusion long-read core database
 
+The pre-functional-annotation evidence foundation is documented in
+[`EVIDENCE_FOUNDATION.md`](EVIDENCE_FOUNDATION.md). Machine-readable evidence
+semantics are versioned in `evidence_catalog.json`; database builds and Agent
+deployments must preserve its calculation, missing-value and interpretation
+boundaries.
+
 This directory defines and builds the normalized database core from the
 167-sample cancer-only metadata and its official Step 01 high-confidence results.
 
@@ -78,3 +84,21 @@ FROM v_gene_pair_cohort_summary
 WHERE cancer_sample_count > 0
 ORDER BY cancer_sample_count DESC;
 ```
+
+## Agent database baseline
+
+The Agent-facing field contract, sensitive-field exclusions, API resource map,
+SQLite read-only rules and future PostgreSQL role policy are defined in
+`AGENT_DATA_CONTRACT.md`.
+
+Audit a rebuilt database before starting an Agent data service:
+
+```powershell
+python analysis/database/audit_agent_database.py `
+  analysis/database/fusion_longread_core.sqlite `
+  --fail-on-error
+```
+
+The audit opens SQLite with `mode=ro&immutable=1`, verifies the required schema,
+views and indexes, checks entity integrity and fails if a public query view
+exposes a known path-bearing field.

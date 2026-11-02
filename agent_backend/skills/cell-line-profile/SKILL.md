@@ -1,0 +1,6 @@
+---
+{"name":"cell-line-profile","version":"1.1.0","description":"Profile one normalized cancer cell-line name: represented sample count, distinct gene-pair, breakpoint and isoform counts, and its most supported fusion gene pairs.","entrypoint":"scripts/query.py","api_method":"GET","api_path":"/api/v1/cell-lines/{cell_line}/profile","timeout_seconds":70,"max_output_bytes":250000,"parameters":{"type":"object","properties":{"cell_line":{"type":"string","minLength":1,"maxLength":120},"limit":{"type":"integer","minimum":1,"maximum":25}},"required":["cell_line","limit"],"additionalProperties":false},"examples":[{"question":"H2228 细胞系中有哪些融合？","arguments":{"cell_line":"H2228","limit":25}},{"question":"MCF7中有多少鉴定出来的isoform？","arguments":{"cell_line":"MCF7","limit":25}},{"question":"Profile fusion calls in K562","arguments":{"cell_line":"K562","limit":25}}],"evidence_boundaries":["Counts cover distinct entities observed in represented Cancer-cohort samples for the normalized cell-line name.","They do not represent every clone, condition, biological replicate, prevalence, or clinical significance."]}
+---
+# Cell-line fusion profile
+
+Report sample context before fusion results. If no exact cell-line match exists, say so rather than guessing an alias.

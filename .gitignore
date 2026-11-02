@@ -11,6 +11,7 @@
 !analysis/database/*.py
 !analysis/database/*.sql
 !analysis/database/*.md
+!analysis/database/evidence_catalog.json
 !analysis/script/
 !analysis/script/*.py
 !analysis/script/*.ps1

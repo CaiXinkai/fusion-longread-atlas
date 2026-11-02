@@ -1,0 +1,201 @@
+from __future__ import annotations
+
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from fastapi.testclient import TestClient
+
+from data_api.app import create_app
+from data_api.repository import ReadOnlyRepository
+
+
+DATABASE = Path(__file__).resolve().parents[2] / "analysis" / "database" / "fusion_longread_core.sqlite"
+
+
+class ReadOnlyDataApiTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.repository = ReadOnlyRepository(DATABASE, query_timeout_seconds=30)
+        cls.client = TestClient(create_app(cls.repository, internal_token="test-secret"))
+        with cls.repository.connect() as db:
+            cls.gene_pair_id = db.execute("SELECT gene_pair_id FROM gene_pair ORDER BY gene_pair_id LIMIT 1").fetchone()[0]
+            cls.breakpoint_id = db.execute("SELECT breakpoint_id FROM breakpoint ORDER BY breakpoint_id LIMIT 1").fetchone()[0]
+            cls.isoform_ids = [row[0] for row in db.execute("SELECT isoform_id FROM isoform ORDER BY isoform_id LIMIT 2")]
+
+    def headers(self):
+        return {"X-Internal-Token": "test-secret"}
+
+    def test_health_does_not_disclose_database_path(self):
+        response = self.client.get("/api/health")
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn(str(DATABASE), response.text)
+
+    def test_protected_endpoint_requires_token(self):
+        self.assertEqual(self.client.get("/api/v1/metadata").status_code, 401)
+
+    def test_internal_nl2sql_is_double_validated_and_read_only(self):
+        safe = {
+            "sql": "SELECT fusion_name FROM gene_pair WHERE left_gene = ? LIMIT 2",
+            "parameters": ["EML4"],
+        }
+        unsafe = {"sql": "SELECT input_fastq FROM sample", "parameters": []}
+        with mock.patch.dict("os.environ", {"NL2SQL_ENABLED": "true"}):
+            ok = self.client.post("/api/v1/internal/nl2sql", json=safe, headers=self.headers())
+            denied = self.client.post("/api/v1/internal/nl2sql", json=unsafe, headers=self.headers())
+        self.assertEqual(ok.status_code, 200)
+        self.assertIn("rows", ok.json()["data"])
+        self.assertEqual(denied.status_code, 422)
+        self.assertNotIn("input_fastq", denied.text)
+
+    def test_internal_nl2sql_is_disabled_by_default_and_requires_token(self):
+        body = {"sql": "SELECT fusion_name FROM gene_pair LIMIT 1", "parameters": []}
+        with mock.patch.dict("os.environ", {"NL2SQL_ENABLED": "false"}):
+            self.assertEqual(self.client.post("/api/v1/internal/nl2sql", json=body, headers=self.headers()).status_code, 404)
+        with mock.patch.dict("os.environ", {"NL2SQL_ENABLED": "true"}):
+            self.assertEqual(self.client.post("/api/v1/internal/nl2sql", json=body).status_code, 401)
+
+    def test_metadata_has_release_and_counts(self):
+        response = self.client.get("/api/v1/metadata", headers=self.headers())
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertGreater(payload["data"]["counts"]["isoform"], 0)
+        self.assertEqual(payload["meta"]["data_release"]["schema_version"], "1.2.0")
+        self.assertNotIn("source_directory", response.text)
+        self.assertNotIn("metadata_path", response.text)
+
+    def test_readiness_is_lightweight_and_defers_full_integrity_audit(self):
+        response = self.client.get("/api/ready", headers=self.headers())
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertTrue(payload["ready"])
+        self.assertEqual(payload["integrity"], "deferred_to_offline_audit")
+
+    def test_successful_readiness_is_cached(self):
+        app = create_app(self.repository, internal_token="test-secret")
+        client = TestClient(app)
+        with mock.patch.object(
+            self.repository, "readiness", wraps=self.repository.readiness
+        ) as readiness:
+            self.assertEqual(client.get("/api/ready", headers=self.headers()).status_code, 200)
+            self.assertEqual(client.get("/api/ready", headers=self.headers()).status_code, 200)
+        self.assertEqual(readiness.call_count, 1)
+
+    def test_search_is_paginated(self):
+        response = self.client.get("/api/v1/fusions?limit=2", headers=self.headers())
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertLessEqual(len(payload["data"]), 2)
+        self.assertEqual(payload["meta"]["pagination"]["limit"], 2)
+
+    def test_search_rejects_unbounded_page(self):
+        response = self.client.get("/api/v1/fusions?limit=101", headers=self.headers())
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(response.json()["error"]["code"], "VALIDATION_ERROR")
+
+    def test_isoform_ranking_uses_distinct_cancer_cell_lines(self):
+        response = self.client.get(
+            "/api/v1/rankings/isoforms?metric=cancer_cell_lines&limit=3",
+            headers=self.headers(),
+        )
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        rows = payload["data"]
+        self.assertGreater(len(rows), 0)
+        self.assertLessEqual(len(rows), 3)
+        self.assertEqual(payload["meta"]["ranking"]["cohort"], "Cancer")
+        counts = [row["cancer_cell_line_count"] for row in rows]
+        self.assertEqual(counts, sorted(counts, reverse=True))
+        self.assertIn("isoform_id", rows[0])
+
+    def test_research_summary_endpoints_are_read_only_and_bounded(self):
+        paths = (
+            "/api/v1/rankings/entities?entity_level=gene_pair&metric=cancer_samples&limit=2",
+            "/api/v1/landscape/cancers?limit=2",
+            "/api/v1/genes/ALK/partners?limit=2",
+            "/api/v1/cell-lines/K562/profile?limit=2",
+            "/api/v1/landscape/splicing",
+            "/api/v1/evidence/quality",
+            "/api/v1/cell-lines/MCF7/isoforms/ranking?metric=pooled_ffpm&limit=2",
+        )
+        for path in paths:
+            with self.subTest(path=path):
+                response = self.client.get(path, headers=self.headers())
+                self.assertEqual(response.status_code, 200)
+                self.assertIn("data", response.json())
+
+    def test_cell_line_profile_includes_distinct_entity_counts(self):
+        response = self.client.get("/api/v1/cell-lines/MCF7/profile?limit=2", headers=self.headers())
+        self.assertEqual(response.status_code, 200)
+        data = response.json()["data"]
+        self.assertIn("counts", data)
+        self.assertGreater(data["counts"]["sample_count"], 0)
+        self.assertGreater(data["counts"]["isoform_count"], 0)
+
+    def test_entity_endpoints(self):
+        pair = self.client.get(f"/api/v1/fusions/{self.gene_pair_id}", headers=self.headers())
+        breakpoint = self.client.get(f"/api/v1/breakpoints/{self.breakpoint_id}", headers=self.headers())
+        isoform = self.client.get(f"/api/v1/isoforms/{self.isoform_ids[0]}", headers=self.headers())
+        self.assertEqual(pair.status_code, 200)
+        self.assertEqual(breakpoint.status_code, 200)
+        self.assertEqual(isoform.status_code, 200)
+        self.assertNotIn('"sequence":', isoform.text)
+
+    def test_all_observation_levels_include_reconstructed_ffpm(self):
+        responses = (
+            self.client.get(f"/api/v1/fusions/{self.gene_pair_id}", headers=self.headers()),
+            self.client.get(f"/api/v1/breakpoints/{self.breakpoint_id}", headers=self.headers()),
+            self.client.get(f"/api/v1/isoforms/{self.isoform_ids[0]}", headers=self.headers()),
+        )
+        for response in responses:
+            self.assertEqual(response.status_code, 200)
+            observations = response.json()["data"]["observations"]
+            self.assertTrue(observations)
+            for observation in observations:
+                self.assertIn("ffpm", observation)
+                self.assertEqual(observation["ffpm_type"], "RECONSTRUCTED_FFPM")
+                self.assertIn("mapped_reads", observation)
+                expected = (
+                    round(observation["sample_support_reads"] * 1_000_000 / observation["mapped_reads"], 6)
+                    if observation["mapped_reads"] else None
+                )
+                self.assertEqual(observation["ffpm"], expected)
+
+    def test_normal_evidence_has_interpretation_limit(self):
+        response = self.client.get(
+            f"/api/v1/normal-evidence/{self.isoform_ids[0]}", headers=self.headers()
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("evidence_limits", response.json()["meta"])
+
+    def test_compare_limits_ids(self):
+        response = self.client.post(
+            "/api/v1/isoforms/compare",
+            headers=self.headers(),
+            json={"isoform_ids": self.isoform_ids},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["meta"]["requested"], 2)
+
+    def test_missing_entity_returns_404(self):
+        response = self.client.get("/api/v1/isoforms/DOES_NOT_EXIST", headers=self.headers())
+        self.assertEqual(response.status_code, 404)
+
+    def test_request_metadata_headers_are_present(self):
+        response = self.client.get("/api/v1/methodology/normal", headers=self.headers())
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("X-Request-ID", response.headers)
+        self.assertIn("X-Elapsed-Ms", response.headers)
+        self.assertEqual(response.headers["Cache-Control"], "no-store")
+
+    def test_ffpm_methodology_is_explicit_and_bounded(self):
+        response = self.client.get("/api/v1/methodology/ffpm", headers=self.headers())
+        self.assertEqual(response.status_code, 200)
+        text = response.json()["data"]["text"]
+        self.assertIn("support_reads", text)
+        self.assertIn("mapped_reads", text)
+        self.assertIn("not TPM", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

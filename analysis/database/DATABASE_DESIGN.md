@@ -134,3 +134,13 @@ WHERE g.gene_pair_id = ?;
 schema 1.2 新增 `dataset_version`、`workflow_execution` 和 `data_asset`。
 `sample` 仅表示稳定的生物样本身份；FASTQ、BAM、比对报告和参考索引属于可版本化资产。
 schema 1.x 中 `sample` 表的路径字段暂时保留作为兼容接口，新查询应使用 `data_asset`。
+
+## 11. 证据语义与质量门禁
+
+`evidence_catalog.json` 对支持 reads、动态 FFPM、复发计数、splice class、
+正常背景和序列可用性进行版本化定义。该目录只定义可追溯证据分量，
+不定义不透明的综合致病分数。
+
+每个正式快照必须通过 `audit_agent_database.py --fail-on-error`，其中包括实体父子层级、
+标识一致性、受控词汇、样本元数据、支持 reads 和正常/序列覆盖检查。
+详细边界见 `EVIDENCE_FOUNDATION.md`。

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import sqlite3
 from datetime import datetime, timezone
@@ -16,6 +17,18 @@ CORE_TABLES = (
     "sequence_object", "isoform_sequence", "isoform_normal_annotation",
     "isoform_normal_match_evidence", "excluded_call",
 )
+
+MODULE_DIRECTORY = Path(__file__).resolve().parent
+EVIDENCE_CATALOG = MODULE_DIRECTORY / "evidence_catalog.json"
+
+
+def load_local_module(name: str, path: Path):
+    specification = importlib.util.spec_from_file_location(name, path)
+    if specification is None or specification.loader is None:
+        raise RuntimeError(f"Unable to load {path}")
+    module = importlib.util.module_from_spec(specification)
+    specification.loader.exec_module(module)
+    return module
 
 
 def sha256(path: Path) -> str:
@@ -66,18 +79,38 @@ def build_report(database: Path) -> dict:
                     db, "SELECT COUNT(*) FROM workflow_execution WHERE sample_id IS NULL"),
                 "normalized_data_assets": scalar(db, "SELECT COUNT(*) FROM data_asset"),
             })
+    audit_module = load_local_module(
+        "fusion_agent_database_audit", MODULE_DIRECTORY / "audit_agent_database.py"
+    )
+    agent_audit = audit_module.audit(database)
+    catalog_module = load_local_module(
+        "fusion_evidence_catalog_validator", MODULE_DIRECTORY / "validate_evidence_catalog.py"
+    )
+    catalog, catalog_errors = catalog_module.load_and_validate(EVIDENCE_CATALOG)
     passed = (quality["integrity_ok"] and foreign_key_violations == 0
               and quality["orphan_breakpoints"] == 0 and quality["orphan_isoforms"] == 0)
     if quality["provenance_schema_present"]:
         passed = (passed and quality["samples_without_workflow_execution"] == 0
                   and quality["workflow_executions_without_sample"] == 0)
+    passed = passed and agent_audit["passed"] and not catalog_errors
     return {
-        "report_format_version": "1.0.0",
+        "report_format_version": "1.1.0",
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "database": {"filename": database.name, "bytes": database.stat().st_size, "sha256": sha256(database)},
         "runs": runs,
         "counts": counts,
         "normal_match_levels": normal_states,
+        "evidence_catalog": {
+            "catalog_version": catalog.get("catalog_version"),
+            "component_count": len(catalog.get("evidence_components", [])),
+            "sha256": sha256(EVIDENCE_CATALOG),
+            "validation_errors": catalog_errors,
+        },
+        "evidence_coverage": agent_audit["coverage"],
+        "semantic_quality_checks": {
+            key: value for key, value in agent_audit["checks"].items()
+            if key not in quality
+        },
         "quality": quality,
         "passed": passed,
     }
@@ -88,6 +121,17 @@ def markdown(report: dict) -> str:
                  for x in report["runs"]] or ["- No recorded runs"]
     count_lines = [f"| `{key}` | {value:,} |" for key, value in report["counts"].items()]
     quality_lines = [f"| `{key}` | `{value}` |" for key, value in report["quality"].items()]
+    semantic_lines = [f"| `{key}` | `{value}` |"
+                      for key, value in report["semantic_quality_checks"].items()]
+    coverage_lines = []
+    for level, values in report["evidence_coverage"]["observations"].items():
+        fraction = values["ffpm_reconstructable_fraction"]
+        coverage = f"{fraction:.2%}" if fraction is not None else "N/A"
+        coverage_lines.append(
+            f"| `{level}` | {values['observation_count']:,} | "
+            f"{values['ffpm_reconstructable_count']:,} | "
+            f"{coverage} |"
+        )
     return "\n".join([
         "# Database build report", "",
         f"Generated: `{report['generated_at']}`", "",
@@ -95,6 +139,14 @@ def markdown(report: dict) -> str:
         "## Runs", "", *run_lines, "", "## Row counts", "",
         "| Table | Rows |", "|---|---:|", *count_lines, "",
         "## Quality gates", "", "| Check | Result |", "|---|---|", *quality_lines, "",
+        "## Evidence semantics", "",
+        f"Catalog version: `{report['evidence_catalog']['catalog_version']}`", "",
+        f"Catalog SHA-256: `{report['evidence_catalog']['sha256']}`", "",
+        f"Registered evidence components: `{report['evidence_catalog']['component_count']}`", "",
+        "## Semantic quality gates", "", "| Check | Result |", "|---|---|", *semantic_lines, "",
+        "## Reconstructed FFPM coverage", "",
+        "| Entity level | Observations | Reconstructable | Coverage |",
+        "|---|---:|---:|---:|", *coverage_lines, "",
         f"Overall result: **{'PASS' if report['passed'] else 'FAIL'}**", "",
     ])
 

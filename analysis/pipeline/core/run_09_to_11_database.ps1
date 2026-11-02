@@ -6,6 +6,7 @@ $ErrorActionPreference = "Stop"
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $ProjectRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $ScriptDir))
 $Builder = Join-Path $ScriptDir "09_build_fusion_database.py"
+$MetricSync = Join-Path $ScriptDir "00c_sync_alignment_metrics.py"
 $Exporter = Join-Path $ScriptDir "11_export_public_site_data.py"
 $SequenceImporter = Join-Path $ScriptDir "10_import_isoform_sequences.py"
 $NormalImporter = Join-Path $ScriptDir "15_import_normal_isoform_tags.py"
@@ -15,6 +16,11 @@ $Database = Join-Path $ProjectRoot "analysis/database/fusion_longread_core.sqlit
 $NormalTagDirectory = Join-Path $ProjectRoot "analysis/result/04.normal_longread_annotation/02.cancer_isoform_normal_tags"
 $NormalAnnotations = Join-Path $NormalTagDirectory "cancer_isoforms.normal_tagged.tsv.gz"
 $NormalEvidence = Join-Path $NormalTagDirectory "cancer_normal_isoform_match_evidence.tsv.gz"
+
+& $Python $MetricSync
+if ($LASTEXITCODE -ne 0) {
+    throw "Alignment-metric synchronization failed with exit code $LASTEXITCODE."
+}
 
 if (Test-Path -LiteralPath $Database) {
     $Stamp = Get-Date -Format "yyyyMMdd-HHmmss"

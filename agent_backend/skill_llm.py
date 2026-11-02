@@ -1,0 +1,487 @@
+"""Local Ollama/Qwen planner and evidence-grounded answer composer for Skills."""
+from __future__ import annotations
+
+import json
+import os
+import re
+import time
+from dataclasses import dataclass
+from typing import Any
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+
+from skill_executor import SkillExecutionError, SkillRegistry, validate_parameters
+
+
+LOCAL_OLLAMA_URLS = {"http://127.0.0.1:11434", "http://localhost:11434"}
+DETERMINISTIC_FAST_SKILLS = {
+    "rank-isoforms", "rank-entities", "cancer-landscape", "gene-partners",
+    "cell-line-profile", "splice-landscape", "evidence-quality",
+    "cell-line-isoform-ranking",
+}
+
+
+class OllamaUnavailable(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True)
+class SkillPlan:
+    skill: str | None
+    arguments: dict[str, Any]
+    source: str
+    reason: str = ""
+
+
+class OllamaClient:
+    def __init__(
+        self,
+        base_url: str | None = None,
+        model: str | None = None,
+        timeout: float | None = None,
+        retries: int | None = None,
+    ):
+        self.base_url = (base_url or os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434")).rstrip("/")
+        if self.base_url not in LOCAL_OLLAMA_URLS:
+            raise ValueError("Ollama must remain on localhost:11434")
+        self.model = model or os.getenv("OLLAMA_MODEL", "qwen3:4b-instruct")
+        self.timeout = float(timeout if timeout is not None else os.getenv("OLLAMA_TIMEOUT", "180"))
+        self.retries = int(retries if retries is not None else os.getenv("OLLAMA_RETRIES", "1"))
+        self.num_ctx = int(os.getenv("OLLAMA_NUM_CTX", "8192"))
+        self.temperature = float(os.getenv("OLLAMA_TEMPERATURE", "0.1"))
+
+    def request(self, path: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        data = json.dumps(payload, ensure_ascii=False).encode("utf-8") if payload is not None else None
+        request = Request(
+            self.base_url + path,
+            data=data,
+            headers={"Content-Type": "application/json"} if data is not None else {},
+            method="POST" if data is not None else "GET",
+        )
+        last_error: Exception | None = None
+        for attempt in range(self.retries + 1):
+            try:
+                with urlopen(request, timeout=self.timeout) as response:
+                    result = json.load(response)
+                if not isinstance(result, dict):
+                    raise OllamaUnavailable("Ollama returned a non-object response")
+                return result
+            except HTTPError as exc:
+                detail = exc.read().decode("utf-8", errors="replace")[:500]
+                if exc.code < 500 or attempt >= self.retries:
+                    raise OllamaUnavailable(f"Ollama returned HTTP {exc.code}: {detail}") from exc
+                last_error = exc
+            except (URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
+                last_error = exc
+                if attempt >= self.retries:
+                    break
+            time.sleep(0.25 * (attempt + 1))
+        raise OllamaUnavailable("Cannot connect to the local Ollama service") from last_error
+
+    def status(self) -> dict[str, Any]:
+        response = self.request("/api/tags")
+        names = [str(item.get("name", "")) for item in response.get("models", []) if isinstance(item, dict)]
+        available = self.model in names if ":" in self.model else any(
+            name.split(":")[0] == self.model for name in names
+        )
+        return {"reachable": True, "configured_model": self.model, "model_available": available, "installed_models": names}
+
+    def chat(self, messages: list[dict[str, str]], response_schema: dict[str, Any] | None = None) -> str:
+        payload: dict[str, Any] = {
+            "model": self.model,
+            "messages": messages,
+            "stream": False,
+            "think": False,
+            "options": {"temperature": self.temperature, "num_ctx": self.num_ctx},
+        }
+        if response_schema is not None:
+            payload["format"] = response_schema
+        response = self.request("/api/chat", payload)
+        message = response.get("message") or {}
+        content = str(message.get("content") or "").strip()
+        if not content:
+            raise OllamaUnavailable("Ollama returned an empty answer")
+        return content
+
+
+PLANNER_SYSTEM = """You are the routing component for the Fusion Atlas.
+Select exactly one Skill from the supplied compact catalog, or return skill=null when the question is outside the catalog.
+Return only the requested JSON object. Never invent a Skill, parameter, identifier, SQL statement, command, URL, or file path.
+Use empty strings, zero, null, and documented defaults when optional search filters are not requested.
+Preserve gene-pair direction and exact entity identifiers."""
+
+ANSWER_SYSTEM = """You are the evidence-grounded Fusion Atlas assistant.
+Use only the supplied Skill result for database facts. Never invent counts, identifiers, citations, clinical meaning, or missing evidence.
+Clearly distinguish gene pair, breakpoint, isoform, and sample-observation levels.
+RECONSTRUCTED_FFPM is support_reads * 1,000,000 / mapped_reads and is not TPM, FPKM, or absolute expression.
+High-confidence detection is not pathogenicity or clinical actionability. Absence from tested normal data is not proof of cancer specificity.
+Reference-guided sequence is not experimental full-length validation. Do not give clinical diagnosis or treatment advice.
+If the result is empty, incomplete, or an error, say so directly."""
+
+
+class SkillModel:
+    def __init__(self, registry: SkillRegistry, client: OllamaClient | None = None):
+        self.registry = registry
+        self.client = client or OllamaClient()
+        self.max_result_chars = int(os.getenv("OLLAMA_MAX_RESULT_CHARS", "30000"))
+
+    def planner_schema(self) -> dict[str, Any]:
+        return {
+            "type": "object",
+            "properties": {
+                "skill": {"type": ["string", "null"], "enum": [*self.registry.names(), None]},
+                "reason": {"type": "string"},
+            },
+            "required": ["skill", "reason"],
+            "additionalProperties": False,
+        }
+
+    @staticmethod
+    def argument_schema(parameter_schema: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "type": "object",
+            "properties": {
+                "arguments": parameter_schema,
+                "reason": {"type": "string"},
+            },
+            "required": ["arguments", "reason"],
+            "additionalProperties": False,
+        }
+
+    def plan(
+        self,
+        question: str,
+        language: str = "zh",
+        history: list[dict[str, str]] | None = None,
+        allow_fallback: bool = True,
+    ) -> SkillPlan:
+        # High-confidence research intents have closed, reviewed parameters and
+        # deterministic formatters. Route them before Ollama so a busy shared
+        # GPU cannot turn a simple read-only query into a 90-second timeout.
+        fast_plan = fallback_plan(question, self.registry)
+        if fast_plan.skill in DETERMINISTIC_FAST_SKILLS:
+            return SkillPlan(
+                fast_plan.skill, fast_plan.arguments, "deterministic", fast_plan.reason
+            )
+        lower_question = question.lower()
+        custom_grouping = (
+            any(token in lower_question for token in ("分组", "group by", "grouped by", "按测序平台", "by platform"))
+            and any(token in lower_question for token in ("平均", "样本数", "计数", "average", "mean", "count", "sum"))
+        )
+        if fast_plan.skill is None and custom_grouping:
+            return SkillPlan(None, {}, "nl2sql-candidate", "Custom aggregation is outside reviewed Skill parameters")
+        catalog = self.registry.summaries()
+        messages = [{"role": "system", "content": PLANNER_SYSTEM}]
+        for item in (history or [])[-6:]:
+            if item.get("role") in {"user", "assistant"}:
+                messages.append({"role": item["role"], "content": str(item.get("content", ""))[:2000]})
+        messages.append({
+            "role": "user",
+            "content": json.dumps({"language": language, "question": question, "skill_catalog": catalog}, ensure_ascii=False),
+        })
+        last_error: Exception | None = None
+        selected_name: str | None = None
+        selected_reason = ""
+        for _ in range(2):
+            try:
+                raw = self.client.chat(messages, self.planner_schema())
+                data = json.loads(raw)
+                if not isinstance(data, dict) or set(data) != {"skill", "reason"}:
+                    raise ValueError("Planner response has an invalid shape")
+                selected_name = data["skill"]
+                selected_reason = str(data["reason"])
+                if selected_name is None:
+                    return SkillPlan(None, {}, "ollama", str(data["reason"]))
+                self.registry.get(selected_name)
+                break
+            except (OllamaUnavailable, json.JSONDecodeError, ValueError, SkillExecutionError) as exc:
+                last_error = exc
+                messages.append({"role": "system", "content": "The previous selection was invalid. Return one valid JSON selection using only the compact catalog."})
+        if selected_name is not None:
+            registered = self.registry.get(selected_name)
+            argument_messages = [
+                {"role": "system", "content": "Generate only the structured arguments for the already-selected Skill. Follow its closed parameter schema and do not add fields."},
+                {"role": "user", "content": json.dumps({
+                    "language": language,
+                    "question": question,
+                    "selected_skill": selected_name,
+                    "skill_instructions": registered.definition.instructions,
+                    "parameter_schema": registered.definition.metadata["parameters"],
+                    "examples": registered.definition.metadata["examples"],
+                }, ensure_ascii=False)},
+            ]
+            for _ in range(2):
+                try:
+                    raw = self.client.chat(
+                        argument_messages,
+                        self.argument_schema(registered.definition.metadata["parameters"]),
+                    )
+                    data = json.loads(raw)
+                    if not isinstance(data, dict) or set(data) != {"arguments", "reason"}:
+                        raise ValueError("Argument response has an invalid shape")
+                    arguments = data["arguments"]
+                    validate_parameters(arguments, registered.definition.metadata["parameters"])
+                    reason = selected_reason + (f"; {data['reason']}" if data["reason"] else "")
+                    return SkillPlan(selected_name, arguments, "ollama", reason)
+                except (OllamaUnavailable, json.JSONDecodeError, ValueError, SkillExecutionError) as exc:
+                    last_error = exc
+                    argument_messages.append({"role": "system", "content": "The previous arguments were invalid. Return corrected arguments that exactly match the selected Skill schema."})
+        if allow_fallback:
+            return fallback_plan(question, self.registry)
+        raise OllamaUnavailable("The local model could not produce a valid Skill plan") from last_error
+
+    def answer(
+        self,
+        question: str,
+        language: str,
+        plan: SkillPlan,
+        skill_output: dict[str, Any],
+        history: list[dict[str, str]] | None = None,
+        allow_fallback: bool = True,
+    ) -> str:
+        if plan.skill is None:
+            return out_of_scope_answer(language)
+        if plan.source == "deterministic" and plan.skill in DETERMINISTIC_FAST_SKILLS:
+            return fallback_result_answer(language, plan.skill, skill_output, False)
+        registered = self.registry.get(plan.skill)
+        result_json = json.dumps(skill_output, ensure_ascii=False, separators=(",", ":"))
+        truncated = len(result_json) > self.max_result_chars
+        result_json = result_json[:self.max_result_chars]
+        messages = [{"role": "system", "content": ANSWER_SYSTEM}]
+        for item in (history or [])[-4:]:
+            if item.get("role") in {"user", "assistant"}:
+                messages.append({"role": item["role"], "content": str(item.get("content", ""))[:2000]})
+        messages.append({
+            "role": "user",
+            "content": json.dumps({
+                "requested_language": language,
+                "question": question,
+                "selected_skill": plan.skill,
+                "skill_instructions": registered.definition.instructions,
+                "evidence_boundaries": registered.definition.metadata["evidence_boundaries"],
+                "skill_result_json": result_json,
+                "result_truncated": truncated,
+            }, ensure_ascii=False),
+        })
+        try:
+            return self.client.chat(messages)
+        except OllamaUnavailable:
+            if allow_fallback:
+                return fallback_result_answer(language, plan.skill, skill_output, truncated)
+            raise
+
+
+def fallback_plan(question: str, registry: SkillRegistry) -> SkillPlan:
+    text = question.strip()
+    lower = text.lower()
+    available = set(registry.names())
+    fusion = re.search(r"(?<![A-Za-z0-9])([A-Za-z0-9]+)\s*[-–—:/]\s*([A-Za-z0-9]+)(?![A-Za-z0-9])", text)
+    abundance_cell = re.search(
+        r"(?<![A-Za-z0-9-])([A-Za-z][A-Za-z0-9-]{1,30})(?:\s*细胞系)?\s*(?:中|内)",
+        text, re.IGNORECASE,
+    )
+    if not abundance_cell:
+        abundance_cell = re.search(
+            r"(?<![A-Za-z0-9-])([A-Za-z][A-Za-z0-9-]{1,30})\s*细胞系",
+            text, re.IGNORECASE,
+        )
+    abundance_intent = (
+        ("isoform" in lower or "异构体" in lower)
+        and any(token in lower for token in (
+            "ffpm", "表达", "丰度", "abundance", "expression",
+            "supporting reads", "support reads", "支持 reads",
+        ))
+        and any(token in lower for token in (
+            "最高", "前", "top", "highest", "rank", "排名", "最多",
+        ))
+    )
+    if "cell-line-isoform-ranking" in available and abundance_cell and abundance_intent:
+        if any(token in lower for token in ("supporting reads", "support reads", "支持 reads", "reads最多")):
+            abundance_metric = "supporting_reads"
+        elif any(token in lower for token in ("mean ffpm", "average ffpm", "平均ffpm", "平均 ffpm")):
+            abundance_metric = "mean_ffpm"
+        elif any(token in lower for token in ("max ffpm", "maximum ffpm", "最大ffpm", "最大 ffpm", "单个样本")):
+            abundance_metric = "max_ffpm"
+        else:
+            abundance_metric = "pooled_ffpm"
+        limit_match = re.search(r"前\s*(\d{1,2})|top\s*(\d{1,2})", lower)
+        abundance_limit = 10
+        if limit_match:
+            abundance_limit = min(25, max(1, int(next(value for value in limit_match.groups() if value))))
+        return SkillPlan(
+            "cell-line-isoform-ranking",
+            {"cell_line": abundance_cell.group(1), "metric": abundance_metric, "limit": abundance_limit},
+            "fallback", "Matched within-cell-line isoform abundance ranking intent",
+        )
+    if "rank-isoforms" in available and (
+        ("isoform" in lower or "异构体" in lower)
+        and (
+            re.search(r"最多.{0,8}细胞系", lower) is not None
+            or re.search(r"细胞系.{0,8}最多", lower) is not None
+            or any(token in lower for token in (
+                "排名", "排行", "top isoform", "most cell lines",
+                "largest number of cell lines",
+            ))
+        )
+    ):
+        return SkillPlan(
+            "rank-isoforms", {"limit": 10}, "fallback",
+            "Matched isoform cancer-cell-line ranking intent",
+        )
+    entity_ranking = any(token in lower for token in (
+        "gene pair", "gene_pair", "基因对", "融合对", "breakpoint", "断点", "isoform", "异构体",
+    ))
+    if (
+        "rank-entities" in available
+        and entity_ranking
+        and any(token in lower for token in ("前", "top", "排名", "复发", "最多", "recurrent", "highest"))
+    ):
+        entity = "breakpoint" if "breakpoint" in lower or "断点" in lower else ("isoform" if "isoform" in lower or "异构体" in lower else "gene_pair")
+        metric = "supporting_reads" if any(token in lower for token in ("support", "reads", "支持序列", "支持 reads")) else ("cancer_samples" if "sample" in lower or "样本" in lower else "cancer_cell_lines")
+        return SkillPlan("rank-entities", {"entity_level": entity, "metric": metric, "limit": 10}, "fallback", "Matched recurrent-entity ranking intent")
+    if "splice-landscape" in available and any(token in lower for token in ("剪接类型", "splice type", "splice class", "splicing landscape")):
+        return SkillPlan("splice-landscape", {"cancer": ""}, "fallback", "Matched splice landscape intent")
+    if "evidence-quality" in available and any(token in lower for token in ("证据完整", "数据完整", "completeness", "coverage of annotation", "quality audit")):
+        return SkillPlan("evidence-quality", {}, "fallback", "Matched evidence completeness intent")
+    gene_match = re.search(r"\b([A-Za-z][A-Za-z0-9-]{1,20})\b\s*(?:有哪些)?\s*(?:融合)?伙伴", text, re.IGNORECASE)
+    if not gene_match:
+        gene_match = re.search(r"(?:partners? of|partners? for)\s+([A-Za-z][A-Za-z0-9-]{1,20})\b", text, re.IGNORECASE)
+    if "gene-partners" in available and gene_match:
+        return SkillPlan("gene-partners", {"gene": gene_match.group(1).upper(), "limit": 25}, "fallback", "Matched gene partner intent")
+    cell_match = abundance_cell
+    if not cell_match:
+        cell_match = re.search(r"\b([A-Za-z][A-Za-z0-9-]{1,30})\b\s*细胞系", text, re.IGNORECASE)
+    if not cell_match:
+        cell_match = re.search(r"(?:in|profile)\s+([A-Za-z][A-Za-z0-9-]{1,30})\b", text, re.IGNORECASE)
+    cell_count_intent = (
+        any(token in lower for token in ("isoform", "异构体", "gene pair", "gene_pair", "breakpoint", "断点"))
+        and any(token in lower for token in ("多少", "数量", "count", "how many"))
+    )
+    if "cell-line-profile" in available and cell_match and (
+        any(token in lower for token in ("细胞系", "cell line", "fusion calls", "profile")) or cell_count_intent
+    ):
+        return SkillPlan("cell-line-profile", {"cell_line": cell_match.group(1), "limit": 25}, "fallback", "Matched cell-line profile intent")
+    if "cancer-landscape" in available and any(token in lower for token in ("各癌种", "癌种分布", "cancer landscape", "cancer types", "by cancer")):
+        return SkillPlan("cancer-landscape", {"cancer": "", "limit": 20}, "fallback", "Matched cancer landscape intent")
+    if "atlas-overview" in available and any(token in lower for token in ("多少", "概况", "总数", "how many", "overview", "规模")):
+        return SkillPlan("atlas-overview", {}, "fallback", "Matched database overview intent")
+    if "methodology" in available:
+        if any(token in lower for token in ("高置信", "致癌", "pathogenic", "confidence")):
+            return SkillPlan("methodology", {"topic": "confidence"}, "fallback", "Matched confidence methodology intent")
+        if any(token in lower for token in (
+            "正常证据", "正常样本", "normal evidence", "cancer specific",
+            "tested normal data", "normal data mean", "absence from normal",
+        )):
+            return SkillPlan("methodology", {"topic": "normal"}, "fallback", "Matched normal-evidence methodology intent")
+        if any(token in lower for token in ("序列重建", "full-length", "全长", "reference-guided")):
+            return SkillPlan("methodology", {"topic": "sequence"}, "fallback", "Matched sequence methodology intent")
+        if any(token in lower for token in ("ffpm", "丰度如何计算", "how is abundance calculated")):
+            return SkillPlan("methodology", {"topic": "ffpm"}, "fallback", "Matched reconstructed FFPM methodology intent")
+    if "search-fusions" in available and fusion:
+        query = f"{fusion.group(1)}--{fusion.group(2)}"
+        return SkillPlan("search-fusions", {"query": query, "cancer": "", "min_cell_lines": 0, "normal_status": None, "limit": 10, "offset": 0}, "fallback", "Matched fusion-name search intent")
+    return SkillPlan(None, {}, "fallback", "No deterministic Skill route matched")
+
+
+def out_of_scope_answer(language: str) -> str:
+    if language == "zh":
+        return "这个问题目前不在已审核的数据库 Skill 范围内。可询问数据库规模、融合检索、实体详情、复发排名、癌种概览、基因伙伴、细胞系画像、剪接类型、证据完整性、正常证据、重建 FFPM 或方法边界。"
+    return "This question is outside the reviewed database Skills. Ask about atlas counts, fusion search, entity details, recurrence rankings, cancer landscapes, gene partners, cell-line profiles, splice classes, evidence completeness, normal evidence, reconstructed FFPM, or methodology."
+
+
+def fallback_result_answer(language: str, skill: str, output: dict[str, Any], truncated: bool) -> str:
+    data = output.get("data") if isinstance(output, dict) else None
+    suffix = "（结果因长度受到截断。）" if truncated and language == "zh" else (" (The result was truncated.)" if truncated else "")
+    if skill == "atlas-overview" and isinstance(data, dict):
+        counts = data.get("counts", {})
+        if language == "zh":
+            return f"当前数据库包含 {counts.get('gene_pair', '未知')} 个 gene pair、{counts.get('breakpoint', '未知')} 个 breakpoint 和 {counts.get('isoform', '未知')} 个 isoform。{suffix}"
+        return f"The current release contains {counts.get('gene_pair', 'unknown')} gene pairs, {counts.get('breakpoint', 'unknown')} breakpoints and {counts.get('isoform', 'unknown')} isoforms.{suffix}"
+    if skill == "rank-isoforms" and isinstance(data, list) and data:
+        top = data[0]
+        if language == "zh":
+            return (
+                f"在癌症队列中，出现于最多不同非空细胞系的 isoform 是 "
+                f"{top.get('isoform_id', '未知')}，共 {top.get('cancer_cell_line_count', '未知')} 个细胞系。"
+                f"该排名是数据库观测计数，不代表表达量、人群患病率或临床重要性。{suffix}"
+            )
+        return (
+            f"In the cancer cohort, the isoform observed across the most distinct non-empty cell lines is "
+            f"{top.get('isoform_id', 'unknown')} ({top.get('cancer_cell_line_count', 'unknown')} cell lines). "
+            f"This observational ranking is not expression, population prevalence, or clinical significance.{suffix}"
+        )
+    if skill == "rank-entities" and isinstance(data, list):
+        ranking = output.get("meta", {}).get("ranking", {})
+        level = ranking.get("entity_level", "entity")
+        metric = ranking.get("metric", "ranking_value")
+        key = {"gene_pair": "fusion_name", "breakpoint": "breakpoint_id", "isoform": "isoform_id"}.get(level, "fusion_name")
+        if not data:
+            return "没有符合条件的排名结果。" if language == "zh" else "No entities matched the ranking criteria."
+        lines = [f"{index}. {row.get(key) or row.get(level + '_id', '未知')}: {row.get('ranking_value', '未知')}" for index, row in enumerate(data, 1)]
+        if language == "zh":
+            metric_label = {"cancer_cell_lines": "不同癌症细胞系数", "cancer_samples": "癌症样本数", "supporting_reads": "支持 reads 总数"}.get(metric, metric)
+            return f"按{metric_label}降序排列的 {level} 如下：\n" + "\n".join(lines) + f"\n这是数据库观测排名，不代表表达量、人群患病率、致病性或临床意义。{suffix}"
+        return f"{level} ranked by {metric}:\n" + "\n".join(lines) + f"\nThis observational ranking does not establish expression, population prevalence, pathogenicity, or clinical significance.{suffix}"
+    if skill == "cancer-landscape" and isinstance(data, list):
+        lines = [f"{row.get('cancer')}: samples={row.get('sample_count')}, cell lines={row.get('cell_line_count')}, gene pairs={row.get('gene_pair_count')}, breakpoints={row.get('breakpoint_count')}, isoforms={row.get('isoform_count')}" for row in data]
+        prefix = "当前数据库的癌种图谱：" if language == "zh" else "Cancer landscape in the current database:"
+        boundary = "这些是数据库收录计数，不是人群患病率或富集分析。" if language == "zh" else "These are represented database counts, not population prevalence or enrichment."
+        return prefix + "\n" + "\n".join(lines) + "\n" + boundary + suffix
+    if skill == "gene-partners" and isinstance(data, list):
+        lines = [f"{index}. {row.get('fusion_name')}: partner={row.get('partner_gene')}, cell lines={row.get('cancer_cell_line_count')}, samples={row.get('cancer_sample_count')}" for index, row in enumerate(data, 1)]
+        prefix = "方向保留的融合伙伴结果：" if language == "zh" else "Direction-preserving fusion partners:"
+        return prefix + ("\n" + "\n".join(lines) if lines else ("未找到精确基因符号对应的融合伙伴。" if language == "zh" else " No exact gene-symbol partners were found.")) + suffix
+    if skill == "cell-line-profile" and isinstance(data, dict):
+        samples, fusions, counts = data.get("samples", []), data.get("fusions", []), data.get("counts", {})
+        lines = [f"{index}. {row.get('fusion_name')}: samples={row.get('sample_count')}, supporting_reads={row.get('supporting_reads')}" for index, row in enumerate(fusions, 1)]
+        if language == "zh":
+            summary = (f"规范化细胞系名称匹配到 {counts.get('sample_count', len(samples))} 个癌症样本，"
+                       f"观测到 {counts.get('gene_pair_count', 0)} 个 gene pair、{counts.get('breakpoint_count', 0)} 个 breakpoint "
+                       f"和 {counts.get('isoform_count', 0)} 个 distinct isoform。")
+            return summary + "\n" + ("\n".join(lines) if lines else "未找到融合观测。") + "\n这些计数仅代表数据库中该细胞系样本的观测。" + suffix
+        summary = (f"The normalized cell-line name matched {counts.get('sample_count', len(samples))} cancer samples with "
+                   f"{counts.get('gene_pair_count', 0)} gene pairs, {counts.get('breakpoint_count', 0)} breakpoints and "
+                   f"{counts.get('isoform_count', 0)} distinct isoforms.")
+        return summary + "\n" + ("\n".join(lines) if lines else "No fusion observations were found.") + "\nThese counts cover only represented database samples for this cell line." + suffix
+    if skill == "splice-landscape" and isinstance(data, list):
+        lines = [f"{row.get('splice_type')}: isoforms={row.get('isoform_count')}, samples={row.get('cancer_sample_count')}, cell lines={row.get('cancer_cell_line_count')}" for row in data]
+        prefix = "Fusion isoform 剪接类型分布：" if language == "zh" else "Fusion isoform splice-class landscape:"
+        return prefix + "\n" + "\n".join(lines) + suffix
+    if skill == "evidence-quality" and isinstance(data, dict):
+        if language == "zh":
+            return (f"证据完整性：癌症样本 {data.get('cancer_samples')}，其中 {data.get('cancer_samples_with_mapped_reads')} 个有 mapped_reads；"
+                    f"isoform 共 {data.get('isoforms')}，{data.get('isoforms_with_sequence')} 个有序列，{data.get('isoforms_with_normal_annotation')} 个有正常证据注释，"
+                    f"其中 {data.get('exact_normal_isoforms')} 个在正常数据中有精确 isoform 匹配。完整性表示字段或注释可用性，不等于生物学正确性或临床有效性。{suffix}")
+        return (f"Evidence completeness: {data.get('cancer_samples_with_mapped_reads')}/{data.get('cancer_samples')} cancer samples have mapped-read denominators; "
+                f"{data.get('isoforms_with_sequence')}/{data.get('isoforms')} isoforms have sequences; {data.get('isoforms_with_normal_annotation')}/{data.get('isoforms')} have normal annotations. "
+                f"Completeness is availability, not biological accuracy or clinical validity.{suffix}")
+    if skill == "cell-line-isoform-ranking" and isinstance(data, list):
+        ranking = output.get("meta", {}).get("ranking", {})
+        cell_line = ranking.get("cell_line", "the requested cell line")
+        metric = ranking.get("metric", "pooled_ffpm")
+        if not data:
+            return (f"未找到精确名称为 {cell_line} 且可计算 RECONSTRUCTED_FFPM 的 isoform 观测。" if language == "zh" else f"No isoform observations with calculable RECONSTRUCTED_FFPM were found for the exact cell-line name {cell_line}.")
+        metric_column = {
+            "pooled_ffpm": "pooled_reconstructed_ffpm",
+            "mean_ffpm": "mean_reconstructed_ffpm",
+            "max_ffpm": "max_reconstructed_ffpm",
+            "supporting_reads": "supporting_reads",
+        }.get(metric, "pooled_reconstructed_ffpm")
+        lines = [
+            f"{index}. {row.get('isoform_id')}: {metric_column}={row.get(metric_column)}, "
+            f"samples={row.get('observed_sample_count')}, supporting_reads={row.get('supporting_reads')}"
+            for index, row in enumerate(data, 1)
+        ]
+        top = data[0]
+        if language == "zh":
+            return (f"在规范化名称匹配的 {cell_line} 癌症细胞系样本中，按 {metric_column} 降序排名如下：\n"
+                    + "\n".join(lines) + "\n"
+                    f"第一名是 {top.get('isoform_id')}，该指标值为 {top.get(metric_column)}。"
+                    f"这里的“表达最高”仅指重建融合丰度指标，不是 TPM、FPKM、绝对表达量或跨流程归一化结果。{suffix}")
+        return (f"Within normalized-name-matched {cell_line} cancer-cell-line samples, isoforms ranked by {metric_column} are:\n"
+                + "\n".join(lines) + "\n"
+                f"The top isoform is {top.get('isoform_id')} ({metric_column}={top.get(metric_column)}). "
+                f"This is reconstructed fusion abundance, not TPM, FPKM, absolute expression, or cross-pipeline normalization.{suffix}")
+    if language == "zh":
+        return f"本地模型暂时不可用；Skill `{skill}` 已完成查询，但需要模型恢复后生成自然语言解释。{suffix}"
+    return f"The local model is temporarily unavailable. Skill `{skill}` completed, but natural-language interpretation requires the model.{suffix}"

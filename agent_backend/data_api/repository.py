@@ -1,0 +1,566 @@
+"""Read-only SQLite repository used only by the internal data API."""
+from __future__ import annotations
+
+import sqlite3
+import time
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any, Iterator
+
+
+MAX_PAGE_SIZE = 100
+MAX_COMPARE_IDS = 10
+
+
+class QueryTimeoutError(RuntimeError):
+    pass
+
+
+class ReadOnlyRepository:
+    def __init__(self, database: str | Path, query_timeout_seconds: float = 10.0):
+        self.database = Path(database).resolve()
+        self.query_timeout_seconds = max(0.1, float(query_timeout_seconds))
+        if not self.database.is_file():
+            raise FileNotFoundError(self.database)
+
+    @contextmanager
+    def connect(self) -> Iterator[sqlite3.Connection]:
+        uri = f"file:{self.database.as_posix()}?mode=ro&immutable=1"
+        connection = sqlite3.connect(uri, uri=True, timeout=2.0)
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA query_only=ON")
+        deadline = time.monotonic() + self.query_timeout_seconds
+        connection.set_progress_handler(lambda: int(time.monotonic() > deadline), 10_000)
+        try:
+            yield connection
+        except sqlite3.OperationalError as exc:
+            if "interrupted" in str(exc).lower():
+                raise QueryTimeoutError("Database query exceeded its time limit") from exc
+            raise
+        finally:
+            connection.set_progress_handler(None, 0)
+            connection.close()
+
+    @staticmethod
+    def rows(cursor: sqlite3.Cursor) -> list[dict[str, Any]]:
+        return [dict(row) for row in cursor.fetchall()]
+
+    def release(self, db: sqlite3.Connection) -> dict[str, Any]:
+        row = db.execute(
+            "SELECT run_id,created_at,schema_version,source_fingerprint "
+            "FROM pipeline_run ORDER BY created_at DESC LIMIT 1"
+        ).fetchone()
+        return dict(row) if row else {}
+
+    def readiness(self) -> dict[str, Any]:
+        required = {
+            "pipeline_run", "sample", "gene_pair", "breakpoint", "isoform",
+            "gene_pair_sample_call", "breakpoint_sample_call", "isoform_sample_call",
+            "v_isoform_normal_evidence",
+        }
+        with self.connect() as db:
+            objects = {row[0] for row in db.execute(
+                "SELECT name FROM sqlite_master WHERE type IN ('table','view')"
+            )}
+            missing = sorted(required - objects)
+            # Full integrity_check is an offline deployment audit. Running it
+            # in a readiness endpoint makes every probe scan the whole atlas.
+            db.execute("SELECT 1").fetchone()
+            release = self.release(db)
+        return {
+            "ready": not missing and bool(release),
+            "missing_objects": missing,
+            "integrity": "deferred_to_offline_audit",
+            "release": release,
+        }
+
+    def metadata(self) -> dict[str, Any]:
+        with self.connect() as db:
+            counts = {
+                table: db.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]
+                for table in ("sample", "gene_pair", "breakpoint", "isoform")
+            }
+            cancer_types = db.execute(
+                "SELECT COUNT(DISTINCT cancer) FROM sample "
+                "WHERE cohort='Cancer' AND COALESCE(cancer,'')<>''"
+            ).fetchone()[0]
+            cancer_cell_lines = db.execute(
+                "SELECT COUNT(DISTINCT cell_line) FROM sample "
+                "WHERE cohort='Cancer' AND COALESCE(cell_line,'')<>''"
+            ).fetchone()[0]
+            # Do not aggregate the normal-evidence view here.  The view expands
+            # every isoform through a LEFT JOIN, which is disproportionately
+            # expensive when the database lives on shared/network storage.
+            # isoform_normal_annotation is one row per annotated isoform, so the
+            # missing rows can be derived from the two table counts directly.
+            annotated_states = dict(db.execute(
+                "SELECT CASE "
+                "WHEN normal_detected=1 THEN 'DETECTED_EXACT_ISOFORM' "
+                "WHEN normal_match_level<>'NOT_DETECTED' THEN 'RELATED_EVIDENCE_ONLY' "
+                "ELSE 'NOT_DETECTED_IN_TESTED_NORMAL_DATA' END evidence_status, "
+                "COUNT(*) FROM isoform_normal_annotation GROUP BY evidence_status"
+            ).fetchall())
+            annotated_total = sum(annotated_states.values())
+            normal_states = dict(annotated_states)
+            untested = counts["isoform"] - annotated_total
+            if untested:
+                normal_states["UNTESTED"] = untested
+            release = self.release(db)
+        return {
+            "release": release,
+            "counts": counts,
+            "cancer_types": cancer_types,
+            "cancer_cell_lines": cancer_cell_lines,
+            "normal_evidence_states": normal_states,
+        }
+
+    def search_fusions(
+        self,
+        query: str = "",
+        cancer: str = "",
+        min_cell_lines: int = 0,
+        normal_status: str | None = None,
+        limit: int = 10,
+        offset: int = 0,
+    ) -> tuple[list[dict[str, Any]], int, dict[str, Any]]:
+        limit = max(1, min(int(limit), MAX_PAGE_SIZE))
+        offset = max(0, int(offset))
+        candidate_clauses = ["1=1"]
+        candidate_params: list[Any] = []
+        if query.strip():
+            candidate_clauses.append(
+                "(g.fusion_name LIKE ? OR g.left_gene LIKE ? OR "
+                "g.right_gene LIKE ? OR g.gene_pair_id LIKE ?)"
+            )
+            token = f"%{query.strip()}%"
+            candidate_params.extend([token] * 4)
+        clauses = ["1=1"]
+        params: list[Any] = []
+        if cancer.strip():
+            clauses.append(
+                "EXISTS (SELECT 1 FROM gene_pair_sample_call gc "
+                "JOIN sample sx ON sx.sample_id=gc.sample_id "
+                "WHERE gc.gene_pair_id=g.gene_pair_id AND sx.cancer LIKE ?)"
+            )
+            params.append(f"%{cancer.strip()}%")
+        clauses.append("COALESCE(obs.cancer_cell_line_count,0) >= ?")
+        params.append(max(0, int(min_cell_lines)))
+        if normal_status:
+            clauses.append("COALESCE(norm.normal_status,'NOT_DETECTED_IN_TESTED_NORMAL_DATA') = ?")
+            params.append(normal_status)
+        candidate_where = " AND ".join(candidate_clauses)
+        ctes = f"""
+            WITH candidates AS (
+              SELECT g.gene_pair_id,g.fusion_name,g.left_gene,g.right_gene
+              FROM gene_pair g WHERE {candidate_where}
+            ), structure AS (
+              SELECT c.gene_pair_id,
+                     (SELECT COUNT(*) FROM breakpoint b
+                      WHERE b.gene_pair_id=c.gene_pair_id) breakpoint_count,
+                     (SELECT COUNT(*) FROM isoform i
+                      WHERE i.gene_pair_id=c.gene_pair_id) isoform_count
+              FROM candidates c
+            ), obs AS (
+              SELECT calls.gene_pair_id,COUNT(DISTINCT calls.sample_id) cancer_sample_count,
+                     COUNT(DISTINCT s.cell_line) cancer_cell_line_count,
+                     SUM(calls.sample_support_reads) supporting_reads
+              FROM candidates candidate
+              JOIN gene_pair_sample_call calls
+                ON calls.gene_pair_id=candidate.gene_pair_id
+              JOIN sample s ON s.sample_id=calls.sample_id
+              WHERE s.cohort='Cancer' GROUP BY calls.gene_pair_id
+            ), norm AS (
+              SELECT i.gene_pair_id,
+                     SUM(CASE WHEN n.evidence_status='DETECTED_EXACT_ISOFORM' THEN 1 ELSE 0 END) normal_isoform_count,
+                     CASE WHEN SUM(CASE WHEN n.evidence_status='DETECTED_EXACT_ISOFORM' THEN 1 ELSE 0 END)>0
+                          THEN 'DETECTED_EXACT_ISOFORM'
+                          WHEN SUM(CASE WHEN n.evidence_status='RELATED_EVIDENCE_ONLY' THEN 1 ELSE 0 END)>0
+                          THEN 'RELATED_EVIDENCE_ONLY'
+                          ELSE 'NOT_DETECTED_IN_TESTED_NORMAL_DATA' END normal_status
+              FROM candidates candidate
+              JOIN isoform i ON i.gene_pair_id=candidate.gene_pair_id
+              JOIN v_isoform_normal_evidence n ON n.isoform_id=i.isoform_id
+              GROUP BY i.gene_pair_id
+            )
+        """
+        where = " AND ".join(clauses)
+        select = f"""
+            SELECT g.gene_pair_id,g.fusion_name,g.left_gene,g.right_gene,
+                   st.breakpoint_count,st.isoform_count,
+                   COALESCE(obs.cancer_sample_count,0) cancer_sample_count,
+                   COALESCE(obs.cancer_cell_line_count,0) cancer_cell_line_count,
+                   COALESCE(obs.supporting_reads,0) supporting_reads,
+                   COALESCE(norm.normal_isoform_count,0) normal_isoform_count,
+                   COALESCE(norm.normal_status,'NOT_DETECTED_IN_TESTED_NORMAL_DATA') normal_evidence_status
+            FROM candidates g JOIN structure st ON st.gene_pair_id=g.gene_pair_id
+            LEFT JOIN obs ON obs.gene_pair_id=g.gene_pair_id
+            LEFT JOIN norm ON norm.gene_pair_id=g.gene_pair_id WHERE {where}
+        """
+        with self.connect() as db:
+            all_params = [*candidate_params, *params]
+            total = db.execute(ctes + f"SELECT COUNT(*) FROM ({select})", all_params).fetchone()[0]
+            rows = self.rows(db.execute(
+                ctes + select + " ORDER BY cancer_cell_line_count DESC,supporting_reads DESC,g.fusion_name LIMIT ? OFFSET ?",
+                [*all_params, limit, offset],
+            ))
+            release = self.release(db)
+        return rows, total, release
+
+    def rank_isoforms_by_cancer_cell_lines(
+        self, limit: int = 10
+    ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        """Rank isoforms by distinct cancer cell lines with observed calls."""
+        limit = max(1, min(int(limit), MAX_PAGE_SIZE))
+        with self.connect() as db:
+            rows = self.rows(db.execute(
+                "SELECT i.isoform_id,i.gene_pair_id,i.fusion_name,i.left_gene,i.right_gene,"
+                "i.splice_type,COUNT(DISTINCT s.cell_line) cancer_cell_line_count,"
+                "COUNT(DISTINCT c.sample_id) cancer_sample_count,"
+                "SUM(c.sample_support_reads) supporting_reads "
+                "FROM isoform_sample_call c "
+                "JOIN sample s ON s.sample_id=c.sample_id "
+                "JOIN isoform i ON i.isoform_id=c.isoform_id "
+                "WHERE s.cohort='Cancer' AND COALESCE(s.cell_line,'')<>'' "
+                "GROUP BY i.isoform_id "
+                "ORDER BY cancer_cell_line_count DESC,cancer_sample_count DESC,"
+                "supporting_reads DESC,i.isoform_id LIMIT ?",
+                (limit,),
+            ))
+            release = self.release(db)
+        return rows, release
+
+    def rank_entities(
+        self, entity_level: str, metric: str, limit: int = 10
+    ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        specs = {
+            "gene_pair": ("gene_pair_sample_call", "gene_pair", "gene_pair_id"),
+            "breakpoint": ("breakpoint_sample_call", "breakpoint", "breakpoint_id"),
+            "isoform": ("isoform_sample_call", "isoform", "isoform_id"),
+        }
+        metrics = {
+            "cancer_cell_lines": "COUNT(DISTINCT s.cell_line)",
+            "cancer_samples": "COUNT(DISTINCT c.sample_id)",
+            "supporting_reads": "SUM(c.sample_support_reads)",
+        }
+        if entity_level not in specs or metric not in metrics:
+            raise ValueError("Unsupported ranking configuration")
+        calls, entities, identifier = specs[entity_level]
+        limit = max(1, min(int(limit), MAX_PAGE_SIZE))
+        with self.connect() as db:
+            rows = self.rows(db.execute(
+                f"SELECT e.{identifier},e.gene_pair_id,e.fusion_name,e.left_gene,e.right_gene,"
+                f"COUNT(DISTINCT s.cell_line) cancer_cell_line_count,"
+                f"COUNT(DISTINCT c.sample_id) cancer_sample_count,"
+                f"SUM(c.sample_support_reads) supporting_reads,{metrics[metric]} ranking_value "
+                f"FROM {calls} c JOIN sample s ON s.sample_id=c.sample_id "
+                f"JOIN {entities} e ON e.{identifier}=c.{identifier} "
+                "WHERE s.cohort='Cancer' GROUP BY e." + identifier + " "
+                "ORDER BY ranking_value DESC,cancer_sample_count DESC,supporting_reads DESC,e."
+                + identifier + " LIMIT ?",
+                (limit,),
+            ))
+            release = self.release(db)
+        return rows, release
+
+    def cancer_landscape(
+        self, cancer: str = "", limit: int = 20
+    ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        limit = max(1, min(int(limit), MAX_PAGE_SIZE))
+        filter_sql = " AND s.cancer LIKE ?" if cancer.strip() else ""
+        parameters: list[Any] = [f"%{cancer.strip()}%"] if cancer.strip() else []
+        sql = f"""
+            WITH cohort AS (
+              SELECT s.cancer,COUNT(DISTINCT s.sample_id) sample_count,
+                     COUNT(DISTINCT s.cell_line) cell_line_count
+              FROM sample s WHERE s.cohort='Cancer' AND COALESCE(s.cancer,'')<>''{filter_sql}
+              GROUP BY s.cancer
+            ), gp AS (
+              SELECT s.cancer,COUNT(DISTINCT c.gene_pair_id) gene_pair_count
+              FROM gene_pair_sample_call c JOIN sample s ON s.sample_id=c.sample_id
+              WHERE s.cohort='Cancer'{filter_sql} GROUP BY s.cancer
+            ), bp AS (
+              SELECT s.cancer,COUNT(DISTINCT c.breakpoint_id) breakpoint_count
+              FROM breakpoint_sample_call c JOIN sample s ON s.sample_id=c.sample_id
+              WHERE s.cohort='Cancer'{filter_sql} GROUP BY s.cancer
+            ), iso AS (
+              SELECT s.cancer,COUNT(DISTINCT c.isoform_id) isoform_count
+              FROM isoform_sample_call c JOIN sample s ON s.sample_id=c.sample_id
+              WHERE s.cohort='Cancer'{filter_sql} GROUP BY s.cancer
+            )
+            SELECT cohort.cancer,cohort.sample_count,cohort.cell_line_count,
+                   COALESCE(gp.gene_pair_count,0) gene_pair_count,
+                   COALESCE(bp.breakpoint_count,0) breakpoint_count,
+                   COALESCE(iso.isoform_count,0) isoform_count
+            FROM cohort LEFT JOIN gp USING(cancer) LEFT JOIN bp USING(cancer)
+            LEFT JOIN iso USING(cancer)
+            ORDER BY gene_pair_count DESC,isoform_count DESC,cohort.cancer LIMIT ?
+        """
+        with self.connect() as db:
+            rows = self.rows(db.execute(sql, [*parameters, *parameters, *parameters, *parameters, limit]))
+            release = self.release(db)
+        return rows, release
+
+    def gene_partners(self, gene: str, limit: int = 25) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        gene = gene.strip()
+        if not gene:
+            raise ValueError("A gene symbol is required")
+        limit = max(1, min(int(limit), MAX_PAGE_SIZE))
+        with self.connect() as db:
+            rows = self.rows(db.execute(
+                "WITH candidates AS (SELECT * FROM gene_pair WHERE left_gene=? COLLATE NOCASE "
+                "OR right_gene=? COLLATE NOCASE), obs AS ("
+                "SELECT c.gene_pair_id,COUNT(DISTINCT s.cell_line) cancer_cell_line_count,"
+                "COUNT(DISTINCT c.sample_id) cancer_sample_count,SUM(c.sample_support_reads) supporting_reads "
+                "FROM gene_pair_sample_call c JOIN sample s ON s.sample_id=c.sample_id "
+                "JOIN candidates x ON x.gene_pair_id=c.gene_pair_id WHERE s.cohort='Cancer' "
+                "GROUP BY c.gene_pair_id) SELECT x.gene_pair_id,x.fusion_name,x.left_gene,x.right_gene,"
+                "CASE WHEN x.left_gene=? COLLATE NOCASE THEN x.right_gene ELSE x.left_gene END partner_gene,"
+                "COALESCE(obs.cancer_cell_line_count,0) cancer_cell_line_count,"
+                "COALESCE(obs.cancer_sample_count,0) cancer_sample_count,"
+                "COALESCE(obs.supporting_reads,0) supporting_reads "
+                "FROM candidates x LEFT JOIN obs ON obs.gene_pair_id=x.gene_pair_id "
+                "ORDER BY cancer_cell_line_count DESC,supporting_reads DESC,x.fusion_name LIMIT ?",
+                (gene, gene, gene, limit),
+            ))
+            release = self.release(db)
+        return rows, release
+
+    def cell_line_profile(self, cell_line: str, limit: int = 25) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        cell_line = cell_line.strip()
+        if not cell_line:
+            raise ValueError("A cell-line name is required")
+        limit = max(1, min(int(limit), MAX_PAGE_SIZE))
+        normalized_match = (
+            "(s.cell_line=? COLLATE NOCASE OR "
+            "LOWER(REPLACE(REPLACE(s.cell_line,'-',''),' ',''))="
+            "LOWER(REPLACE(REPLACE(?,'-',''),' ','')))"
+        )
+        with self.connect() as db:
+            samples = self.rows(db.execute(
+                "SELECT sample_id,cell_line,cancer,project,platform,mapped_reads FROM sample "
+                "WHERE cohort='Cancer' AND (cell_line=? COLLATE NOCASE OR "
+                "LOWER(REPLACE(REPLACE(cell_line,'-',''),' ',''))="
+                "LOWER(REPLACE(REPLACE(?,'-',''),' ',''))) ORDER BY sample_id",
+                (cell_line, cell_line),
+            ))
+            counts = dict(db.execute(
+                "SELECT COUNT(DISTINCT c.sample_id) sample_count,"
+                "COUNT(DISTINCT i.gene_pair_id) gene_pair_count,"
+                "COUNT(DISTINCT i.breakpoint_id) breakpoint_count,"
+                "COUNT(DISTINCT c.isoform_id) isoform_count "
+                "FROM isoform_sample_call c JOIN sample s ON s.sample_id=c.sample_id "
+                "JOIN isoform i ON i.isoform_id=c.isoform_id "
+                "WHERE s.cohort='Cancer' AND " + normalized_match,
+                (cell_line, cell_line),
+            ).fetchone())
+            fusions = self.rows(db.execute(
+                "SELECT g.gene_pair_id,g.fusion_name,g.left_gene,g.right_gene,"
+                "COUNT(DISTINCT c.sample_id) sample_count,SUM(c.sample_support_reads) supporting_reads "
+                "FROM gene_pair_sample_call c JOIN sample s ON s.sample_id=c.sample_id "
+                "JOIN gene_pair g ON g.gene_pair_id=c.gene_pair_id "
+                "WHERE s.cohort='Cancer' AND (s.cell_line=? COLLATE NOCASE OR "
+                "LOWER(REPLACE(REPLACE(s.cell_line,'-',''),' ',''))="
+                "LOWER(REPLACE(REPLACE(?,'-',''),' ',''))) "
+                "GROUP BY g.gene_pair_id ORDER BY sample_count DESC,supporting_reads DESC,g.fusion_name LIMIT ?",
+                (cell_line, cell_line, limit),
+            ))
+            release = self.release(db)
+        return {"cell_line": cell_line, "counts": counts, "samples": samples, "fusions": fusions}, release
+
+    def rank_cell_line_isoforms(
+        self, cell_line: str, metric: str = "pooled_ffpm", limit: int = 10
+    ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        cell_line = cell_line.strip()
+        if not cell_line:
+            raise ValueError("A cell-line name is required")
+        metrics = {
+            "pooled_ffpm": "pooled_reconstructed_ffpm",
+            "mean_ffpm": "mean_reconstructed_ffpm",
+            "max_ffpm": "max_reconstructed_ffpm",
+            "supporting_reads": "supporting_reads",
+        }
+        if metric not in metrics:
+            raise ValueError("Unsupported cell-line isoform ranking metric")
+        limit = max(1, min(int(limit), MAX_PAGE_SIZE))
+        order_column = metrics[metric]
+        with self.connect() as db:
+            rows = self.rows(db.execute(
+                "SELECT i.isoform_id,i.gene_pair_id,i.fusion_name,i.left_gene,i.right_gene,"
+                "i.splice_type,COUNT(DISTINCT c.sample_id) observed_sample_count,"
+                "SUM(c.sample_support_reads) supporting_reads,"
+                "SUM(CASE WHEN s.mapped_reads>0 THEN s.mapped_reads ELSE 0 END) mapped_reads_sum,"
+                "ROUND(CASE WHEN SUM(CASE WHEN s.mapped_reads>0 THEN s.mapped_reads ELSE 0 END)>0 "
+                "THEN SUM(CASE WHEN s.mapped_reads>0 THEN c.sample_support_reads ELSE 0 END)*1000000.0/"
+                "SUM(CASE WHEN s.mapped_reads>0 THEN s.mapped_reads ELSE 0 END) END,6) pooled_reconstructed_ffpm,"
+                "ROUND(AVG(CASE WHEN s.mapped_reads>0 THEN c.sample_support_reads*1000000.0/s.mapped_reads END),6) mean_reconstructed_ffpm,"
+                "ROUND(MAX(CASE WHEN s.mapped_reads>0 THEN c.sample_support_reads*1000000.0/s.mapped_reads END),6) max_reconstructed_ffpm,"
+                "'RECONSTRUCTED_FFPM' ffpm_type "
+                "FROM isoform_sample_call c JOIN sample s ON s.sample_id=c.sample_id "
+                "JOIN isoform i ON i.isoform_id=c.isoform_id "
+                "WHERE s.cohort='Cancer' AND (s.cell_line=? COLLATE NOCASE OR "
+                "LOWER(REPLACE(REPLACE(s.cell_line,'-',''),' ',''))="
+                "LOWER(REPLACE(REPLACE(?,'-',''),' ',''))) "
+                "GROUP BY i.isoform_id "
+                "ORDER BY " + order_column + " DESC,observed_sample_count DESC,supporting_reads DESC,i.isoform_id LIMIT ?",
+                (cell_line, cell_line, limit),
+            ))
+            release = self.release(db)
+        return rows, release
+
+    def splice_landscape(self, cancer: str = "") -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        condition = " AND s.cancer LIKE ?" if cancer.strip() else ""
+        params: list[Any] = [f"%{cancer.strip()}%"] if cancer.strip() else []
+        with self.connect() as db:
+            rows = self.rows(db.execute(
+                "SELECT i.splice_type,COUNT(DISTINCT i.isoform_id) isoform_count,"
+                "COUNT(DISTINCT c.sample_id) cancer_sample_count,"
+                "COUNT(DISTINCT s.cell_line) cancer_cell_line_count,"
+                "SUM(c.sample_support_reads) supporting_reads "
+                "FROM isoform_sample_call c JOIN sample s ON s.sample_id=c.sample_id "
+                "JOIN isoform i ON i.isoform_id=c.isoform_id WHERE s.cohort='Cancer'" + condition + " "
+                "GROUP BY i.splice_type ORDER BY isoform_count DESC,i.splice_type",
+                params,
+            ))
+            release = self.release(db)
+        return rows, release
+
+    def evidence_quality(self) -> tuple[dict[str, Any], dict[str, Any]]:
+        with self.connect() as db:
+            result = {
+                "cancer_samples": db.execute("SELECT COUNT(*) FROM sample WHERE cohort='Cancer'").fetchone()[0],
+                "cancer_samples_with_mapped_reads": db.execute(
+                    "SELECT COUNT(*) FROM sample WHERE cohort='Cancer' AND mapped_reads>0"
+                ).fetchone()[0],
+                "isoforms": db.execute("SELECT COUNT(*) FROM isoform").fetchone()[0],
+                "isoforms_with_sequence": db.execute("SELECT COUNT(*) FROM isoform_sequence").fetchone()[0],
+                "isoforms_with_normal_annotation": db.execute(
+                    "SELECT COUNT(*) FROM isoform_normal_annotation"
+                ).fetchone()[0],
+                "exact_normal_isoforms": db.execute(
+                    "SELECT COUNT(*) FROM isoform_normal_annotation WHERE normal_detected=1"
+                ).fetchone()[0],
+                "gene_pair_observations": db.execute("SELECT COUNT(*) FROM gene_pair_sample_call").fetchone()[0],
+                "breakpoint_observations": db.execute("SELECT COUNT(*) FROM breakpoint_sample_call").fetchone()[0],
+                "isoform_observations": db.execute("SELECT COUNT(*) FROM isoform_sample_call").fetchone()[0],
+            }
+            release = self.release(db)
+        return result, release
+
+    def gene_pair(self, gene_pair_id: str) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+        with self.connect() as db:
+            pair = db.execute("SELECT * FROM gene_pair WHERE gene_pair_id=?", (gene_pair_id,)).fetchone()
+            if pair is None:
+                matches = db.execute(
+                    "SELECT * FROM gene_pair WHERE fusion_name=? COLLATE NOCASE LIMIT 2", (gene_pair_id,)
+                ).fetchall()
+                pair = matches[0] if len(matches) == 1 else None
+            release = self.release(db)
+            if pair is None:
+                return None, release
+            pair_id = pair["gene_pair_id"]
+            breakpoints = self.rows(db.execute(
+                "SELECT b.breakpoint_id,b.left_chromosome,b.left_position,b.left_strand,"
+                "b.right_chromosome,b.right_position,b.right_strand,COUNT(i.isoform_id) isoform_count "
+                "FROM breakpoint b LEFT JOIN isoform i ON i.breakpoint_id=b.breakpoint_id "
+                "WHERE b.gene_pair_id=? GROUP BY b.breakpoint_id ORDER BY isoform_count DESC LIMIT 100",
+                (pair_id,),
+            ))
+            observations = self.rows(db.execute(
+                "SELECT s.sample_id,s.cell_line,s.cancer,c.sample_support_reads,s.mapped_reads,"
+                "CASE WHEN s.mapped_reads>0 THEN ROUND(c.sample_support_reads*1000000.0/s.mapped_reads,6) "
+                "ELSE NULL END ffpm,'RECONSTRUCTED_FFPM' ffpm_type "
+                "FROM gene_pair_sample_call c JOIN sample s ON s.sample_id=c.sample_id "
+                "WHERE c.gene_pair_id=? ORDER BY c.sample_support_reads DESC LIMIT 100",
+                (pair_id,),
+            ))
+        return {"gene_pair": dict(pair), "breakpoints": breakpoints, "observations": observations}, release
+
+    def breakpoint(self, breakpoint_id: str) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+        with self.connect() as db:
+            row = db.execute("SELECT * FROM breakpoint WHERE breakpoint_id=?", (breakpoint_id,)).fetchone()
+            release = self.release(db)
+            if row is None:
+                return None, release
+            isoforms = self.rows(db.execute(
+                "SELECT isoform_id,splice_type,internal_junction_chain FROM isoform "
+                "WHERE breakpoint_id=? ORDER BY isoform_id LIMIT 100", (breakpoint_id,)
+            ))
+            observations = self.rows(db.execute(
+                "SELECT s.sample_id,s.cell_line,s.cancer,c.sample_support_reads,s.mapped_reads,"
+                "CASE WHEN s.mapped_reads>0 THEN ROUND(c.sample_support_reads*1000000.0/s.mapped_reads,6) "
+                "ELSE NULL END ffpm,'RECONSTRUCTED_FFPM' ffpm_type,c.resolution_status "
+                "FROM breakpoint_sample_call c JOIN sample s ON s.sample_id=c.sample_id "
+                "WHERE c.breakpoint_id=? ORDER BY c.sample_support_reads DESC LIMIT 100", (breakpoint_id,)
+            ))
+        return {"breakpoint": dict(row), "isoforms": isoforms, "observations": observations}, release
+
+    def isoform(self, isoform_id: str, include_sequence: bool = False) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+        sequence_column = ",so.sequence" if include_sequence else ""
+        with self.connect() as db:
+            row = db.execute(
+                "SELECT i.*,b.left_chromosome,b.left_position,b.left_strand,b.right_chromosome,"
+                "b.right_position,b.right_strand,x.sequence_id,x.sequence_type,x.sequence_class,"
+                "x.sequence_source,so.sequence_length" + sequence_column + " "
+                "FROM isoform i JOIN breakpoint b ON b.breakpoint_id=i.breakpoint_id "
+                "LEFT JOIN isoform_sequence x ON x.isoform_id=i.isoform_id "
+                "LEFT JOIN sequence_object so ON so.sequence_id=x.sequence_id WHERE i.isoform_id=?",
+                (isoform_id,),
+            ).fetchone()
+            release = self.release(db)
+            if row is None:
+                return None, release
+            observations = self.rows(db.execute(
+                "SELECT s.sample_id,s.cell_line,s.cancer,s.project,s.platform,c.sample_support_reads,"
+                "s.mapped_reads,CASE WHEN s.mapped_reads>0 "
+                "THEN ROUND(c.sample_support_reads*1000000.0/s.mapped_reads,6) ELSE NULL END ffpm,"
+                "'RECONSTRUCTED_FFPM' ffpm_type "
+                "FROM isoform_sample_call c JOIN sample s ON s.sample_id=c.sample_id "
+                "WHERE c.isoform_id=? ORDER BY c.sample_support_reads DESC LIMIT 100", (isoform_id,)
+            ))
+        return {"isoform": dict(row), "observations": observations}, release
+
+    def normal_evidence(self, isoform_id: str) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+        with self.connect() as db:
+            row = db.execute(
+                "SELECT * FROM v_isoform_normal_evidence WHERE isoform_id=?", (isoform_id,)
+            ).fetchone()
+            release = self.release(db)
+            if row is None:
+                return None, release
+            matches = self.rows(db.execute(
+                "SELECT normal_feature_id,left_breakpoint_offset_bp,right_breakpoint_offset_bp,"
+                "chain_match_direction,chain_relation,chain_max_offset_bp,matched_junction_count,"
+                "normal_support_reads FROM isoform_normal_match_evidence WHERE isoform_id=? "
+                "ORDER BY normal_support_reads DESC LIMIT 100", (isoform_id,)
+            ))
+        return {"summary": dict(row), "matches": matches}, release
+
+    def compare_isoforms(self, ids: list[str]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        clean_ids = list(dict.fromkeys(str(value).strip() for value in ids if str(value).strip()))
+        if not clean_ids or len(clean_ids) > MAX_COMPARE_IDS:
+            raise ValueError(f"Provide between 1 and {MAX_COMPARE_IDS} unique isoform IDs")
+        placeholders = ",".join("?" for _ in clean_ids)
+        with self.connect() as db:
+            rows = self.rows(db.execute(
+                f"SELECT i.isoform_id,i.fusion_name,i.breakpoint_id,i.splice_type,"
+                f"i.internal_junction_chain,n.evidence_status,so.sequence_length,"
+                f"COUNT(DISTINCT c.sample_id) cancer_observation_count,"
+                f"COALESCE(SUM(c.sample_support_reads),0) supporting_reads "
+                f"FROM isoform i LEFT JOIN v_isoform_normal_evidence n ON n.isoform_id=i.isoform_id "
+                f"LEFT JOIN isoform_sequence x ON x.isoform_id=i.isoform_id "
+                f"LEFT JOIN sequence_object so ON so.sequence_id=x.sequence_id "
+                f"LEFT JOIN isoform_sample_call c ON c.isoform_id=i.isoform_id "
+                f"WHERE i.isoform_id IN ({placeholders}) GROUP BY i.isoform_id ORDER BY i.isoform_id",
+                clean_ids,
+            ))
+            release = self.release(db)
+        return rows, release
+
+
+METHODOLOGY = {
+    "overview": "The atlas separates direction-preserving gene pairs, clustered breakpoints and splice-chain-defined isoforms.",
+    "normal": "Normal evidence distinguishes exact isoform matches, related evidence, absence in tested data and untested entities; absence is not proof of cancer specificity.",
+    "sequence": "Sequences are reference-guided exon-chain reconstructions; structural PASS is not experimental full-length validation.",
+    "confidence": "High confidence describes detection and filtering evidence, not pathogenicity, oncogenicity or clinical actionability.",
+    "ffpm": "RECONSTRUCTED_FFPM is calculated as support_reads times 1,000,000 divided by mapped_reads at the stated observation level. It is reconstructed fusion support, not TPM, FPKM, absolute expression, or cross-pipeline normalization.",
+}
