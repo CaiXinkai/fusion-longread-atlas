@@ -446,6 +446,41 @@ class ReadOnlyRepository:
             release = self.release(db)
         return result, release
 
+    def evidence_summary(
+        self, entity_level: str, entity_id: str
+    ) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+        configuration = {
+            "gene_pair": ("v_gene_pair_evidence_summary", "gene_pair_id"),
+            "breakpoint": ("v_breakpoint_evidence_summary", "breakpoint_id"),
+            "isoform": ("v_isoform_evidence_summary", "isoform_id"),
+        }
+        if entity_level not in configuration:
+            raise ValueError("entity_level must be gene_pair, breakpoint, or isoform")
+        value = entity_id.strip()
+        if not value or len(value) > 12_000:
+            raise ValueError("entity_id is empty or too long")
+        view, identifier = configuration[entity_level]
+        with self.connect() as db:
+            row = db.execute(
+                f"SELECT * FROM {view} WHERE {identifier}=?", (value,)
+            ).fetchone()
+            release = self.release(db)
+        result = dict(row) if row else None
+        if result:
+            for field in (
+                "max_reconstructed_ffpm", "mean_reconstructed_ffpm",
+                "pooled_reconstructed_ffpm",
+            ):
+                if result.get(field) is not None:
+                    result[field] = round(result[field], 6)
+            result["tier_definition"] = {
+                "OBSERVATIONAL_TIER_A": "Complete components and observations in at least two represented cancer labels.",
+                "OBSERVATIONAL_TIER_B": "Complete components and recurrence across at least two represented cell lines or samples.",
+                "OBSERVATIONAL_TIER_C": "Complete components in a single represented sample context.",
+                "OBSERVATIONAL_LIMITED": "One or more required evidence components are incomplete.",
+            }
+        return result, release
+
     def gene_pair(self, gene_pair_id: str) -> tuple[dict[str, Any] | None, dict[str, Any]]:
         with self.connect() as db:
             pair = db.execute("SELECT * FROM gene_pair WHERE gene_pair_id=?", (gene_pair_id,)).fetchone()

@@ -51,6 +51,30 @@ SAFE_SCHEMA: dict[str, tuple[str, ...]] = {
         "sequence_equivalence_group_size", "sequence_review_status",
     ),
     "pipeline_run": ("run_id", "created_at", "pipeline_name", "schema_version"),
+    "v_gene_pair_evidence_summary": (
+        "run_id", "gene_pair_id", "fusion_name", "observation_count",
+        "cancer_sample_count", "cancer_cell_line_count", "cancer_type_count",
+        "total_support_reads", "ffpm_evaluable_count", "max_reconstructed_ffpm",
+        "mean_reconstructed_ffpm", "pooled_reconstructed_ffpm", "breakpoint_count",
+        "isoform_count", "sequence_isoform_count", "normal_evidence_status",
+        "observational_breadth", "evidence_completeness", "evidence_tier",
+    ),
+    "v_breakpoint_evidence_summary": (
+        "run_id", "breakpoint_id", "gene_pair_id", "fusion_name", "observation_count",
+        "cancer_sample_count", "cancer_cell_line_count", "cancer_type_count",
+        "total_support_reads", "ffpm_evaluable_count", "max_reconstructed_ffpm",
+        "mean_reconstructed_ffpm", "pooled_reconstructed_ffpm", "isoform_count",
+        "sequence_isoform_count", "normal_evidence_status", "observational_breadth",
+        "evidence_completeness", "evidence_tier",
+    ),
+    "v_isoform_evidence_summary": (
+        "run_id", "isoform_id", "breakpoint_id", "gene_pair_id", "fusion_name",
+        "splice_type", "observation_count", "cancer_sample_count",
+        "cancer_cell_line_count", "cancer_type_count", "total_support_reads",
+        "ffpm_evaluable_count", "max_reconstructed_ffpm", "mean_reconstructed_ffpm",
+        "pooled_reconstructed_ffpm", "normal_evidence_status", "sequence_available",
+        "observational_breadth", "evidence_completeness", "evidence_tier",
+    ),
 }
 
 SEMANTIC_RULES = {
@@ -67,6 +91,11 @@ SEMANTIC_RULES = {
     "cohort": "Cancer and Normal are distinct sample cohorts; cancer-call rankings normally filter sample.cohort='Cancer'.",
     "confidence": "high-confidence detection is not pathogenicity, oncogenicity, or clinical actionability",
     "cell_line_normalization": "Common punctuation variants such as MCF7 and MCF-7 may be compared after lowercasing and removing hyphens/spaces.",
+    "observational_evidence_tier": (
+        "OBSERVATIONAL_TIER_A/B/C and OBSERVATIONAL_LIMITED summarize only represented "
+        "context breadth and component completeness. They are not pathogenicity, oncogenicity, "
+        "functional-validation, or clinical grades. Return component columns with every tier."
+    ),
 }
 
 

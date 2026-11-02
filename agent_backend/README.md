@@ -5,6 +5,12 @@ Reviewed Skills remain the preferred path. When `NL2SQL_ENABLED=true`, questions
 that do not match a Skill may use the guarded NL2SQL fallback described in
 `NL2SQL_SECURITY.md`; this is not unrestricted database access.
 
+Schema 1.3 adds transparent component-wise evidence profiles for gene pairs,
+breakpoints and isoforms. The reviewed `evidence-summary` Skill reports
+recurrence breadth, reconstructed FFPM, normal-background state, sequence
+coverage and an explicit observational tier. The tier is never a pathogenicity,
+oncogenicity, functional-validation or clinical grade.
+
 The approved requirements, data scope, execution boundaries and deployment
 baseline are recorded in `REQUIREMENTS_AND_BOUNDARIES.md`.
 

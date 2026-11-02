@@ -367,3 +367,173 @@ SELECT i.isoform_id, i.gene_pair_id, i.breakpoint_id,
        n.coordinate_tolerance_bp, n.annotated_at
 FROM isoform i
 LEFT JOIN isoform_normal_annotation n ON n.isoform_id=i.isoform_id;
+
+-- Transparent, component-wise evidence summaries.  Tiers describe only the
+-- breadth and completeness of observations in this database release; they are
+-- not pathogenicity, oncogenicity, validation or clinical grades.
+CREATE VIEW v_isoform_evidence_summary AS
+WITH observation AS (
+    SELECT c.run_id, c.isoform_id,
+           COUNT(*) AS observation_count,
+           COUNT(DISTINCT c.sample_id) AS cancer_sample_count,
+           COUNT(DISTINCT NULLIF(trim(s.cell_line), '')) AS cancer_cell_line_count,
+           COUNT(DISTINCT NULLIF(trim(s.cancer), '')) AS cancer_type_count,
+           SUM(c.sample_support_reads) AS total_support_reads,
+           SUM(CASE WHEN s.mapped_reads > 0 THEN 1 ELSE 0 END) AS ffpm_evaluable_count,
+           MAX(CASE WHEN s.mapped_reads > 0
+               THEN c.sample_support_reads * 1000000.0 / s.mapped_reads END) AS max_reconstructed_ffpm,
+           AVG(CASE WHEN s.mapped_reads > 0
+               THEN c.sample_support_reads * 1000000.0 / s.mapped_reads END) AS mean_reconstructed_ffpm,
+           CASE WHEN SUM(CASE WHEN s.mapped_reads > 0 THEN s.mapped_reads ELSE 0 END) > 0
+                THEN SUM(CASE WHEN s.mapped_reads > 0 THEN c.sample_support_reads ELSE 0 END)
+                     * 1000000.0 /
+                     SUM(CASE WHEN s.mapped_reads > 0 THEN s.mapped_reads ELSE 0 END)
+                ELSE NULL END AS pooled_reconstructed_ffpm
+    FROM isoform_sample_call c
+    JOIN sample s ON s.sample_id=c.sample_id AND s.cohort='Cancer'
+    GROUP BY c.run_id, c.isoform_id
+), component AS (
+    SELECT o.*, i.gene_pair_id, i.breakpoint_id, i.fusion_name, i.splice_type,
+           n.evidence_status AS normal_evidence_status,
+           CASE WHEN seq.isoform_id IS NULL THEN 0 ELSE 1 END AS sequence_available,
+           CASE WHEN o.cancer_type_count >= 2 THEN 'BROAD_CANCER_CONTEXT'
+                WHEN o.cancer_cell_line_count >= 2 THEN 'RECURRENT_CELL_LINE_CONTEXT'
+                WHEN o.cancer_sample_count >= 2 THEN 'REPLICATED_SAMPLE_CONTEXT'
+                ELSE 'SINGLE_SAMPLE_CONTEXT' END AS observational_breadth,
+           CASE WHEN o.ffpm_evaluable_count=o.observation_count
+                     AND seq.isoform_id IS NOT NULL
+                     AND n.evidence_status<>'UNTESTED' THEN 'COMPLETE'
+                WHEN o.ffpm_evaluable_count>0 OR seq.isoform_id IS NOT NULL THEN 'PARTIAL'
+                ELSE 'LIMITED' END AS evidence_completeness
+    FROM observation o
+    JOIN isoform i ON i.isoform_id=o.isoform_id
+    JOIN v_isoform_normal_evidence n ON n.isoform_id=i.isoform_id
+    LEFT JOIN isoform_sequence seq ON seq.isoform_id=i.isoform_id
+)
+SELECT *,
+       CASE WHEN evidence_completeness<>'COMPLETE' THEN 'OBSERVATIONAL_LIMITED'
+            WHEN observational_breadth='BROAD_CANCER_CONTEXT' THEN 'OBSERVATIONAL_TIER_A'
+            WHEN observational_breadth IN ('RECURRENT_CELL_LINE_CONTEXT','REPLICATED_SAMPLE_CONTEXT')
+                 THEN 'OBSERVATIONAL_TIER_B'
+            ELSE 'OBSERVATIONAL_TIER_C' END AS evidence_tier
+FROM component;
+
+CREATE VIEW v_breakpoint_evidence_summary AS
+WITH observation AS (
+    SELECT c.run_id, c.breakpoint_id,
+           COUNT(*) AS observation_count,
+           COUNT(DISTINCT c.sample_id) AS cancer_sample_count,
+           COUNT(DISTINCT NULLIF(trim(s.cell_line), '')) AS cancer_cell_line_count,
+           COUNT(DISTINCT NULLIF(trim(s.cancer), '')) AS cancer_type_count,
+           SUM(c.sample_support_reads) AS total_support_reads,
+           SUM(CASE WHEN s.mapped_reads > 0 THEN 1 ELSE 0 END) AS ffpm_evaluable_count,
+           MAX(CASE WHEN s.mapped_reads > 0
+               THEN c.sample_support_reads * 1000000.0 / s.mapped_reads END) AS max_reconstructed_ffpm,
+           AVG(CASE WHEN s.mapped_reads > 0
+               THEN c.sample_support_reads * 1000000.0 / s.mapped_reads END) AS mean_reconstructed_ffpm,
+           CASE WHEN SUM(CASE WHEN s.mapped_reads > 0 THEN s.mapped_reads ELSE 0 END) > 0
+                THEN SUM(CASE WHEN s.mapped_reads > 0 THEN c.sample_support_reads ELSE 0 END)
+                     * 1000000.0 /
+                     SUM(CASE WHEN s.mapped_reads > 0 THEN s.mapped_reads ELSE 0 END)
+                ELSE NULL END AS pooled_reconstructed_ffpm
+    FROM breakpoint_sample_call c
+    JOIN sample s ON s.sample_id=c.sample_id AND s.cohort='Cancer'
+    GROUP BY c.run_id, c.breakpoint_id
+), annotation AS (
+    SELECT b.breakpoint_id, b.gene_pair_id, b.fusion_name,
+           COUNT(i.isoform_id) AS isoform_count,
+           SUM(CASE WHEN seq.isoform_id IS NOT NULL THEN 1 ELSE 0 END) AS sequence_isoform_count,
+           CASE WHEN SUM(CASE WHEN n.evidence_status='DETECTED_EXACT_ISOFORM' THEN 1 ELSE 0 END)>0
+                    THEN 'DETECTED_EXACT_ISOFORM'
+                WHEN SUM(CASE WHEN n.evidence_status='RELATED_EVIDENCE_ONLY' THEN 1 ELSE 0 END)>0
+                    THEN 'RELATED_EVIDENCE_ONLY'
+                WHEN SUM(CASE WHEN n.evidence_status='NOT_DETECTED_IN_TESTED_NORMAL_DATA' THEN 1 ELSE 0 END)>0
+                    THEN 'NOT_DETECTED_IN_TESTED_NORMAL_DATA'
+                ELSE 'UNTESTED' END AS normal_evidence_status
+    FROM breakpoint b
+    LEFT JOIN isoform i ON i.breakpoint_id=b.breakpoint_id
+    LEFT JOIN isoform_sequence seq ON seq.isoform_id=i.isoform_id
+    LEFT JOIN v_isoform_normal_evidence n ON n.isoform_id=i.isoform_id
+    GROUP BY b.breakpoint_id, b.gene_pair_id, b.fusion_name
+), component AS (
+    SELECT o.*, a.gene_pair_id, a.fusion_name, a.isoform_count, a.sequence_isoform_count,
+           a.normal_evidence_status,
+           CASE WHEN o.cancer_type_count >= 2 THEN 'BROAD_CANCER_CONTEXT'
+                WHEN o.cancer_cell_line_count >= 2 THEN 'RECURRENT_CELL_LINE_CONTEXT'
+                WHEN o.cancer_sample_count >= 2 THEN 'REPLICATED_SAMPLE_CONTEXT'
+                ELSE 'SINGLE_SAMPLE_CONTEXT' END AS observational_breadth,
+           CASE WHEN o.ffpm_evaluable_count=o.observation_count
+                     AND a.sequence_isoform_count=a.isoform_count AND a.isoform_count>0
+                     AND a.normal_evidence_status<>'UNTESTED' THEN 'COMPLETE'
+                WHEN o.ffpm_evaluable_count>0 OR a.sequence_isoform_count>0 THEN 'PARTIAL'
+                ELSE 'LIMITED' END AS evidence_completeness
+    FROM observation o JOIN annotation a ON a.breakpoint_id=o.breakpoint_id
+)
+SELECT *,
+       CASE WHEN evidence_completeness<>'COMPLETE' THEN 'OBSERVATIONAL_LIMITED'
+            WHEN observational_breadth='BROAD_CANCER_CONTEXT' THEN 'OBSERVATIONAL_TIER_A'
+            WHEN observational_breadth IN ('RECURRENT_CELL_LINE_CONTEXT','REPLICATED_SAMPLE_CONTEXT')
+                 THEN 'OBSERVATIONAL_TIER_B'
+            ELSE 'OBSERVATIONAL_TIER_C' END AS evidence_tier
+FROM component;
+
+CREATE VIEW v_gene_pair_evidence_summary AS
+WITH observation AS (
+    SELECT c.run_id, c.gene_pair_id,
+           COUNT(*) AS observation_count,
+           COUNT(DISTINCT c.sample_id) AS cancer_sample_count,
+           COUNT(DISTINCT NULLIF(trim(s.cell_line), '')) AS cancer_cell_line_count,
+           COUNT(DISTINCT NULLIF(trim(s.cancer), '')) AS cancer_type_count,
+           SUM(c.sample_support_reads) AS total_support_reads,
+           SUM(CASE WHEN s.mapped_reads > 0 THEN 1 ELSE 0 END) AS ffpm_evaluable_count,
+           MAX(CASE WHEN s.mapped_reads > 0
+               THEN c.sample_support_reads * 1000000.0 / s.mapped_reads END) AS max_reconstructed_ffpm,
+           AVG(CASE WHEN s.mapped_reads > 0
+               THEN c.sample_support_reads * 1000000.0 / s.mapped_reads END) AS mean_reconstructed_ffpm,
+           CASE WHEN SUM(CASE WHEN s.mapped_reads > 0 THEN s.mapped_reads ELSE 0 END) > 0
+                THEN SUM(CASE WHEN s.mapped_reads > 0 THEN c.sample_support_reads ELSE 0 END)
+                     * 1000000.0 /
+                     SUM(CASE WHEN s.mapped_reads > 0 THEN s.mapped_reads ELSE 0 END)
+                ELSE NULL END AS pooled_reconstructed_ffpm
+    FROM gene_pair_sample_call c
+    JOIN sample s ON s.sample_id=c.sample_id AND s.cohort='Cancer'
+    GROUP BY c.run_id, c.gene_pair_id
+), annotation AS (
+    SELECT g.gene_pair_id, g.fusion_name,
+           COUNT(DISTINCT b.breakpoint_id) AS breakpoint_count,
+           COUNT(DISTINCT i.isoform_id) AS isoform_count,
+           COUNT(DISTINCT seq.isoform_id) AS sequence_isoform_count,
+           CASE WHEN SUM(CASE WHEN n.evidence_status='DETECTED_EXACT_ISOFORM' THEN 1 ELSE 0 END)>0
+                    THEN 'DETECTED_EXACT_ISOFORM'
+                WHEN SUM(CASE WHEN n.evidence_status='RELATED_EVIDENCE_ONLY' THEN 1 ELSE 0 END)>0
+                    THEN 'RELATED_EVIDENCE_ONLY'
+                WHEN SUM(CASE WHEN n.evidence_status='NOT_DETECTED_IN_TESTED_NORMAL_DATA' THEN 1 ELSE 0 END)>0
+                    THEN 'NOT_DETECTED_IN_TESTED_NORMAL_DATA'
+                ELSE 'UNTESTED' END AS normal_evidence_status
+    FROM gene_pair g
+    LEFT JOIN breakpoint b ON b.gene_pair_id=g.gene_pair_id
+    LEFT JOIN isoform i ON i.gene_pair_id=g.gene_pair_id
+    LEFT JOIN isoform_sequence seq ON seq.isoform_id=i.isoform_id
+    LEFT JOIN v_isoform_normal_evidence n ON n.isoform_id=i.isoform_id
+    GROUP BY g.gene_pair_id, g.fusion_name
+), component AS (
+    SELECT o.*, a.fusion_name, a.breakpoint_count, a.isoform_count, a.sequence_isoform_count,
+           a.normal_evidence_status,
+           CASE WHEN o.cancer_type_count >= 2 THEN 'BROAD_CANCER_CONTEXT'
+                WHEN o.cancer_cell_line_count >= 2 THEN 'RECURRENT_CELL_LINE_CONTEXT'
+                WHEN o.cancer_sample_count >= 2 THEN 'REPLICATED_SAMPLE_CONTEXT'
+                ELSE 'SINGLE_SAMPLE_CONTEXT' END AS observational_breadth,
+           CASE WHEN o.ffpm_evaluable_count=o.observation_count
+                     AND a.sequence_isoform_count=a.isoform_count AND a.isoform_count>0
+                     AND a.normal_evidence_status<>'UNTESTED' THEN 'COMPLETE'
+                WHEN o.ffpm_evaluable_count>0 OR a.sequence_isoform_count>0 THEN 'PARTIAL'
+                ELSE 'LIMITED' END AS evidence_completeness
+    FROM observation o JOIN annotation a ON a.gene_pair_id=o.gene_pair_id
+)
+SELECT *,
+       CASE WHEN evidence_completeness<>'COMPLETE' THEN 'OBSERVATIONAL_LIMITED'
+            WHEN observational_breadth='BROAD_CANCER_CONTEXT' THEN 'OBSERVATIONAL_TIER_A'
+            WHEN observational_breadth IN ('RECURRENT_CELL_LINE_CONTEXT','REPLICATED_SAMPLE_CONTEXT')
+                 THEN 'OBSERVATIONAL_TIER_B'
+            ELSE 'OBSERVATIONAL_TIER_C' END AS evidence_tier
+FROM component;

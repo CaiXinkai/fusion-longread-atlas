@@ -17,7 +17,7 @@ LOCAL_OLLAMA_URLS = {"http://127.0.0.1:11434", "http://localhost:11434"}
 DETERMINISTIC_FAST_SKILLS = {
     "rank-isoforms", "rank-entities", "cancer-landscape", "gene-partners",
     "cell-line-profile", "splice-landscape", "evidence-quality",
-    "cell-line-isoform-ranking",
+    "cell-line-isoform-ranking", "evidence-summary",
 }
 
 
@@ -295,6 +295,16 @@ def fallback_plan(question: str, registry: SkillRegistry) -> SkillPlan:
             "最高", "前", "top", "highest", "rank", "排名", "最多",
         ))
     )
+    evidence_summary_intent = any(token in lower for token in (
+        "证据摘要", "证据档案", "证据等级", "观测等级",
+        "evidence summary", "evidence profile", "evidence tier",
+    ))
+    if "evidence-summary" in available and evidence_summary_intent and fusion:
+        return SkillPlan(
+            "evidence-summary",
+            {"entity_level": "gene_pair", "entity_id": f"{fusion.group(1).upper()}|{fusion.group(2).upper()}"},
+            "fallback", "Matched gene-pair evidence summary intent",
+        )
     if "cell-line-isoform-ranking" in available and abundance_cell and abundance_intent:
         if any(token in lower for token in ("supporting reads", "support reads", "支持 reads", "reads最多")):
             abundance_metric = "supporting_reads"
@@ -447,6 +457,27 @@ def fallback_result_answer(language: str, skill: str, output: dict[str, Any], tr
         lines = [f"{row.get('splice_type')}: isoforms={row.get('isoform_count')}, samples={row.get('cancer_sample_count')}, cell lines={row.get('cancer_cell_line_count')}" for row in data]
         prefix = "Fusion isoform 剪接类型分布：" if language == "zh" else "Fusion isoform splice-class landscape:"
         return prefix + "\n" + "\n".join(lines) + suffix
+    if skill == "evidence-summary" and isinstance(data, dict):
+        label = data.get("isoform_id") or data.get("breakpoint_id") or data.get("fusion_name") or data.get("gene_pair_id") or "entity"
+        if language == "zh":
+            return (
+                f"{label} 的透明观测证据档案为 {data.get('evidence_tier')}："
+                f"覆盖 {data.get('cancer_sample_count')} 个癌症样本、"
+                f"{data.get('cancer_cell_line_count')} 个细胞系和 {data.get('cancer_type_count')} 个癌种标签；"
+                f"支持 reads 总数为 {data.get('total_support_reads')}，pooled RECONSTRUCTED_FFPM="
+                f"{data.get('pooled_reconstructed_ffpm')}；观测广度为 {data.get('observational_breadth')}，"
+                f"证据完整性为 {data.get('evidence_completeness')}，正常背景状态为 "
+                f"{data.get('normal_evidence_status')}。该等级只概括当前数据库的观测广度与"
+                f"技术证据完整性，不是致病性、致癌性、功能验证或临床等级。{suffix}"
+            )
+        return (
+            f"{label} has transparent observational profile {data.get('evidence_tier')}: "
+            f"{data.get('cancer_sample_count')} cancer samples, {data.get('cancer_cell_line_count')} cell lines, "
+            f"and {data.get('cancer_type_count')} cancer labels; total support reads={data.get('total_support_reads')}, "
+            f"pooled RECONSTRUCTED_FFPM={data.get('pooled_reconstructed_ffpm')}; breadth={data.get('observational_breadth')}, "
+            f"completeness={data.get('evidence_completeness')}, normal background={data.get('normal_evidence_status')}. "
+            f"This is not a pathogenicity, oncogenicity, functional-validation, or clinical grade.{suffix}"
+        )
     if skill == "evidence-quality" and isinstance(data, dict):
         if language == "zh":
             return (f"证据完整性：癌症样本 {data.get('cancer_samples')}，其中 {data.get('cancer_samples_with_mapped_reads')} 个有 mapped_reads；"

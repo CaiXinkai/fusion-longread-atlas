@@ -6,6 +6,9 @@ semantics are versioned in `evidence_catalog.json`; database builds and Agent
 deployments must preserve its calculation, missing-value and interpretation
 boundaries.
 
+Schema 1.3 transparent component summaries and observational tiers are defined
+in [`STAGE2_EVIDENCE_PROFILES.md`](STAGE2_EVIDENCE_PROFILES.md).
+
 This directory defines and builds the normalized database core from the
 167-sample cancer-only metadata and its official Step 01 high-confidence results.
 

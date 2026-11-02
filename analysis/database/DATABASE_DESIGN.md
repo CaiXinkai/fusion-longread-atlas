@@ -144,3 +144,10 @@ schema 1.x 中 `sample` 表的路径字段暂时保留作为兼容接口，新�
 每个正式快照必须通过 `audit_agent_database.py --fail-on-error`，其中包括实体父子层级、
 标识一致性、受控词汇、样本元数据、支持 reads 和正常/序列覆盖检查。
 详细边界见 `EVIDENCE_FOUNDATION.md`。
+
+## 12. 分量证据摘要
+
+schema 1.3 新增 `v_gene_pair_evidence_summary`、`v_breakpoint_evidence_summary` 和
+`v_isoform_evidence_summary`。视图保留观测广度、支持 reads、重建 FFPM、正常背景、
+序列覆盖和完整性等原始分量，并按 `STAGE2_EVIDENCE_PROFILES.md` 的公开规则生成
+`OBSERVATIONAL_TIER_A/B/C` 或 `OBSERVATIONAL_LIMITED`。该标签不得被解释为致病或临床等级。

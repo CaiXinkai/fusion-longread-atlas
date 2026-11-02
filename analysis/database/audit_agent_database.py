@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 
-MINIMUM_SCHEMA_VERSION = (1, 2, 0)
+MINIMUM_SCHEMA_VERSION = (1, 3, 0)
 ALLOWED_COHORTS = {"Cancer", "Normal"}
 ALLOWED_SPLICE_TYPES = {"ONLY_REF_SPLICE", "INCL_NON_REF_SPLICE"}
 ALLOWED_NORMAL_STATES = {
@@ -46,6 +46,9 @@ REQUIRED_VIEWS = {
     "v_isoform_observation",
     "v_gene_pair_cohort_summary",
     "v_isoform_normal_evidence",
+    "v_gene_pair_evidence_summary",
+    "v_breakpoint_evidence_summary",
+    "v_isoform_evidence_summary",
 }
 
 REQUIRED_INDEXES = {
@@ -225,6 +228,19 @@ def audit(database: Path) -> dict[str, Any]:
                 "('DETECTED_EXACT_ISOFORM','RELATED_EVIDENCE_ONLY',"
                 "'NOT_DETECTED_IN_TESTED_NORMAL_DATA','UNTESTED')",
             ),
+            "invalid_evidence_tiers": sum(
+                scalar(
+                    db,
+                    f"SELECT COUNT(*) FROM {view} WHERE evidence_tier NOT IN "
+                    "('OBSERVATIONAL_TIER_A','OBSERVATIONAL_TIER_B',"
+                    "'OBSERVATIONAL_TIER_C','OBSERVATIONAL_LIMITED')",
+                )
+                for view in (
+                    "v_gene_pair_evidence_summary",
+                    "v_breakpoint_evidence_summary",
+                    "v_isoform_evidence_summary",
+                )
+            ),
         }
         observation_coverage = {}
         for level, call_table in (
@@ -269,6 +285,7 @@ def audit(database: Path) -> dict[str, Any]:
             "isoform_identity_mismatches",
             "unknown_splice_types",
             "unknown_normal_evidence_states",
+            "invalid_evidence_tiers",
         )
         passed = (
             checks["integrity_ok"]
@@ -284,7 +301,7 @@ def audit(database: Path) -> dict[str, Any]:
             for table in ("sample", "gene_pair", "breakpoint", "isoform")
         }
     return {
-        "audit_format_version": "1.1.0",
+        "audit_format_version": "1.2.0",
         "database": database.name,
         "latest_run": {
             "run_id": run[0],

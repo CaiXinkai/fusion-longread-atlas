@@ -105,6 +105,7 @@ class SkillModelTests(unittest.TestCase):
             "MCF7中有多少鉴定出来的isoform？": "cell-line-profile",
             "fusion isoform 剪接类型分布如何？": "splice-landscape",
             "数据库的证据完整性怎么样？": "evidence-quality",
+            "EML4-ALK的证据摘要和等级是什么？": "evidence-summary",
             "仅MCF7细胞系中且表达最高的isoform是哪个？": "cell-line-isoform-ranking",
             "列出MCF7中pooled FFPM最高的前10个isoform": "cell-line-isoform-ranking",
         }
@@ -148,6 +149,24 @@ class SkillModelTests(unittest.TestCase):
         answer = model.answer("前10个", "zh", plan, output)
         self.assertIn("EML4--ALK", answer)
         self.assertIn("5", answer)
+        self.assertEqual(client.calls, [])
+
+    def test_evidence_summary_preserves_components_in_answer(self):
+        client = FakeClient([])
+        model = SkillModel(self.registry, client)
+        plan = model.plan("EML4-ALK的证据摘要和等级是什么？")
+        output = {"meta": {}, "data": {
+            "fusion_name": "EML4--ALK", "evidence_tier": "OBSERVATIONAL_TIER_B",
+            "cancer_sample_count": 4, "cancer_cell_line_count": 1, "cancer_type_count": 1,
+            "total_support_reads": 450, "pooled_reconstructed_ffpm": 4.956463,
+            "observational_breadth": "REPLICATED_SAMPLE_CONTEXT",
+            "evidence_completeness": "COMPLETE",
+            "normal_evidence_status": "NOT_DETECTED_IN_TESTED_NORMAL_DATA",
+        }}
+        answer = model.answer("证据摘要", "zh", plan, output)
+        self.assertIn("OBSERVATIONAL_TIER_B", answer)
+        self.assertIn("450", answer)
+        self.assertIn("不是致病性", answer)
         self.assertEqual(client.calls, [])
 
     def test_out_of_scope_is_bilingual(self):

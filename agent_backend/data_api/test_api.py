@@ -60,7 +60,7 @@ class ReadOnlyDataApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         payload = response.json()
         self.assertGreater(payload["data"]["counts"]["isoform"], 0)
-        self.assertEqual(payload["meta"]["data_release"]["schema_version"], "1.2.0")
+        self.assertEqual(payload["meta"]["data_release"]["schema_version"], "1.3.0")
         self.assertNotIn("source_directory", response.text)
         self.assertNotIn("metadata_path", response.text)
 
@@ -140,6 +140,31 @@ class ReadOnlyDataApiTests(unittest.TestCase):
         self.assertEqual(breakpoint.status_code, 200)
         self.assertEqual(isoform.status_code, 200)
         self.assertNotIn('"sequence":', isoform.text)
+
+    def test_transparent_evidence_summary_is_component_wise(self):
+        response = self.client.get(
+            f"/api/v1/evidence/isoform/{self.isoform_ids[0]}", headers=self.headers()
+        )
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        data = payload["data"]
+        self.assertIn(data["evidence_tier"], {
+            "OBSERVATIONAL_TIER_A", "OBSERVATIONAL_TIER_B",
+            "OBSERVATIONAL_TIER_C", "OBSERVATIONAL_LIMITED",
+        })
+        for field in (
+            "cancer_sample_count", "cancer_cell_line_count", "cancer_type_count",
+            "total_support_reads", "ffpm_evaluable_count", "observational_breadth",
+            "evidence_completeness", "normal_evidence_status", "tier_definition",
+        ):
+            self.assertIn(field, data)
+        self.assertIn("not a pathogenicity", " ".join(payload["meta"]["evidence_limits"]))
+
+    def test_evidence_summary_rejects_unknown_level(self):
+        response = self.client.get(
+            "/api/v1/evidence/unknown/value", headers=self.headers()
+        )
+        self.assertEqual(response.status_code, 422)
 
     def test_all_observation_levels_include_reconstructed_ffpm(self):
         responses = (

@@ -248,6 +248,27 @@ def create_app(
         result, release = repo.evidence_quality()
         return envelope(result, release, evidence_limits=["Completeness metrics describe available fields and annotations, not biological truth or clinical validity."])
 
+    @application.get("/api/v1/evidence/{entity_level}/{entity_id:path}")
+    def evidence_summary(
+        entity_level: str, entity_id: str, _: None = Depends(authorize)
+    ) -> dict[str, Any]:
+        try:
+            result, release = repo.evidence_summary(entity_level, entity_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if result is None:
+            raise HTTPException(status_code=404, detail="Evidence entity not found")
+        return envelope(
+            result,
+            release,
+            entity_level=entity_level,
+            evidence_limits=[
+                "The tier summarizes observational breadth and component completeness only.",
+                "It is not a pathogenicity, oncogenicity, functional, validation, or clinical grade.",
+                "Absence from tested normal data does not prove cancer specificity.",
+            ],
+        )
+
     @application.get("/api/v1/breakpoints/{breakpoint_id:path}")
     def breakpoint(breakpoint_id: str, _: None = Depends(authorize)) -> dict[str, Any]:
         result, release = repo.breakpoint(breakpoint_id)

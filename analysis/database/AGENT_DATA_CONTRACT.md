@@ -2,7 +2,7 @@
 
 状态：第二阶段数据库基线  
 日期：2026-10-29  
-适用数据库：SQLite schema 1.2.0；未来 PostgreSQL 只读语义层
+适用数据库：SQLite schema 1.3.0；未来 PostgreSQL 只读语义层
 
 已有证据字段的计算、缺失值和解释边界以
 `evidence_catalog.json` 为机器可读真值源。Agent 不得用提示词重新定义
@@ -24,7 +24,7 @@
 
 | 项目 | 值 |
 |---|---:|
-| schema version | `1.2.0` |
+| schema version | `1.3.0` |
 | sample | 167 |
 | gene pair | 14,052 |
 | breakpoint | 20,241 |
@@ -106,6 +106,7 @@ API 不得把最后两种状态转换为“正常样本阴性”或“癌症特�
 | `GET /api/v1/isoforms/{isoform_id}` | isoform、序列元数据、观测 | 单实体 |
 | `POST /api/v1/isoforms/compare` | 最多 10 个 isoform | 10 |
 | `GET /api/v1/normal-evidence/{isoform_id}` | 统一正常证据视图 | 单实体 |
+| `GET /api/v1/evidence/{level}/{id}` | 分量证据摘要与透明观测等级 | 单实体 |
 | `GET /api/v1/methodology/{topic}` | 版本化方法文本 | 单条 |
 
 每个成功响应必须包括 `data_version` 或 `run_id`、查询参数、结果和证据限制。分页接口必须返回 `limit`、`offset`、`returned`，不得提供无上限请求。
@@ -161,7 +162,7 @@ PostgreSQL 尚未接入当前仓库。接入时必须：
 
 数据 API 启动时必须验证：
 
-- schema version 不低于 `1.2.0`；
+- schema version 不低于 `1.3.0`；
 - integrity 与 foreign key 检查通过；
 - 必需视图和索引存在；
 - 当前运行具有 `run_id`、创建时间和 source fingerprint。
