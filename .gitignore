@@ -2,6 +2,8 @@
 *
 !.gitignore
 !README.md
+!.github/
+!.github/**
 !docs/
 !docs/**
 !analysis/
@@ -9,9 +11,13 @@
 !analysis/database/*.py
 !analysis/database/*.sql
 !analysis/database/*.md
+!analysis/database/evidence_catalog.json
 !analysis/script/
 !analysis/script/*.py
 !analysis/script/*.ps1
+!analysis/pipeline/
+!analysis/pipeline/**
+analysis/pipeline/*.zip
 !agent_backend/
 !agent_backend/**
 agent_backend/.venv/

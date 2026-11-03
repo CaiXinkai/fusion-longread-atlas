@@ -5,11 +5,11 @@ param(
 $ErrorActionPreference = "Stop"
 $Root = (Resolve-Path (Join-Path $PSScriptRoot "../../..")).Path
 $Core = Join-Path $Root "analysis/pipeline/core"
-$Out = Join-Path $Root "analysis_WithoutNormalSample/result/04.normal_longread_annotation"
+$Out = Join-Path $Root "analysis/result/04.normal_longread_annotation"
 $NormalCluster = Join-Path $Out "01.normal_standardized_fusion_keys"
 $TagOut = Join-Path $Out "02.cancer_isoform_normal_tags"
 $NormalManifest = Join-Path $Out "00_normal_sample_metadata.tsv"
-$CancerIsoforms = Join-Path $Root "analysis_WithoutNormalSample/result/01.cancer167_recommended_ctat_ffpm0_plus_hc3/01_high_confidence_isoforms.tsv.gz"
+$CancerIsoforms = Join-Path $Root "analysis/result/01.cancer167_recommended_ctat_ffpm0_plus_hc3/01_high_confidence_isoforms.tsv.gz"
 
 New-Item -ItemType Directory -Force -Path $Out,$NormalCluster,$TagOut | Out-Null
 

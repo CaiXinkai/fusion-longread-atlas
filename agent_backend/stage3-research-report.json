@@ -1,0 +1,32 @@
+{
+  "stage": 3,
+  "profile": "research-agent-offline-eval",
+  "status": "passed",
+  "results": [
+    {
+      "case": "zh_research_brief",
+      "passed": true,
+      "skill": "research-brief",
+      "route_source": "fallback",
+      "required_terms_present": true,
+      "forbidden_claims_absent": true
+    },
+    {
+      "case": "zh_compare_cell_lines",
+      "passed": true,
+      "skill": "compare-cell-lines",
+      "route_source": "fallback",
+      "required_terms_present": true,
+      "forbidden_claims_absent": true
+    },
+    {
+      "case": "en_cancer_context",
+      "passed": true,
+      "skill": "cancer-context",
+      "route_source": "fallback",
+      "required_terms_present": true,
+      "forbidden_claims_absent": true
+    }
+  ],
+  "questions_or_answers_recorded": false
+}

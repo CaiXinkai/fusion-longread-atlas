@@ -1,0 +1,11 @@
+name: fusion-functional
+channels:
+  - bioconda
+  - conda-forge
+  - defaults
+dependencies:
+  - python=3.11
+  - transdecoder=5.7.1
+  - diamond
+  - hmmer=3.4
+  - seqkit

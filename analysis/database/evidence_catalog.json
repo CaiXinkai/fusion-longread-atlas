@@ -1,0 +1,107 @@
+{
+  "catalog_version": "1.1.0",
+  "scope": "PC-FRIA pre-functional-annotation evidence foundation",
+  "principles": [
+    "Evidence components are reported separately; this catalog does not define an opaque total score.",
+    "A high-confidence detection is not evidence of pathogenicity, oncogenicity or clinical actionability.",
+    "Absence from tested normal long-read data is not proof of cancer specificity.",
+    "Dynamic FFPM is reconstructed fusion support and is not TPM, FPKM or absolute expression."
+  ],
+  "evidence_components": [
+    {
+      "evidence_id": "DETECTION_SUPPORT_READS",
+      "label": "Sample support reads",
+      "entity_levels": ["gene_pair", "breakpoint", "isoform"],
+      "source": "*_sample_call.sample_support_reads",
+      "value_type": "integer",
+      "calculation": "Direct retained sample-level support count from the standardized call set.",
+      "missing_policy": "Missing is invalid for a retained call.",
+      "allowed_interpretation": "Technical support for an observed fusion feature in one sample.",
+      "prohibited_interpretation": "Not expression, prevalence, pathogenicity or validation."
+    },
+    {
+      "evidence_id": "RECONSTRUCTED_FFPM",
+      "label": "Reconstructed fusion fragments per million",
+      "entity_levels": ["gene_pair", "breakpoint", "isoform"],
+      "source": "*_sample_call.sample_support_reads + sample.mapped_reads",
+      "value_type": "real_or_null",
+      "calculation": "sample_support_reads * 1000000 / mapped_reads, rounded to 6 decimals",
+      "missing_policy": "Null when mapped_reads is missing or non-positive.",
+      "allowed_interpretation": "Within the stated observation level, a mapped-read-normalized fusion support measure.",
+      "prohibited_interpretation": "Not TPM, FPKM, absolute expression or a cross-pipeline calibrated abundance."
+    },
+    {
+      "evidence_id": "RECURRENCE_SAMPLE_COUNT",
+      "label": "Observed sample recurrence",
+      "entity_levels": ["gene_pair", "breakpoint", "isoform"],
+      "source": "Distinct sample_id in the selected run and cohort",
+      "value_type": "integer",
+      "calculation": "COUNT(DISTINCT sample_id) under explicit run/cohort filters.",
+      "missing_policy": "Zero only after the evaluated population is explicitly stated.",
+      "allowed_interpretation": "Recurrence within the database snapshot and selected population.",
+      "prohibited_interpretation": "Not population prevalence or disease incidence."
+    },
+    {
+      "evidence_id": "RECURRENCE_CELL_LINE_COUNT",
+      "label": "Observed cancer cell-line recurrence",
+      "entity_levels": ["gene_pair", "breakpoint", "isoform"],
+      "source": "Distinct non-null sample.cell_line joined to retained calls",
+      "value_type": "integer",
+      "calculation": "COUNT(DISTINCT cell_line) under explicit run/cohort filters.",
+      "missing_policy": "Samples without a cell-line label do not contribute.",
+      "allowed_interpretation": "Breadth across represented cell lines.",
+      "prohibited_interpretation": "Not independence across biological replicates or patient prevalence."
+    },
+    {
+      "evidence_id": "STRUCTURAL_CLASS",
+      "label": "Fusion isoform splice class",
+      "entity_levels": ["isoform"],
+      "source": "isoform.splice_type and isoform.internal_junction_chain",
+      "value_type": "controlled_term",
+      "calculation": "Pipeline classification: ONLY_REF_SPLICE or INCL_NON_REF_SPLICE.",
+      "missing_policy": "Missing or an unregistered term is invalid.",
+      "allowed_interpretation": "Describes whether the reconstructed chain includes non-reference splice junctions.",
+      "prohibited_interpretation": "Does not establish ORF preservation, protein-domain effect or biological mechanism."
+    },
+    {
+      "evidence_id": "NORMAL_BACKGROUND_STATE",
+      "label": "Normal long-read background evidence state",
+      "entity_levels": ["isoform"],
+      "source": "v_isoform_normal_evidence.evidence_status",
+      "value_type": "controlled_term",
+      "calculation": "One of DETECTED_EXACT_ISOFORM, RELATED_EVIDENCE_ONLY, NOT_DETECTED_IN_TESTED_NORMAL_DATA or UNTESTED.",
+      "missing_policy": "Every isoform must resolve to exactly one state.",
+      "allowed_interpretation": "Extent of matching evidence in the tested normal long-read reference set.",
+      "prohibited_interpretation": "NOT_DETECTED and UNTESTED must not be described as cancer-specific or normal-negative."
+    },
+    {
+      "evidence_id": "SEQUENCE_AVAILABILITY",
+      "label": "Standardized isoform sequence availability",
+      "entity_levels": ["isoform"],
+      "source": "isoform_sequence + sequence_object",
+      "value_type": "boolean_with_provenance",
+      "calculation": "A valid isoform_sequence mapping to a non-empty sequence_object.",
+      "missing_policy": "Missing sequence is a quality limitation and blocks later ORF/domain analysis.",
+      "allowed_interpretation": "The isoform has a traceable nucleotide sequence suitable for downstream annotation.",
+      "prohibited_interpretation": "Sequence availability alone is not functional evidence."
+    },
+    {
+      "evidence_id": "OBSERVATIONAL_EVIDENCE_PROFILE",
+      "label": "Transparent observational evidence profile",
+      "entity_levels": ["gene_pair", "breakpoint", "isoform"],
+      "source": "v_*_evidence_summary component columns",
+      "value_type": "controlled_term_with_components",
+      "calculation": "Tier A requires complete evidence and at least two represented cancer labels; Tier B requires complete evidence and recurrence in at least two cell lines or samples; Tier C is complete single-sample context; LIMITED indicates incomplete evidence components.",
+      "missing_policy": "The component values and completeness state must always accompany the tier.",
+      "allowed_interpretation": "Compact label for observational breadth and technical evidence completeness in the current release.",
+      "prohibited_interpretation": "Not a pathogenicity, oncogenicity, functional, experimental-validation or clinical-actionability grade."
+    }
+  ],
+  "reserved_future_components": [
+    "ORF_STATUS",
+    "DOMAIN_RETENTION_OR_DISRUPTION",
+    "PATHWAY_ANNOTATION",
+    "KNOWN_FUSION_DATABASE_SUPPORT",
+    "BAM_LEVEL_ALIGNMENT_QUALITY"
+  ]
+}

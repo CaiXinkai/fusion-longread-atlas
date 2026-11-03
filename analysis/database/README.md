@@ -1,5 +1,19 @@
 # Fusion long-read core database
 
+The pre-functional-annotation evidence foundation is documented in
+[`EVIDENCE_FOUNDATION.md`](EVIDENCE_FOUNDATION.md). Machine-readable evidence
+semantics are versioned in `evidence_catalog.json`; database builds and Agent
+deployments must preserve its calculation, missing-value and interpretation
+boundaries.
+
+Schema 1.3 transparent component summaries and observational tiers are defined
+in [`STAGE2_EVIDENCE_PROFILES.md`](STAGE2_EVIDENCE_PROFILES.md).
+
+Schema 1.4 provenance-rich external annotations and the lightweight evidence
+graph are defined in [`STAGE4_EVIDENCE_GRAPH.md`](STAGE4_EVIDENCE_GRAPH.md).
+Until real domain predictions are imported, coverage remains explicitly
+`NOT_IMPORTED`.
+
 This directory defines and builds the normalized database core from the
 167-sample cancer-only metadata and its official Step 01 high-confidence results.
 
@@ -24,7 +38,7 @@ duplicating structural annotations while preserving the exact filtering run.
 ## Build
 
 ```powershell
-python "analysis/database/build_fusion_database.py" `
+python "analysis/pipeline/core/09_build_fusion_database.py" `
   "." `
   --force
 ```
@@ -32,14 +46,14 @@ python "analysis/database/build_fusion_database.py" `
 The default output is `analysis/database/fusion_longread_core.sqlite`. The
 default inputs are:
 
-- `analysis_WithoutNormalSample/result/00.cancer_samples/00_cancer_sample_metadata.tsv`
-- `analysis_WithoutNormalSample/result/01.cancer167_recommended_ctat_ffpm0_plus_hc3`
+- `analysis/result/00.cancer_samples/00_cancer_sample_metadata.tsv`
+- `analysis/result/01.cancer167_recommended_ctat_ffpm0_plus_hc3`
 
 The database contains the 167 cancer samples only. Singh 2020 GTEx matches are
 external annotations and are not inserted as locally detected Normal samples.
 
 The rebuild command also imports the final v4 global sequence collection from
-`analysis_WithoutNormalSample/result/global_fusion_isoform_sequences_v4`.
+`analysis/result/global_fusion_isoform_sequences_v4`.
 `sequence_object` stores each distinct sequence once, while `isoform_sequence`
 maps all 21,708 global HC isoforms to those objects and retains the normalized
 RNA-junction direction, breakpoint offset and equivalence audit fields. Exact
@@ -78,3 +92,21 @@ FROM v_gene_pair_cohort_summary
 WHERE cancer_sample_count > 0
 ORDER BY cancer_sample_count DESC;
 ```
+
+## Agent database baseline
+
+The Agent-facing field contract, sensitive-field exclusions, API resource map,
+SQLite read-only rules and future PostgreSQL role policy are defined in
+`AGENT_DATA_CONTRACT.md`.
+
+Audit a rebuilt database before starting an Agent data service:
+
+```powershell
+python analysis/database/audit_agent_database.py `
+  analysis/database/fusion_longread_core.sqlite `
+  --fail-on-error
+```
+
+The audit opens SQLite with `mode=ro&immutable=1`, verifies the required schema,
+views and indexes, checks entity integrity and fails if a public query view
+exposes a known path-bearing field.

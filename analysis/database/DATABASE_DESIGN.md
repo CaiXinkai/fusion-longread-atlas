@@ -71,13 +71,18 @@ erDiagram
 - `v_isoform_observation`
 - `v_gene_pair_cohort_summary`
 
-示例：查询 Cancer 出现、Normal 未出现的 gene pair。
+示例：查询 Cancer 出现、但当前正常长读长数据中没有精确 isoform 匹配的 gene pair。
 
 ```sql
-SELECT gene_pair_id, cancer_sample_count
-FROM v_gene_pair_cohort_summary
-WHERE cancer_sample_count > 0 AND normal_sample_count = 0
-ORDER BY cancer_sample_count DESC;
+SELECT c.gene_pair_id, c.cancer_sample_count
+FROM v_gene_pair_cohort_summary c
+WHERE c.cancer_sample_count > 0
+  AND NOT EXISTS (
+      SELECT 1 FROM v_isoform_normal_evidence n
+      WHERE n.gene_pair_id = c.gene_pair_id
+        AND n.evidence_status = 'DETECTED_EXACT_ISOFORM'
+  )
+ORDER BY c.cancer_sample_count DESC;
 ```
 
 查询一个 gene pair 的完整结构层级：
@@ -106,12 +111,53 @@ WHERE g.gene_pair_id = ?;
 
 ## 8. 当前快照
 
-- 178 个样本；
-- 6,114 个标准化 gene pair；
-- 7,836 个标准化 breakpoint；
-- 8,863 个标准化 isoform；
-- 8,594 条 gene-pair sample-call；
-- 12,045 条 breakpoint sample-call；
-- 12,805 条 isoform sample-call；
-- 25,354 条排除审计记录；
-- 2 个 `pending_no_calls` 样本。
+不在设计文档中手工维护行数，避免文档与正式数据库漂移。每次正式构建会调用
+`analysis/database/generate_database_report.py`，在 `outputs/database-report/` 下产生：
+
+- `database-report.json`：机器可读的版本、指纹、行数和质量门禁；
+- `database-report.md`：人类可读的同步报告。
+
+报告使用数据库 SHA-256 绑定到精确快照，不应将任意一次本地构建的数字
+复制回本文档。
+
+## 9. 正常证据语义
+
+`v_isoform_normal_evidence` 是对外的统一语义层，它不把“未观测”解释为生物学阴性：
+
+- `DETECTED_EXACT_ISOFORM`：方向性 gene pair、breakpoint、chain 和 splice type 均匹配；
+- `RELATED_EVIDENCE_ONLY`：存在较弱层级的正常证据；
+- `NOT_DETECTED_IN_TESTED_NORMAL_DATA`：已进入正常注释流程，但在当前数据与方法下未检出；
+- `UNTESTED`：没有正常注释记录。
+
+## 10. 数据资产与执行溯源
+
+schema 1.2 新增 `dataset_version`、`workflow_execution` 和 `data_asset`。
+`sample` 仅表示稳定的生物样本身份；FASTQ、BAM、比对报告和参考索引属于可版本化资产。
+schema 1.x 中 `sample` 表的路径字段暂时保留作为兼容接口，新查询应使用 `data_asset`。
+
+## 11. 证据语义与质量门禁
+
+`evidence_catalog.json` 对支持 reads、动态 FFPM、复发计数、splice class、
+正常背景和序列可用性进行版本化定义。该目录只定义可追溯证据分量，
+不定义不透明的综合致病分数。
+
+每个正式快照必须通过 `audit_agent_database.py --fail-on-error`，其中包括实体父子层级、
+标识一致性、受控词汇、样本元数据、支持 reads 和正常/序列覆盖检查。
+详细边界见 `EVIDENCE_FOUNDATION.md`。
+
+## 12. 分量证据摘要
+
+schema 1.3 新增 `v_gene_pair_evidence_summary`、`v_breakpoint_evidence_summary` 和
+`v_isoform_evidence_summary`。视图保留观测广度、支持 reads、重建 FFPM、正常背景、
+序列覆盖和完整性等原始分量，并按 `STAGE2_EVIDENCE_PROFILES.md` 的公开规则生成
+`OBSERVATIONAL_TIER_A/B/C` 或 `OBSERVATIONAL_LIMITED`。该标签不得被解释为致病或临床等级。
+
+## 13. 版本化注释与轻量证据图谱
+
+schema 1.4 新增可选的 `annotation_source` / `entity_annotation` 外部注释层，
+以及 `v_evidence_graph_node` / `v_evidence_graph_edge` 轻量证据图谱。每条外部
+注释必须保留来源名称、版本、检索时间和输入校验和。
+
+图边只表示核心层级、数据库收录观测或已导入的外部注释，不表示因果、
+功能、致病性或临床意义。未导入 domain 预测时必须显示 `NOT_IMPORTED`，
+不得用空值伪装“无 domain 影响”。
