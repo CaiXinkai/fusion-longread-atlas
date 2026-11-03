@@ -455,11 +455,13 @@ class ReadOnlyRepository:
             annotation = db.execute(
                 "SELECT (SELECT COUNT(*) FROM breakpoint WHERE gene_pair_id=?) breakpoint_count,"
                 "COUNT(DISTINCT i.isoform_id) isoform_count,COUNT(DISTINCT seq.isoform_id) sequence_isoform_count,"
-                "SUM(CASE WHEN n.evidence_status='DETECTED_EXACT_ISOFORM' THEN 1 ELSE 0 END) normal_exact,"
-                "SUM(CASE WHEN n.evidence_status='RELATED_EVIDENCE_ONLY' THEN 1 ELSE 0 END) normal_related,"
-                "SUM(CASE WHEN n.evidence_status='NOT_DETECTED_IN_TESTED_NORMAL_DATA' THEN 1 ELSE 0 END) normal_not_detected "
+                "SUM(CASE WHEN n.normal_detected=1 THEN 1 ELSE 0 END) normal_exact,"
+                "SUM(CASE WHEN n.isoform_id IS NOT NULL AND COALESCE(n.normal_detected,0)<>1 "
+                "AND n.normal_match_level<>'NOT_DETECTED' THEN 1 ELSE 0 END) normal_related,"
+                "SUM(CASE WHEN n.isoform_id IS NOT NULL AND COALESCE(n.normal_detected,0)<>1 "
+                "AND n.normal_match_level='NOT_DETECTED' THEN 1 ELSE 0 END) normal_not_detected "
                 "FROM isoform i LEFT JOIN isoform_sequence seq ON seq.isoform_id=i.isoform_id "
-                "LEFT JOIN v_isoform_normal_evidence n ON n.isoform_id=i.isoform_id WHERE i.gene_pair_id=?",
+                "LEFT JOIN isoform_normal_annotation n ON n.isoform_id=i.isoform_id WHERE i.gene_pair_id=?",
                 (identifier, identifier),
             ).fetchone()
             evidence = None
@@ -532,9 +534,13 @@ class ReadOnlyRepository:
                 "WHERE b.gene_pair_id=?", (identifier,),
             ).fetchone())
             normal = self.rows(db.execute(
-                "SELECT n.evidence_status,COUNT(*) isoform_count FROM isoform i "
-                "JOIN v_isoform_normal_evidence n ON n.isoform_id=i.isoform_id "
-                "WHERE i.gene_pair_id=? GROUP BY n.evidence_status ORDER BY isoform_count DESC",
+                "SELECT CASE WHEN n.isoform_id IS NULL THEN 'UNTESTED' "
+                "WHEN n.normal_detected=1 THEN 'DETECTED_EXACT_ISOFORM' "
+                "WHEN n.normal_match_level<>'NOT_DETECTED' THEN 'RELATED_EVIDENCE_ONLY' "
+                "ELSE 'NOT_DETECTED_IN_TESTED_NORMAL_DATA' END evidence_status,"
+                "COUNT(*) isoform_count FROM isoform i "
+                "LEFT JOIN isoform_normal_annotation n ON n.isoform_id=i.isoform_id "
+                "WHERE i.gene_pair_id=? GROUP BY evidence_status ORDER BY isoform_count DESC",
                 (identifier,),
             ))
         return {
