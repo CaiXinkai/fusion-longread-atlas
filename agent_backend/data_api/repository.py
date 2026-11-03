@@ -434,9 +434,81 @@ class ReadOnlyRepository:
             if entity is None:
                 return None, release
             identifier = entity["gene_pair_id"]
-            evidence = db.execute(
-                "SELECT * FROM v_gene_pair_evidence_summary WHERE gene_pair_id=?", (identifier,)
+            # Avoid v_gene_pair_evidence_summary here: SQLite can materialize
+            # its annotation CTE for every gene pair before applying the outer
+            # filter. Push the identifier into each aggregate instead.
+            observation = db.execute(
+                "SELECT MIN(c.run_id) run_id,COUNT(*) observation_count,"
+                "COUNT(DISTINCT c.sample_id) cancer_sample_count,"
+                "COUNT(DISTINCT NULLIF(trim(s.cell_line),'')) cancer_cell_line_count,"
+                "COUNT(DISTINCT NULLIF(trim(s.cancer),'')) cancer_type_count,"
+                "COALESCE(SUM(c.sample_support_reads),0) total_support_reads,"
+                "SUM(CASE WHEN s.mapped_reads>0 THEN 1 ELSE 0 END) ffpm_evaluable_count,"
+                "MAX(CASE WHEN s.mapped_reads>0 THEN c.sample_support_reads*1000000.0/s.mapped_reads END) max_reconstructed_ffpm,"
+                "AVG(CASE WHEN s.mapped_reads>0 THEN c.sample_support_reads*1000000.0/s.mapped_reads END) mean_reconstructed_ffpm,"
+                "CASE WHEN SUM(CASE WHEN s.mapped_reads>0 THEN s.mapped_reads ELSE 0 END)>0 "
+                "THEN SUM(CASE WHEN s.mapped_reads>0 THEN c.sample_support_reads ELSE 0 END)*1000000.0/"
+                "SUM(CASE WHEN s.mapped_reads>0 THEN s.mapped_reads ELSE 0 END) END pooled_reconstructed_ffpm "
+                "FROM gene_pair_sample_call c JOIN sample s ON s.sample_id=c.sample_id AND s.cohort='Cancer' "
+                "WHERE c.gene_pair_id=?", (identifier,),
             ).fetchone()
+            annotation = db.execute(
+                "SELECT (SELECT COUNT(*) FROM breakpoint WHERE gene_pair_id=?) breakpoint_count,"
+                "COUNT(DISTINCT i.isoform_id) isoform_count,COUNT(DISTINCT seq.isoform_id) sequence_isoform_count,"
+                "SUM(CASE WHEN n.evidence_status='DETECTED_EXACT_ISOFORM' THEN 1 ELSE 0 END) normal_exact,"
+                "SUM(CASE WHEN n.evidence_status='RELATED_EVIDENCE_ONLY' THEN 1 ELSE 0 END) normal_related,"
+                "SUM(CASE WHEN n.evidence_status='NOT_DETECTED_IN_TESTED_NORMAL_DATA' THEN 1 ELSE 0 END) normal_not_detected "
+                "FROM isoform i LEFT JOIN isoform_sequence seq ON seq.isoform_id=i.isoform_id "
+                "LEFT JOIN v_isoform_normal_evidence n ON n.isoform_id=i.isoform_id WHERE i.gene_pair_id=?",
+                (identifier, identifier),
+            ).fetchone()
+            evidence = None
+            if observation and observation["observation_count"]:
+                evidence = dict(observation)
+                evidence.update({
+                    "gene_pair_id": identifier, "fusion_name": entity["fusion_name"],
+                    "breakpoint_count": annotation["breakpoint_count"],
+                    "isoform_count": annotation["isoform_count"],
+                    "sequence_isoform_count": annotation["sequence_isoform_count"],
+                })
+                if annotation["normal_exact"]:
+                    normal_status = "DETECTED_EXACT_ISOFORM"
+                elif annotation["normal_related"]:
+                    normal_status = "RELATED_EVIDENCE_ONLY"
+                elif annotation["normal_not_detected"]:
+                    normal_status = "NOT_DETECTED_IN_TESTED_NORMAL_DATA"
+                else:
+                    normal_status = "UNTESTED"
+                evidence["normal_evidence_status"] = normal_status
+                if evidence["cancer_type_count"] >= 2:
+                    breadth = "BROAD_CANCER_CONTEXT"
+                elif evidence["cancer_cell_line_count"] >= 2:
+                    breadth = "RECURRENT_CELL_LINE_CONTEXT"
+                elif evidence["cancer_sample_count"] >= 2:
+                    breadth = "REPLICATED_SAMPLE_CONTEXT"
+                else:
+                    breadth = "SINGLE_SAMPLE_CONTEXT"
+                evidence["observational_breadth"] = breadth
+                complete = (
+                    evidence["ffpm_evaluable_count"] == evidence["observation_count"]
+                    and evidence["sequence_isoform_count"] == evidence["isoform_count"]
+                    and evidence["isoform_count"] > 0 and normal_status != "UNTESTED"
+                )
+                if complete:
+                    completeness = "COMPLETE"
+                elif evidence["ffpm_evaluable_count"] > 0 or evidence["sequence_isoform_count"] > 0:
+                    completeness = "PARTIAL"
+                else:
+                    completeness = "LIMITED"
+                evidence["evidence_completeness"] = completeness
+                if completeness != "COMPLETE":
+                    evidence["evidence_tier"] = "OBSERVATIONAL_LIMITED"
+                elif breadth == "BROAD_CANCER_CONTEXT":
+                    evidence["evidence_tier"] = "OBSERVATIONAL_TIER_A"
+                elif breadth in {"RECURRENT_CELL_LINE_CONTEXT", "REPLICATED_SAMPLE_CONTEXT"}:
+                    evidence["evidence_tier"] = "OBSERVATIONAL_TIER_B"
+                else:
+                    evidence["evidence_tier"] = "OBSERVATIONAL_TIER_C"
             cancers = self.rows(db.execute(
                 "SELECT s.cancer,COUNT(DISTINCT s.sample_id) sample_count,"
                 "COUNT(DISTINCT s.cell_line) cell_line_count,SUM(c.sample_support_reads) supporting_reads "
@@ -466,7 +538,7 @@ class ReadOnlyRepository:
                 (identifier,),
             ))
         return {
-            "identity": dict(entity), "evidence_profile": dict(evidence) if evidence else None,
+            "identity": dict(entity), "evidence_profile": evidence,
             "cancer_contexts": cancers, "top_cell_lines": cell_lines,
             "structural_summary": structure, "normal_background": normal,
         }, release
@@ -1209,3 +1281,4 @@ METHODOLOGY = {
     "confidence": "High confidence describes detection and filtering evidence, not pathogenicity, oncogenicity or clinical actionability.",
     "ffpm": "RECONSTRUCTED_FFPM is calculated as support_reads times 1,000,000 divided by mapped_reads at the stated observation level. It is reconstructed fusion support, not TPM, FPKM, absolute expression, or cross-pipeline normalization.",
 }
+
