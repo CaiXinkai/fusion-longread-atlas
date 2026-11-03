@@ -9,6 +9,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
+from local_service_url import validate_loopback_http_url
+
 
 def call_data_api(
     method: str,
@@ -19,9 +21,9 @@ def call_data_api(
 ) -> dict[str, Any]:
     if method not in {"GET", "POST"} or not path.startswith("/api/v1/") or "://" in path:
         raise ValueError("Only reviewed internal read-only API paths are allowed")
-    base = os.getenv("FUSION_DATA_API_URL", "http://127.0.0.1:18100").rstrip("/")
-    if base not in {"http://127.0.0.1:18100", "http://localhost:18100"}:
-        raise ValueError("FUSION_DATA_API_URL must remain on the local data API")
+    base = validate_loopback_http_url(
+        os.getenv("FUSION_DATA_API_URL", "http://127.0.0.1:18100"), "Fusion data API"
+    )
     url = base + path
     if query:
         clean_query = {key: value for key, value in query.items() if value is not None and value != ""}

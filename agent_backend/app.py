@@ -14,6 +14,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from fusion_tools import FusionTools, extract_fusion_term
+from hermes_runtime import HermesFusionAgent, public_trace
+from local_service_url import validate_loopback_http_url
 from skill_agent import SkillAgent
 
 
@@ -37,6 +39,7 @@ class LazyFusionTools:
 
 tools = LazyFusionTools(DATABASE)
 _skill_agent: SkillAgent | None = None
+_hermes_agent: HermesFusionAgent | None = None
 
 app = FastAPI(title="Fusion Atlas Agent API", version="0.1.0")
 origins = [x.strip() for x in os.getenv(
@@ -70,7 +73,7 @@ class Citation(BaseModel):
 class ChatResponse(BaseModel):
     answer: str
     citations: list[Citation] = Field(default_factory=list)
-    mode: Literal["skill_agent", "agent", "deepseek", "local_llm", "local"]
+    mode: Literal["hermes_agent", "skill_agent", "agent", "deepseek", "local_llm", "local"]
     tools_used: list[str] = Field(default_factory=list)
     request_id: str | None = None
     skill: str | None = None
@@ -341,6 +344,26 @@ def skill_agent_instance() -> SkillAgent:
     return _skill_agent
 
 
+def hermes_agent_instance() -> HermesFusionAgent:
+    global _hermes_agent
+    if _hermes_agent is None:
+        _hermes_agent = HermesFusionAgent.from_default_configuration(SKILLS_ROOT)
+    return _hermes_agent
+
+
+def hermes_agent_answer(request: ChatRequest) -> ChatResponse:
+    turn = hermes_agent_instance().handle(
+        message=request.message, language=request.language,
+        history=[{"role": item.role, "content": item.content} for item in request.history[-8:]],
+    )
+    return ChatResponse(
+        answer=turn.answer, citations=[Citation(**item) for item in turn.citations],
+        mode="hermes_agent", tools_used=turn.tools_used, request_id=turn.request_id,
+        skill="hermes-runtime", route_source="iterative-research-agent",
+        evidence=public_trace(turn),
+    )
+
+
 def skill_agent_answer(request: ChatRequest) -> ChatResponse:
     turn = skill_agent_instance().handle(
         message=request.message,
@@ -359,7 +382,9 @@ def skill_agent_answer(request: ChatRequest) -> ChatResponse:
     )
 
 
-def configured_mode() -> Literal["skill_agent", "agent", "deepseek", "local_llm", "local"]:
+def configured_mode() -> Literal["hermes_agent", "skill_agent", "agent", "deepseek", "local_llm", "local"]:
+    if os.getenv("HERMES_AGENT_ENABLED", "").lower() in {"1", "true", "yes"}:
+        return "hermes_agent"
     if os.getenv("SKILL_AGENT_ENABLED", "").lower() in {"1", "true", "yes"}:
         return "skill_agent"
     if os.getenv("OPENAI_API_KEY"):
@@ -373,9 +398,9 @@ def configured_mode() -> Literal["skill_agent", "agent", "deepseek", "local_llm"
 
 def skill_agent_readiness() -> dict[str, Any]:
     """Check private dependencies without returning tokens, paths or model lists."""
-    data_api = os.getenv("FUSION_DATA_API_URL", "http://127.0.0.1:18100").rstrip("/")
-    if data_api not in {"http://127.0.0.1:18100", "http://localhost:18100"}:
-        raise RuntimeError("Data API must remain on localhost")
+    data_api = validate_loopback_http_url(
+        os.getenv("FUSION_DATA_API_URL", "http://127.0.0.1:18100"), "Data API"
+    )
     headers = {}
     if os.getenv("DATA_API_TOKEN"):
         headers["X-Internal-Token"] = os.environ["DATA_API_TOKEN"]
@@ -403,6 +428,10 @@ def skill_agent_readiness() -> dict[str, Any]:
 @app.get("/api/health")
 def health() -> dict[str, Any]:
     mode = configured_mode()
+    if mode == "hermes_agent":
+        agent = hermes_agent_instance()
+        return {"status": "ok", "mode": mode, "skills": len(agent.registry.names()),
+                "runtime": "plan-execute-observe-replan", "data_api": "configured"}
     if mode == "skill_agent":
         agent = skill_agent_instance()
         return {
@@ -417,6 +446,13 @@ def health() -> dict[str, Any]:
 
 @app.get("/api/ready")
 def ready() -> dict[str, Any]:
+    if configured_mode() == "hermes_agent":
+        try:
+            status = skill_agent_readiness()
+            status.update({"mode": "hermes_agent", "runtime": "plan-execute-observe-replan"})
+            return status
+        except Exception as exc:
+            raise HTTPException(status_code=503, detail=f"Agent dependencies unavailable: {type(exc).__name__}") from exc
     if configured_mode() != "skill_agent":
         return {"status": "ready", "mode": configured_mode()}
     try:
@@ -429,6 +465,8 @@ def ready() -> dict[str, Any]:
 def chat(request: ChatRequest) -> ChatResponse:
     try:
         mode = configured_mode()
+        if mode == "hermes_agent":
+            return hermes_agent_answer(request)
         if mode == "skill_agent":
             return skill_agent_answer(request)
         if mode == "agent":

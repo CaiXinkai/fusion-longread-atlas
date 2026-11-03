@@ -1,0 +1,90 @@
+from __future__ import annotations
+
+import unittest
+from pathlib import Path
+
+from hermes_runtime import HermesFusionAgent, HermesPlanner, RuntimeAction, public_trace
+from skill_executor import SkillExecutor, SkillRegistry
+from local_service_url import validate_loopback_http_url
+
+
+SKILLS = Path(__file__).resolve().parent / "skills"
+
+
+class FakePlanner(HermesPlanner):
+    def __init__(self, registry, actions):
+        self.registry = registry
+        self.actions = list(actions)
+
+    def next_action(self, question, language, history, observations, calls_remaining):
+        return self.actions.pop(0)
+
+
+class FakeExecutor(SkillExecutor):
+    def __init__(self, registry):
+        super().__init__(registry)
+        self.calls = []
+
+    def execute(self, name, parameters, execution_id):
+        from skill_executor import ExecutionRecord, SkillExecutionResult
+        self.calls.append((name, parameters))
+        output = {"meta": {"data_release": "fixture-release"},
+                  "data": {"gene_pair_id": "BCR|ABL1", "doi": "10.1/example", "value": len(self.calls)}}
+        record = ExecutionRecord(execution_id, name, "fake", "completed", 0, 1, 0, 10)
+        return SkillExecutionResult(record, output)
+
+
+class HermesRuntimeTests(unittest.TestCase):
+    def setUp(self):
+        self.registry = SkillRegistry(SKILLS)
+
+    def test_iterative_tool_use_and_public_trace(self):
+        planner = FakePlanner(self.registry, [
+            RuntimeAction("execute", "literature-claim-search", {
+                "gene_pair_id": "BCR|ABL1", "evidence_types": "FUNCTIONAL_ASSAY",
+                "polarity": "AFFIRMED", "limit": 10}, "检索功能研究"),
+            RuntimeAction("final", answer="基于返回证据的综合回答。"),
+        ])
+        executor = FakeExecutor(self.registry)
+        turn = HermesFusionAgent(self.registry, executor, planner).handle("BCR-ABL1有哪些功能研究？", "zh")
+        self.assertEqual(turn.answer, "基于返回证据的综合回答。")
+        self.assertEqual(turn.tools_used, ["literature-claim-search"])
+        self.assertEqual(public_trace(turn)["events"][0]["status"], "completed")
+        self.assertFalse(public_trace(turn)["limits"]["direct_database_access"])
+
+    def test_follow_up_recovers_entity(self):
+        planner = FakePlanner(self.registry, [RuntimeAction("final", answer="follow-up")])
+        agent = HermesFusionAgent(self.registry, FakeExecutor(self.registry), planner)
+        resolved = agent._resolve_follow_up("它们是否一致？", [{"role": "user", "content": "BCR-ABL1有哪些研究？"}])
+        self.assertIn("BCR-ABL1", resolved)
+
+    def test_duplicate_call_is_rejected(self):
+        args = {"gene_pair_id": "BCR|ABL1"}
+        planner = FakePlanner(self.registry, [
+            RuntimeAction("execute", "research-brief", args, "第一次"),
+            RuntimeAction("execute", "research-brief", args, "重复"),
+            RuntimeAction("final", answer="done"),
+        ])
+        executor = FakeExecutor(self.registry)
+        agent = HermesFusionAgent(self.registry, executor, planner)
+        turn = agent.handle("BCR-ABL1的结构详情是什么？", "zh")
+        self.assertEqual(len(executor.calls), 1)
+        self.assertTrue(any(event.error_code == "DUPLICATE_CALL" for event in turn.events))
+
+    def test_configured_loopback_port_is_allowed_but_remote_url_is_not(self):
+        self.assertEqual(validate_loopback_http_url("http://127.0.0.1:18101"), "http://127.0.0.1:18101")
+        with self.assertRaises(ValueError):
+            validate_loopback_http_url("https://example.org:18101")
+
+    def test_catalog_is_relevant_and_context_is_bounded(self):
+        planner = FakePlanner(self.registry, [])
+        names = {item["name"] for item in planner._catalog("BCR-ABL1在不同癌种中的文献证据")}
+        self.assertIn("literature-claim-search", names)
+        self.assertIn("cancer-context", names)
+        self.assertNotIn("compare-cell-lines", names)
+        bounded = planner._context_observations([{"skill": "x", "result": "a" * 1000}], limit=100)
+        self.assertTrue(bounded[0]["truncated_for_context"])
+
+
+if __name__ == "__main__":
+    unittest.main()

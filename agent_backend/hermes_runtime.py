@@ -1,0 +1,273 @@
+"""Bounded plan-execute-observe-replan runtime for the PC-FRIA prototype.
+
+The design follows useful Potato/Hermes runtime ideas (iterative tool use,
+observable progress and evidence-grounded synthesis) without copying
+potato-specific adapters or giving the model direct database, shell,
+filesystem or network access.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import time
+import uuid
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any
+
+from research_planner import ResearchPlanner, clarification_for_question
+from skill_agent import citations_from_output
+from skill_executor import SkillExecutionError, SkillExecutor, SkillRegistry
+from skill_llm import OllamaClient, OllamaUnavailable
+
+
+FUSION = re.compile(r"(?<![A-Za-z0-9])([A-Za-z0-9]+)\s*[-–—:/|]\s*([A-Za-z0-9]+)(?![A-Za-z0-9])")
+
+
+@dataclass(frozen=True)
+class RuntimeAction:
+    action: str
+    skill: str | None = None
+    arguments: dict[str, Any] = field(default_factory=dict)
+    purpose: str = ""
+    answer: str = ""
+
+
+@dataclass
+class RuntimeEvent:
+    step: int
+    kind: str
+    status: str
+    skill: str | None = None
+    purpose: str = ""
+    duration_ms: float | None = None
+    error_code: str | None = None
+
+
+@dataclass
+class HermesTurn:
+    answer: str
+    request_id: str
+    tools_used: list[str]
+    citations: list[dict[str, str]]
+    events: list[RuntimeEvent]
+    status: str
+    data_releases: list[str] = field(default_factory=list)
+
+
+RUNTIME_SYSTEM = """You are the bounded research planner for the PC-FRIA Fusion Atlas.
+Work through a scientific question by repeatedly choosing one reviewed Skill, observing its result, and then choosing the next useful Skill or producing the final answer.
+Use only supplied observations for database and literature facts. Do not invent citations, experiments, mechanisms, clinical meaning, or missing values.
+Distinguish atlas observations, literature claim candidates, and reviewed evidence. A rule-derived claim is not a verified experiment.
+Do not repeat a tool call with the same arguments. Use at most the remaining number of calls.
+Return only the requested JSON object. The purpose is a short user-visible action label, never private chain-of-thought.
+If evidence is insufficient, say what is missing. Do not give treatment advice."""
+
+
+class HermesPlanner:
+    """Model adapter that exposes bounded actions, not unrestricted code."""
+
+    def __init__(self, registry: SkillRegistry, client: OllamaClient | None = None):
+        self.registry = registry
+        self.client = client or OllamaClient()
+
+    def schema(self) -> dict[str, Any]:
+        return {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["execute", "final", "clarify"]},
+                "skill": {"type": ["string", "null"], "enum": [*self.registry.names(), None]},
+                "arguments": {"type": "object"},
+                "purpose": {"type": "string", "maxLength": 240},
+                "answer": {"type": "string", "maxLength": 12000},
+            },
+            "required": ["action", "skill", "arguments", "purpose", "answer"],
+            "additionalProperties": False,
+        }
+
+    def _catalog(self, question: str) -> list[dict[str, Any]]:
+        """Expose a relevant Skill subset so small local models keep context."""
+        lower = question.lower()
+        selected = {
+            "search-fusions", "gene-pair-details", "evidence-summary", "research-brief",
+            "literature-evidence", "literature-claim-search", "literature-research-brief",
+            "graph-neighborhood", "methodology",
+        }
+        routes = {
+            "癌": {"cancer-context", "cancer-landscape"}, "cancer": {"cancer-context", "cancer-landscape"},
+            "细胞": {"cell-line-profile", "compare-cell-lines", "cell-line-isoform-ranking"},
+            "cell line": {"cell-line-profile", "compare-cell-lines", "cell-line-isoform-ranking"},
+            "isoform": {"isoform-details", "compare-isoforms", "rank-isoforms"},
+            "异构": {"isoform-details", "compare-isoforms", "rank-isoforms"},
+            "伙伴": {"gene-partners"}, "partner": {"gene-partners"},
+            "剪接": {"splice-landscape"}, "splice": {"splice-landscape"},
+            "breakpoint": {"breakpoint-details"}, "断点": {"breakpoint-details"},
+            "正常": {"normal-evidence"}, "normal": {"normal-evidence"},
+            "排名": {"rank-entities", "rank-isoforms"}, "rank": {"rank-entities", "rank-isoforms"},
+            "覆盖": {"annotation-coverage"}, "coverage": {"annotation-coverage"},
+        }
+        for token, names in routes.items():
+            if token in lower:
+                selected.update(names)
+        catalog = []
+        for name in self.registry.names():
+            if name not in selected:
+                continue
+            registered = self.registry.get(name)
+            catalog.append({
+                "name": name,
+                "description": registered.definition.metadata["description"],
+                "parameters": registered.definition.metadata["parameters"],
+                "evidence_boundaries": registered.definition.metadata["evidence_boundaries"],
+            })
+        return catalog
+
+    @staticmethod
+    def _context_observations(observations: list[dict[str, Any]], limit: int = 26000) -> list[dict[str, Any]]:
+        kept: list[dict[str, Any]] = []
+        size = 0
+        for item in reversed(observations):
+            encoded = json.dumps(item, ensure_ascii=False, default=str)
+            remaining = limit - size
+            if remaining <= 0:
+                break
+            if len(encoded) > remaining:
+                kept.append({"skill": item.get("skill"), "result": encoded[:remaining], "truncated_for_context": True})
+                break
+            kept.append(item)
+            size += len(encoded)
+        return list(reversed(kept))
+
+    def next_action(self, question: str, language: str, history: list[dict[str, str]], observations: list[dict[str, Any]], calls_remaining: int) -> RuntimeAction:
+        catalog = self._catalog(question)
+        messages: list[dict[str, str]] = [{"role": "system", "content": RUNTIME_SYSTEM}]
+        for item in history[-6:]:
+            if item.get("role") in {"user", "assistant"}:
+                messages.append({"role": item["role"], "content": str(item.get("content", ""))[:2500]})
+        messages.append({"role": "user", "content": json.dumps({
+            "language": language, "question": question,
+            "calls_remaining": calls_remaining, "skill_catalog": catalog,
+            "observations": self._context_observations(observations),
+            "instruction": "Choose the next action. Final answers must cite returned DOI/PMID identifiers where available and state evidence limitations.",
+        }, ensure_ascii=False)})
+        data = json.loads(self.client.chat(messages, self.schema()))
+        if not isinstance(data, dict):
+            raise ValueError("Planner returned a non-object")
+        action, skill, arguments = str(data.get("action", "")), data.get("skill"), data.get("arguments")
+        if action not in {"execute", "final", "clarify"} or not isinstance(arguments, dict):
+            raise ValueError("Planner returned an invalid action")
+        if action == "execute":
+            if not isinstance(skill, str):
+                raise ValueError("Execute action requires a Skill")
+            self.registry.get(skill)
+        else:
+            skill = None
+        return RuntimeAction(action, skill, arguments, str(data.get("purpose", "")), str(data.get("answer", "")).strip())
+
+
+def _bounded_observation(skill: str, output: dict[str, Any], max_chars: int) -> dict[str, Any]:
+    encoded = json.dumps(output, ensure_ascii=False, default=str)
+    return {"skill": skill, "result": output if len(encoded) <= max_chars else encoded[:max_chars], "truncated": len(encoded) > max_chars}
+
+
+def _fallback_summary(observations: list[dict[str, Any]], language: str) -> str:
+    names = [item["skill"] for item in observations if "result" in item]
+    if language == "zh":
+        return (f"已完成受控证据检索（{'、'.join(names) or '无成功工具'}），但语言模型当前无法完成可靠综合。"
+                "请恢复模型后重试。自动分类的文献句子不能直接解释为已验证机制。")
+    return (f"Controlled evidence retrieval completed ({', '.join(names) or 'no successful tools'}), "
+            "but the language model could not produce a reliable synthesis. This is not negative evidence.")
+
+
+class HermesFusionAgent:
+    """A small, production-bounded PC-FRIA research-agent prototype."""
+
+    def __init__(self, registry: SkillRegistry, executor: SkillExecutor, planner: HermesPlanner):
+        self.registry, self.executor, self.planner = registry, executor, planner
+        self.bootstrap = ResearchPlanner(registry)
+        self.max_calls = min(max(int(os.getenv("HERMES_MAX_TOOL_CALLS", "6")), 1), 8)
+        self.max_observation_chars = min(max(int(os.getenv("HERMES_MAX_OBSERVATION_CHARS", "24000")), 2000), 60000)
+
+    @classmethod
+    def from_default_configuration(cls, skills_root: str | Path) -> "HermesFusionAgent":
+        registry = SkillRegistry(skills_root)
+        return cls(registry, SkillExecutor(registry), HermesPlanner(registry))
+
+    @staticmethod
+    def _resolve_follow_up(message: str, history: list[dict[str, str]]) -> str:
+        if FUSION.search(message):
+            return message
+        for item in reversed(history):
+            match = FUSION.search(str(item.get("content", "")))
+            if match:
+                return f"{match.group(1)}-{match.group(2)}：{message}"
+        return message
+
+    def handle(self, message: str, language: str, history: list[dict[str, str]] | None = None, request_id: str | None = None) -> HermesTurn:
+        request_id, history = request_id or str(uuid.uuid4()), history or []
+        question = self._resolve_follow_up(message.strip(), history)
+        clarification = clarification_for_question(question, language)
+        if clarification:
+            return HermesTurn(clarification, request_id, [], [], [RuntimeEvent(0, "clarification", "completed")], "clarification_required")
+
+        events: list[RuntimeEvent] = []
+        observations: list[dict[str, Any]] = []
+        raw_outputs: list[dict[str, Any]] = []
+        tools_used: list[str] = []
+        signatures: set[str] = set()
+        seed = self.bootstrap.plan(question)
+        queued = list(seed.steps) if seed else []
+        final_answer = ""
+        step = 0
+        while step < self.max_calls:
+            step += 1
+            if queued:
+                planned = queued.pop(0)
+                action = RuntimeAction("execute", planned.skill, planned.arguments, planned.purpose)
+            else:
+                try:
+                    action = self.planner.next_action(question, language, history, observations, self.max_calls - len(tools_used))
+                except (OllamaUnavailable, json.JSONDecodeError, ValueError):
+                    final_answer = _fallback_summary(observations, language)
+                    events.append(RuntimeEvent(step, "model", "unavailable"))
+                    break
+            if action.action in {"final", "clarify"}:
+                final_answer = action.answer or _fallback_summary(observations, language)
+                events.append(RuntimeEvent(step, action.action, "completed", purpose=action.purpose))
+                break
+            signature = json.dumps([action.skill, action.arguments], ensure_ascii=False, sort_keys=True)
+            if signature in signatures:
+                observations.append({"skill": action.skill, "error": "duplicate_call_rejected"})
+                events.append(RuntimeEvent(step, "tool", "rejected", action.skill, action.purpose, error_code="DUPLICATE_CALL"))
+                continue
+            signatures.add(signature)
+            started = time.monotonic()
+            try:
+                result = self.executor.execute(action.skill or "", action.arguments, f"{request_id}-hermes-{step}")
+                elapsed = round((time.monotonic() - started) * 1000, 2)
+                tools_used.append(action.skill or "")
+                raw_outputs.append(result.output)
+                observations.append(_bounded_observation(action.skill or "", result.output, self.max_observation_chars))
+                events.append(RuntimeEvent(step, "tool", "completed", action.skill, action.purpose, elapsed))
+            except SkillExecutionError as exc:
+                elapsed = round((time.monotonic() - started) * 1000, 2)
+                observations.append({"skill": action.skill, "error": exc.code})
+                events.append(RuntimeEvent(step, "tool", "failed", action.skill, action.purpose, elapsed, exc.code))
+
+        if not final_answer:
+            try:
+                action = self.planner.next_action(question, language, history, observations, 0)
+                final_answer = action.answer if action.action in {"final", "clarify"} else ""
+            except (OllamaUnavailable, json.JSONDecodeError, ValueError):
+                pass
+        final_answer = final_answer or _fallback_summary(observations, language)
+        citations = citations_from_output({"data": [item.get("data") for item in raw_outputs]})
+        releases = sorted({str(item.get("meta", {}).get("data_release")) for item in raw_outputs if item.get("meta", {}).get("data_release")})
+        return HermesTurn(final_answer, request_id, tools_used, citations, events, "completed" if tools_used else "model_unavailable", releases)
+
+
+def public_trace(turn: HermesTurn) -> dict[str, Any]:
+    return {"runtime": "pc-fria-hermes-prototype", "status": turn.status,
+            "events": [asdict(event) for event in turn.events], "data_releases": turn.data_releases,
+            "limits": {"direct_database_access": False, "shell_access": False, "network_access": False}}

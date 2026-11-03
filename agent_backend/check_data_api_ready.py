@@ -5,11 +5,16 @@ import json
 import os
 from urllib.request import Request, urlopen
 
+from local_service_url import validate_loopback_http_url
+
 
 def main() -> int:
-    base = os.getenv("FUSION_DATA_API_URL", "http://127.0.0.1:18100").rstrip("/")
-    if base not in {"http://127.0.0.1:18100", "http://localhost:18100"}:
-        raise SystemExit("Data API must remain on localhost")
+    try:
+        base = validate_loopback_http_url(
+            os.getenv("FUSION_DATA_API_URL", "http://127.0.0.1:18100"), "Data API"
+        )
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
     token = os.getenv("DATA_API_TOKEN", "")
     if not token:
         raise SystemExit("DATA_API_TOKEN is not set")

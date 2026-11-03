@@ -11,6 +11,12 @@ read-only aggregates, denominator clarification and an optional disabled-by-
 default JSON analysis sandbox extend question coverage without exposing raw
 SQLite, shell, filesystem or network access to the model.
 
+An opt-in Potato/Hermes-style iterative prototype is documented in
+`HERMES_PROTOTYPE.md`. It reuses the reviewed PC-FRIA Skills and Data API while
+adding plan → execute → observe → replan → synthesize behavior. Enable it with
+`HERMES_AGENT_ENABLED=true`; it takes precedence over `SKILL_AGENT_ENABLED` and
+should first be shadow-tested on a separate port.
+
 Schema 1.3 adds transparent component-wise evidence profiles for gene pairs,
 breakpoints and isoforms. The reviewed `evidence-summary` Skill reports
 recurrence breadth, reconstructed FFPM, normal-background state, sequence
