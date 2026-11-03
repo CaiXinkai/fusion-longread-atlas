@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from research_planner import ResearchPlanner, clarification_for_question
+from research_orchestrator import ResearchExecution, synthesize_research_execution
 from skill_agent import citations_from_output
 from skill_executor import SkillExecutionError, SkillExecutor, SkillRegistry
 from skill_llm import OllamaClient, OllamaUnavailable
@@ -183,6 +184,14 @@ def _fallback_summary(observations: list[dict[str, Any]], language: str) -> str:
             "but the language model could not produce a reliable synthesis. This is not negative evidence.")
 
 
+def _evidence_fallback(seed: Any, outputs: dict[str, dict[str, Any]], records: list[Any], observations: list[dict[str, Any]], language: str) -> str:
+    """Prefer the reviewed deterministic research formatter when possible."""
+    required = {"research-brief", "literature-claim-search"}
+    if seed is not None and required.issubset(outputs):
+        return synthesize_research_execution(ResearchExecution(seed, outputs, records), language)
+    return _fallback_summary(observations, language)
+
+
 class HermesFusionAgent:
     """A small, production-bounded PC-FRIA research-agent prototype."""
 
@@ -219,6 +228,8 @@ class HermesFusionAgent:
         events: list[RuntimeEvent] = []
         observations: list[dict[str, Any]] = []
         raw_outputs: list[dict[str, Any]] = []
+        outputs_by_skill: dict[str, dict[str, Any]] = {}
+        execution_records: list[Any] = []
         tools_used: list[str] = []
         signatures: set[str] = set()
         seed = self.bootstrap.plan(question)
@@ -230,7 +241,7 @@ class HermesFusionAgent:
         while step < self.max_calls:
             step += 1
             if time.monotonic() - turn_started >= self.turn_timeout:
-                final_answer = _fallback_summary(observations, language)
+                final_answer = _evidence_fallback(seed, outputs_by_skill, execution_records, observations, language)
                 events.append(RuntimeEvent(step, "runtime", "deadline_exceeded", error_code="TURN_TIMEOUT"))
                 break
             if queued:
@@ -238,18 +249,18 @@ class HermesFusionAgent:
                 action = RuntimeAction("execute", planned.skill, planned.arguments, planned.purpose)
             else:
                 if model_calls >= self.max_model_calls:
-                    final_answer = _fallback_summary(observations, language)
+                    final_answer = _evidence_fallback(seed, outputs_by_skill, execution_records, observations, language)
                     events.append(RuntimeEvent(step, "model", "limit_reached", error_code="MODEL_CALL_LIMIT"))
                     break
                 try:
                     model_calls += 1
                     action = self.planner.next_action(question, language, history, observations, self.max_calls - len(tools_used))
                 except (OllamaUnavailable, json.JSONDecodeError, ValueError):
-                    final_answer = _fallback_summary(observations, language)
+                    final_answer = _evidence_fallback(seed, outputs_by_skill, execution_records, observations, language)
                     events.append(RuntimeEvent(step, "model", "unavailable"))
                     break
             if action.action in {"final", "clarify"}:
-                final_answer = action.answer or _fallback_summary(observations, language)
+                final_answer = action.answer or _evidence_fallback(seed, outputs_by_skill, execution_records, observations, language)
                 events.append(RuntimeEvent(step, action.action, "completed", purpose=action.purpose))
                 break
             signature = json.dumps([action.skill, action.arguments], ensure_ascii=False, sort_keys=True)
@@ -264,6 +275,8 @@ class HermesFusionAgent:
                 elapsed = round((time.monotonic() - started) * 1000, 2)
                 tools_used.append(action.skill or "")
                 raw_outputs.append(result.output)
+                outputs_by_skill[action.skill or ""] = result.output
+                execution_records.append(result.record)
                 observations.append(_bounded_observation(action.skill or "", result.output, self.max_observation_chars))
                 events.append(RuntimeEvent(step, "tool", "completed", action.skill, action.purpose, elapsed))
             except SkillExecutionError as exc:
@@ -278,7 +291,7 @@ class HermesFusionAgent:
                 final_answer = action.answer if action.action in {"final", "clarify"} else ""
             except (OllamaUnavailable, json.JSONDecodeError, ValueError):
                 pass
-        final_answer = final_answer or _fallback_summary(observations, language)
+        final_answer = final_answer or _evidence_fallback(seed, outputs_by_skill, execution_records, observations, language)
         citations = citations_from_output({"data": [item.get("data") for item in raw_outputs]})
         releases = sorted({str(item.get("meta", {}).get("data_release")) for item in raw_outputs if item.get("meta", {}).get("data_release")})
         return HermesTurn(final_answer, request_id, tools_used, citations, events, "completed" if tools_used else "model_unavailable", releases)
@@ -288,3 +301,4 @@ def public_trace(turn: HermesTurn) -> dict[str, Any]:
     return {"runtime": "pc-fria-hermes-prototype", "status": turn.status,
             "events": [asdict(event) for event in turn.events], "data_releases": turn.data_releases,
             "limits": {"direct_database_access": False, "shell_access": False, "network_access": False}}
+
