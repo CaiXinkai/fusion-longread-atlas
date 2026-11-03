@@ -21,6 +21,10 @@ the required attribution.
   from the original tool outputs;
 - graceful degradation when Ollama is unavailable.
 
+For reviewed cross-source research questions, graceful degradation uses the
+deterministic evidence formatter after both Atlas and literature Skills return;
+an Ollama outage therefore does not discard successfully retrieved evidence.
+
 The model still cannot open SQLite, run shell commands, read arbitrary files or
 access the network. Skill subprocesses retain the existing allowlist, timeout,
 output limit and environment filtering.
@@ -75,3 +79,4 @@ This is a runtime prototype, not yet a claim-extraction upgrade. Potato-level
 scientific interpretation additionally requires paragraph/section context,
 study design, methods, samples, polarity, certainty and human review in the
 literature evidence store, plus a real-question evaluation set.
+
