@@ -280,8 +280,11 @@ def create_app(
         if result is None:
             raise HTTPException(status_code=404, detail="Graph entity not found")
         return envelope(
-            result, release, graph_scope="fusion_isoform_evidence_graph",
+            result, release, graph_scope="bounded_fusion_isoform_evidence_graph",
+            requested_edge_limit=limit,
             evidence_limits=[
+                "Gene-pair neighborhoods expand at most two hops to represented breakpoint and isoform children; other entities remain one hop.",
+                "The edge limit bounds relationships and neighborhood annotations; returned nodes are limited to endpoints of those edges.",
                 "Graph edges represent database hierarchy, represented observations, or explicitly versioned external annotations.",
                 "Graph connectivity is not causal, functional, pathogenic, or clinical evidence.",
                 "Missing external annotations mean not imported or not represented, not a biological negative.",

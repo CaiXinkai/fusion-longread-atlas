@@ -532,7 +532,56 @@ class ReadOnlyRepository:
                 "ORDER BY edge_type,source_type,source_id,target_type,target_id LIMIT ?",
                 (entity_type, entity_id, entity_type, entity_id, limit),
             ))
-            annotations = self.rows(db.execute(
+
+            # Gene-pair exploration intentionally stops at two hops. This exposes
+            # breakpoint/isoform evidence without turning a reviewed endpoint into
+            # an unbounded graph traversal.
+            if entity_type == "gene_pair" and len(edges) < limit:
+                breakpoint_ids = sorted({
+                    edge["target_id"] for edge in edges
+                    if edge["source_type"] == "gene_pair"
+                    and edge["source_id"].lower() == entity_id.lower()
+                    and edge["target_type"] == "breakpoint"
+                })
+                if breakpoint_ids:
+                    placeholders = ",".join("?" for _ in breakpoint_ids)
+                    descendants = self.rows(db.execute(
+                        "SELECT source_type,source_id,edge_type,target_type,target_id,provenance,source_id_ref "
+                        f"FROM v_evidence_graph_edge WHERE source_type='breakpoint' AND source_id IN ({placeholders}) "
+                        "ORDER BY edge_type,source_id,target_type,target_id LIMIT ?",
+                        (*breakpoint_ids, limit - len(edges)),
+                    ))
+                    seen = {
+                        (edge["source_type"], edge["source_id"], edge["edge_type"],
+                         edge["target_type"], edge["target_id"], edge["source_id_ref"])
+                        for edge in edges
+                    }
+                    for edge in descendants:
+                        key = (
+                            edge["source_type"], edge["source_id"], edge["edge_type"],
+                            edge["target_type"], edge["target_id"], edge["source_id_ref"],
+                        )
+                        if key not in seen:
+                            edges.append(edge)
+                            seen.add(key)
+
+            node_refs = {(entity_type, entity_id)}
+            for edge in edges:
+                if edge["source_type"] != "annotation":
+                    node_refs.add((edge["source_type"], edge["source_id"]))
+                if edge["target_type"] != "annotation":
+                    node_refs.add((edge["target_type"], edge["target_id"]))
+            ordered_refs = sorted(node_refs)
+            node_terms = " OR ".join(
+                "(node_type=? AND node_id=? COLLATE NOCASE)" for _ in ordered_refs
+            )
+            nodes = self.rows(db.execute(
+                "SELECT node_type,node_id,label FROM v_evidence_graph_node WHERE "
+                + node_terms + " ORDER BY node_type,label",
+                tuple(value for ref in ordered_refs for value in ref),
+            ))
+
+            direct_annotations = self.rows(db.execute(
                 "SELECT a.annotation_type,a.annotation_value,a.evidence_level,a.source_record_id,"
                 "s.source_id,s.source_name,s.source_version,s.source_url,s.source_license,"
                 "s.retrieved_at,s.citation FROM entity_annotation a "
@@ -541,7 +590,102 @@ class ReadOnlyRepository:
                 "ORDER BY a.annotation_type,s.source_name,a.annotation_value LIMIT ?",
                 (entity_type, entity_id, limit),
             )) if entity_type in {"gene", "gene_pair", "breakpoint", "isoform"} else []
-        return {"node": dict(node), "edges": edges, "external_annotations": annotations}, release
+
+            annotatable_refs = [
+                ref for ref in ordered_refs
+                if ref[0] in {"gene", "gene_pair", "breakpoint", "isoform"}
+            ]
+            neighborhood_annotations: list[dict[str, Any]] = []
+            if annotatable_refs:
+                annotation_terms = " OR ".join(
+                    "(a.entity_type=? AND a.entity_id=? COLLATE NOCASE)"
+                    for _ in annotatable_refs
+                )
+                neighborhood_annotations = self.rows(db.execute(
+                    "SELECT a.entity_type,a.entity_id,a.annotation_type,a.annotation_value,"
+                    "a.evidence_level,a.source_record_id,s.source_id,s.source_name,"
+                    "s.source_version,s.source_url,s.source_license,s.retrieved_at,s.citation "
+                    "FROM entity_annotation a JOIN annotation_source s ON s.source_id=a.source_id "
+                    "WHERE " + annotation_terms +
+                    " ORDER BY a.entity_type,a.entity_id,a.annotation_type,s.source_name,a.annotation_value LIMIT ?",
+                    (*tuple(value for ref in annotatable_refs for value in ref), limit),
+                ))
+
+            database_annotation_count = db.execute(
+                "SELECT COUNT(*) FROM entity_annotation"
+            ).fetchone()[0]
+            imported_source_count = db.execute(
+                "SELECT COUNT(*) FROM annotation_source"
+            ).fetchone()[0]
+            has_neighborhood_annotation = any(
+                row["entity_type"].lower() != entity_type.lower()
+                or row["entity_id"].lower() != entity_id.lower()
+                for row in neighborhood_annotations
+            )
+            if database_annotation_count == 0:
+                annotation_status = "NOT_IMPORTED"
+            elif direct_annotations and has_neighborhood_annotation:
+                annotation_status = "CENTER_AND_NEIGHBORHOOD_ANNOTATED"
+            elif direct_annotations:
+                annotation_status = "CENTER_ANNOTATED"
+            elif has_neighborhood_annotation:
+                annotation_status = "NEIGHBORHOOD_ANNOTATED"
+            else:
+                annotation_status = "NO_ANNOTATION_IN_RETURNED_NEIGHBORHOOD"
+
+            evidence_summary: dict[str, Any] | None = None
+            structural_summary: dict[str, Any] | None = None
+            normal_background: list[dict[str, Any]] = []
+            if entity_type == "gene_pair":
+                summary = db.execute(
+                    "SELECT * FROM v_gene_pair_evidence_summary WHERE gene_pair_id=? COLLATE NOCASE",
+                    (entity_id,),
+                ).fetchone()
+                evidence_summary = dict(summary) if summary else None
+                structural_summary = dict(db.execute(
+                    "SELECT COUNT(DISTINCT b.breakpoint_id) breakpoint_count,"
+                    "COUNT(DISTINCT i.isoform_id) isoform_count FROM breakpoint b "
+                    "LEFT JOIN isoform i ON i.breakpoint_id=b.breakpoint_id "
+                    "WHERE b.gene_pair_id=? COLLATE NOCASE", (entity_id,),
+                ).fetchone())
+                normal_background = self.rows(db.execute(
+                    "SELECT n.evidence_status,COUNT(*) isoform_count FROM isoform i "
+                    "JOIN v_isoform_normal_evidence n ON n.isoform_id=i.isoform_id "
+                    "WHERE i.gene_pair_id=? COLLATE NOCASE GROUP BY n.evidence_status "
+                    "ORDER BY isoform_count DESC", (entity_id,),
+                ))
+
+            edge_total = db.execute(
+                "SELECT COUNT(*) FROM v_evidence_graph_edge WHERE "
+                "(source_type=? AND source_id=? COLLATE NOCASE) OR "
+                "(target_type=? AND target_id=? COLLATE NOCASE)",
+                (entity_type, entity_id, entity_type, entity_id),
+            ).fetchone()[0]
+        return {
+            "node": dict(node),
+            "nodes": nodes,
+            "edges": edges,
+            "external_annotations": direct_annotations,
+            "neighborhood_annotations": neighborhood_annotations,
+            "evidence_summary": evidence_summary,
+            "structural_summary": structural_summary,
+            "normal_background": normal_background,
+            "annotation_scope": {
+                "status": annotation_status,
+                "direct_annotation_count": len(direct_annotations),
+                "returned_neighborhood_annotation_count": len(neighborhood_annotations),
+                "database_annotation_count": database_annotation_count,
+                "imported_source_count": imported_source_count,
+            },
+            "query_scope": {
+                "max_depth": 2 if entity_type == "gene_pair" else 1,
+                "edge_limit": limit,
+                "returned_edge_count": len(edges),
+                "returned_node_count": len(nodes),
+                "center_one_hop_edge_count": edge_total,
+                "truncated": len(edges) >= limit or edge_total > limit,
+            },
+        }, release
 
     def annotation_coverage(self) -> tuple[dict[str, Any], dict[str, Any]]:
         with self.connect() as db:

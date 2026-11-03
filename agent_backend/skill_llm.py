@@ -603,20 +603,109 @@ def fallback_result_answer(language: str, skill: str, output: dict[str, Any], tr
                 + "\n".join(lines) + "\nDatabase-restricted does not establish biological cancer specificity; counts are not prevalence or enrichment." + suffix)
     if skill == "graph-neighborhood" and isinstance(data, dict):
         node = data.get("node", {})
+        nodes = data.get("nodes", [])
         edges = data.get("edges", [])
-        annotations = data.get("external_annotations", [])
+        annotations = data.get("neighborhood_annotations", data.get("external_annotations", []))
+        annotation_scope = data.get("annotation_scope", {})
+        query_scope = data.get("query_scope", {})
+        evidence = data.get("evidence_summary") or {}
+        structure = data.get("structural_summary") or {}
+        normal = data.get("normal_background") or []
+        labels = {
+            (item.get("node_type"), item.get("node_id")): item.get("label", item.get("node_id"))
+            for item in nodes
+        }
         by_provenance: dict[str, int] = {}
         for edge in edges:
             provenance = str(edge.get("provenance", "unknown"))
             by_provenance[provenance] = by_provenance.get(provenance, 0) + 1
         edge_summary = ", ".join(f"{key}={value}" for key, value in sorted(by_provenance.items())) or "none"
+        edge_lines = []
+        for index, edge in enumerate(edges, 1):
+            source = labels.get(
+                (edge.get("source_type"), edge.get("source_id")), edge.get("source_id")
+            )
+            target = labels.get(
+                (edge.get("target_type"), edge.get("target_id")), edge.get("target_id")
+            )
+            if source != edge.get("source_id"):
+                source = f"{source} ({edge.get('source_id')})"
+            if target != edge.get("target_id"):
+                target = f"{target} ({edge.get('target_id')})"
+            edge_lines.append(
+                f"{index}. [{edge.get('source_type')}] {source} --{edge.get('edge_type')}--> "
+                f"[{edge.get('target_type')}] {target} (provenance={edge.get('provenance')})"
+            )
+        annotation_lines = [
+            f"- [{item.get('entity_type')}] {item.get('entity_id')}: "
+            f"{item.get('annotation_type')}={item.get('annotation_value')} "
+            f"(source={item.get('source_name')} {item.get('source_version')}, "
+            f"evidence={item.get('evidence_level')})"
+            for item in annotations
+        ]
+        normal_text = ", ".join(
+            f"{item.get('evidence_status')}={item.get('isoform_count')}"
+            for item in normal
+        ) or "none"
         if language == "zh":
-            return (f"{node.get('label', node.get('node_id'))} 的一跳证据图谱包含 {len(edges)} 条关系：{edge_summary}；"
-                    f"当前返回 {len(annotations)} 条带来源版本的外部注释。图谱连接只表示数据库层级、收录观测或已导入注释，"
-                    f"不构成因果、功能、致病性或临床证据；缺少注释不代表生物学阴性。{suffix}")
-        return (f"The one-hop evidence graph for {node.get('label', node.get('node_id'))} contains {len(edges)} edges: {edge_summary}; "
-                f"{len(annotations)} versioned external annotations were returned. Connectivity records hierarchy, represented observations, "
-                f"or imported annotations and is not causal, functional, pathogenic, or clinical evidence; missing annotations are not biological negatives.{suffix}")
+            sections = [
+                f"{node.get('label', node.get('node_id'))} 的有界证据图谱返回 {len(nodes)} 个节点、{len(edges)} 条关系"
+                f"（最大深度 {query_scope.get('max_depth', 1)}，{edge_summary}）。",
+                "关系明细：\n" + ("\n".join(edge_lines) if edge_lines else "无返回关系。"),
+            ]
+            if evidence:
+                sections.append(
+                    "观测证据摘要："
+                    f"癌症样本={evidence.get('cancer_sample_count')}，"
+                    f"细胞系={evidence.get('cancer_cell_line_count')}，"
+                    f"癌种标签={evidence.get('cancer_type_count')}，"
+                    f"breakpoint={structure.get('breakpoint_count')}，"
+                    f"isoform={structure.get('isoform_count')}，"
+                    f"正常背景={normal_text}。"
+                )
+            status = annotation_scope.get("status", "UNKNOWN")
+            sections.append(
+                f"注释覆盖：status={status}，中心节点注释="
+                f"{annotation_scope.get('direct_annotation_count', len(data.get('external_annotations', [])))}，"
+                f"返回邻域注释={len(annotations)}，"
+                f"数据库已导入注释={annotation_scope.get('database_annotation_count', 'unknown')}。"
+            )
+            if annotation_lines:
+                sections.append("邻域注释明细：\n" + "\n".join(annotation_lines))
+            sections.append(
+                "图谱连接只表示数据库层级、收录观测或已导入注释，不构成因果、功能、"
+                "致病性或临床证据；NOT_IMPORTED 或邻域无注释均不代表生物学阴性。"
+                "若需综合科研解释，请询问该融合的“研究简报”。" + suffix
+            )
+            return "\n\n".join(sections)
+        sections = [
+            f"The bounded evidence graph for {node.get('label', node.get('node_id'))} returns "
+            f"{len(nodes)} nodes and {len(edges)} edges (maximum depth {query_scope.get('max_depth', 1)}; {edge_summary}).",
+            "Relationships:\n" + ("\n".join(edge_lines) if edge_lines else "No relationships were returned."),
+        ]
+        if evidence:
+            sections.append(
+                "Observational summary: "
+                f"cancer samples={evidence.get('cancer_sample_count')}, "
+                f"cell lines={evidence.get('cancer_cell_line_count')}, "
+                f"cancer labels={evidence.get('cancer_type_count')}, "
+                f"breakpoints={structure.get('breakpoint_count')}, "
+                f"isoforms={structure.get('isoform_count')}, normal background={normal_text}."
+            )
+        sections.append(
+            f"Annotation coverage: status={annotation_scope.get('status', 'UNKNOWN')}, "
+            f"centre annotations={annotation_scope.get('direct_annotation_count', len(data.get('external_annotations', [])))}, "
+            f"returned-neighborhood annotations={len(annotations)}, "
+            f"database annotations={annotation_scope.get('database_annotation_count', 'unknown')}."
+        )
+        if annotation_lines:
+            sections.append("Neighborhood annotation records:\n" + "\n".join(annotation_lines))
+        sections.append(
+            "Connectivity records hierarchy, represented observations, or imported annotations and is not causal, "
+            "functional, pathogenic, or clinical evidence. NOT_IMPORTED or no annotation in this neighborhood is not "
+            "a biological negative. Ask for the fusion research brief when a narrative synthesis is needed." + suffix
+        )
+        return "\n\n".join(sections)
     if skill == "annotation-coverage" and isinstance(data, dict):
         status = data.get("domain_prediction_status")
         if language == "zh":

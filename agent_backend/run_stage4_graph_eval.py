@@ -18,8 +18,31 @@ def evaluate() -> dict:
         (
             "zh_graph", "zh", "查看 EML4-ALK 的证据图谱关系", "graph-neighborhood",
             {"data": {"node": {"node_id": "EML4|ALK", "label": "EML4--ALK"},
-                      "edges": [{"provenance": "core_hierarchy"}], "external_annotations": []}},
-            ("不构成因果", "缺少注释不代表生物学阴性"),
+                      "nodes": [
+                          {"node_type": "gene_pair", "node_id": "EML4|ALK", "label": "EML4--ALK"},
+                          {"node_type": "breakpoint", "node_id": "bp-1", "label": "EML4--ALK"},
+                      ],
+                      "edges": [{
+                          "source_type": "gene_pair", "source_id": "EML4|ALK",
+                          "edge_type": "HAS_BREAKPOINT", "target_type": "breakpoint",
+                          "target_id": "bp-1", "provenance": "core_hierarchy",
+                      }],
+                      "external_annotations": [],
+                      "neighborhood_annotations": [{
+                          "entity_type": "breakpoint", "entity_id": "bp-1",
+                          "annotation_type": "curated_record", "annotation_value": "record-1",
+                          "source_name": "reviewed-source", "source_version": "2026-01",
+                          "evidence_level": "CURATED",
+                      }],
+                      "evidence_summary": {"cancer_sample_count": 2, "cancer_cell_line_count": 2,
+                                           "cancer_type_count": 1},
+                      "structural_summary": {"breakpoint_count": 1, "isoform_count": 2},
+                      "normal_background": [{"evidence_status": "NOT_DETECTED", "isoform_count": 2}],
+                      "annotation_scope": {"status": "NEIGHBORHOOD_ANNOTATED",
+                                           "direct_annotation_count": 0,
+                                           "database_annotation_count": 1},
+                      "query_scope": {"max_depth": 2}}},
+            ("HAS_BREAKPOINT", "bp-1", "NEIGHBORHOOD_ANNOTATED", "不构成因果", "不代表生物学阴性"),
         ),
         (
             "en_annotation_coverage", "en", "Are domain predictions imported?", "annotation-coverage",

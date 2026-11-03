@@ -260,6 +260,19 @@ class ReadOnlyDataApiTests(unittest.TestCase):
         payload = graph.json()
         self.assertEqual(payload["data"]["node"]["node_type"], "gene_pair")
         self.assertLessEqual(len(payload["data"]["edges"]), 10)
+        self.assertGreaterEqual(len(payload["data"]["nodes"]), 1)
+        self.assertEqual(payload["data"]["query_scope"]["max_depth"], 2)
+        self.assertEqual(payload["data"]["query_scope"]["edge_limit"], 10)
+        self.assertIn("status", payload["data"]["annotation_scope"])
+        self.assertIn("database_annotation_count", payload["data"]["annotation_scope"])
+        self.assertIn("evidence_summary", payload["data"])
+        self.assertIn("structural_summary", payload["data"])
+        for edge in payload["data"]["edges"]:
+            for field in (
+                "source_type", "source_id", "edge_type", "target_type",
+                "target_id", "provenance",
+            ):
+                self.assertIn(field, edge)
         self.assertTrue(payload["meta"]["evidence_limits"])
 
         coverage = self.client.get("/api/v1/annotations/coverage", headers=self.headers())
