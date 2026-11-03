@@ -86,6 +86,23 @@ process EXTRACT_KNOWLEDGE {
     """
 }
 
+process EXTRACT_CLAIMS {
+    publishDir params.outdir, mode: 'copy', overwrite: true
+
+    input:
+    path entities
+    path mentions
+
+    output:
+    path 'claims.jsonl', emit: claims
+
+    script:
+    """
+    python '${projectDir}/bin/extract_claims.py' \\
+      --entities '${entities}' --mentions '${mentions}' --output claims.jsonl
+    """
+}
+
 process BUILD_KNOWLEDGE_BASE {
     publishDir params.outdir, mode: 'copy', overwrite: true
 
@@ -97,6 +114,7 @@ process BUILD_KNOWLEDGE_BASE {
     path entities
     path mentions
     path relations
+    path claims
 
     output:
     path 'literature_knowledge.sqlite', emit: database
@@ -108,7 +126,7 @@ process BUILD_KNOWLEDGE_BASE {
     python '${projectDir}/bin/build_knowledge_base.py' \\
       --articles '${articles}' --events '${events}' --manifest '${manifest}' \\
       --parsed '${parsed}' --entities '${entities}' --mentions '${mentions}' \\
-      --relations '${relations}' --query '${params.query.replace("'", "'\\''")}' \\
+      --relations '${relations}' --claims '${claims}' --query '${params.query.replace("'", "'\\''")}' \\
       --database literature_knowledge.sqlite --annotations fusion_annotations.tsv \\
       --provenance provenance.json
     """
@@ -139,6 +157,10 @@ workflow {
         ACQUIRE_OPEN_FULLTEXT.out.documents
     )
     EXTRACT_KNOWLEDGE(PARSE_DOCUMENTS.out.parsed)
+    EXTRACT_CLAIMS(
+        EXTRACT_KNOWLEDGE.out.entities,
+        EXTRACT_KNOWLEDGE.out.mentions
+    )
     BUILD_KNOWLEDGE_BASE(
         DISCOVER_LITERATURE.out.articles,
         DISCOVER_LITERATURE.out.events,
@@ -146,7 +168,8 @@ workflow {
         PARSE_DOCUMENTS.out.parsed,
         EXTRACT_KNOWLEDGE.out.entities,
         EXTRACT_KNOWLEDGE.out.mentions,
-        EXTRACT_KNOWLEDGE.out.relations
+        EXTRACT_KNOWLEDGE.out.relations,
+        EXTRACT_CLAIMS.out.claims
     )
     VALIDATE_KNOWLEDGE_BASE(BUILD_KNOWLEDGE_BASE.out.database)
 }

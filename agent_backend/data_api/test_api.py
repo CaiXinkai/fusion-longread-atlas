@@ -152,6 +152,60 @@ class ReadOnlyDataApiTests(unittest.TestCase):
         limits = " ".join(payload["meta"]["evidence_limits"])
         self.assertIn("not proof", limits)
 
+    def test_typed_literature_claims_preserve_review_boundary(self):
+        response = self.client.get(
+            f"/api/v1/literature-claims/{self.gene_pair_id}?limit=2", headers=self.headers()
+        )
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertIn("counts_by_evidence_type", payload["data"])
+        self.assertEqual(payload["data"]["scope"]["classification_status"], "CANDIDATE_REQUIRES_REVIEW")
+        self.assertIn("require", " ".join(payload["meta"]["evidence_limits"]))
+
+    def test_declarative_analytics_is_bounded_and_returns_plan(self):
+        response = self.client.post(
+            "/api/v1/analytics/aggregate", headers=self.headers(),
+            json={
+                "entity_level": "gene_pair", "group_by": ["cancer"],
+                "metrics": ["count_entities"], "filters": {}, "limit": 3,
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertLessEqual(len(payload["data"]["rows"]), 3)
+        self.assertEqual(payload["data"]["query_plan"]["group_by"], ["cancer"])
+        self.assertEqual(payload["meta"]["execution"], "declarative_read_only_analytics")
+
+    def test_declarative_analytics_rejects_unreviewed_dimension(self):
+        response = self.client.post(
+            "/api/v1/analytics/aggregate", headers=self.headers(),
+            json={
+                "entity_level": "gene_pair", "group_by": ["patient_name"],
+                "metrics": ["count_entities"], "filters": {}, "limit": 3,
+            },
+        )
+        self.assertEqual(response.status_code, 422)
+
+    def test_analysis_sandbox_is_disabled_by_default_and_bounded_when_enabled(self):
+        body = {
+            "program": "values = [row.get('value', 0) for row in data]\nresult = {'total': sum(values)}",
+            "data": [{"value": 2}, {"value": 3}],
+        }
+        self.assertEqual(
+            self.client.post("/api/v1/internal/analyze", json=body, headers=self.headers()).status_code,
+            404,
+        )
+        with mock.patch.dict("os.environ", {"ANALYSIS_SANDBOX_ENABLED": "true"}):
+            response = self.client.post("/api/v1/internal/analyze", json=body, headers=self.headers())
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["data"]["result"], {"total": 5})
+
+    def test_analysis_sandbox_rejects_imports(self):
+        body = {"program": "import os\nresult = os.listdir('.')", "data": []}
+        with mock.patch.dict("os.environ", {"ANALYSIS_SANDBOX_ENABLED": "true"}):
+            response = self.client.post("/api/v1/internal/analyze", json=body, headers=self.headers())
+        self.assertEqual(response.status_code, 422)
+
     def test_transparent_evidence_summary_is_component_wise(self):
         response = self.client.get(
             f"/api/v1/evidence/isoform/{self.isoform_ids[0]}", headers=self.headers()

@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import os
+import json
 import logging
 import secrets
 import sqlite3
+import subprocess
 import time
 import uuid
 from pathlib import Path
@@ -15,6 +17,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from analysis_sandbox import AnalysisSandbox, SandboxViolation
 from nl2sql.executor import NL2SQLExecutionError, ReadOnlySQLExecutor
 from nl2sql.validator import SQLValidationError, SQLValidator
 from .repository import METHODOLOGY, QueryTimeoutError, ReadOnlyRepository
@@ -41,6 +44,19 @@ class CellLineCompareRequest(BaseModel):
 class NL2SQLRequest(BaseModel):
     sql: str = Field(min_length=1, max_length=12_000)
     parameters: list[str | int | float | bool | None] = Field(default_factory=list, max_length=100)
+
+
+class SemanticAggregateRequest(BaseModel):
+    entity_level: str = Field(pattern="^(gene_pair|breakpoint|isoform)$")
+    group_by: list[str] = Field(default_factory=list, max_length=2)
+    metrics: list[str] = Field(min_length=1, max_length=5)
+    filters: dict[str, str | int | float] = Field(default_factory=dict)
+    limit: int = Field(default=20, ge=1, le=100)
+
+
+class SandboxedAnalysisRequest(BaseModel):
+    program: str = Field(min_length=1, max_length=20_000)
+    data: Any
 
 
 def envelope(data: Any, release: dict[str, Any], **metadata: Any) -> dict[str, Any]:
@@ -319,6 +335,91 @@ def create_app(
                 "Coverage is restricted to imported sources, the configured query, the HGNC dictionary version, and core gene pairs represented in this database release.",
                 "Per-record licence and provenance fields must be preserved when evidence is reused.",
             ],
+        )
+
+    @application.get("/api/v1/literature-claims/{gene_pair_id:path}")
+    def literature_claims(
+        gene_pair_id: str,
+        evidence_types: str = Query(default="", max_length=300),
+        polarity: str | None = Query(default=None, pattern="^(AFFIRMED|NEGATED)$"),
+        limit: int = Query(default=25, ge=1, le=100),
+        _: None = Depends(authorize),
+    ) -> dict[str, Any]:
+        requested_types = [item.strip().upper() for item in evidence_types.split(",") if item.strip()]
+        allowed_types = {
+            "LITERATURE_MENTION", "SAMPLE_DETECTION", "COHORT_ASSOCIATION",
+            "FUNCTIONAL_ASSAY", "MECHANISTIC_EVIDENCE", "COMPUTATIONAL_PREDICTION",
+            "CLINICAL_ASSOCIATION", "THERAPEUTIC_RESPONSE",
+        }
+        if set(requested_types) - allowed_types:
+            raise HTTPException(status_code=422, detail="Unsupported literature evidence type")
+        result, release = repo.literature_claims(gene_pair_id, requested_types, polarity, limit)
+        if result is None:
+            raise HTTPException(status_code=404, detail="Gene pair not found")
+        return envelope(
+            result, release, entity_level="gene_pair",
+            evidence_limits=[
+                "Claim types derived from legacy mentions are conservative candidates and require source review.",
+                "Background, method, sample detection, functional and clinical statements must remain separate.",
+                "A classified claim is not proof of causality, pathogenicity, or clinical actionability.",
+            ],
+        )
+
+    @application.get("/api/v1/research/gene-pairs/{gene_pair_id:path}/evidence-brief")
+    def gene_pair_evidence_brief(
+        gene_pair_id: str,
+        claim_limit: int = Query(default=25, ge=1, le=100),
+        _: None = Depends(authorize),
+    ) -> dict[str, Any]:
+        result, release = repo.gene_pair_evidence_brief(gene_pair_id, claim_limit)
+        if result is None:
+            raise HTTPException(status_code=404, detail="Gene pair not found")
+        return envelope(
+            result, release, workflow="atlas_plus_literature_claims",
+            evidence_limits=[
+                "Atlas observations and literature claims are reported separately before synthesis.",
+                "Rule-derived claims require source review and cannot be promoted to functional or clinical evidence automatically.",
+                "Absence in imported literature or tested normal data is not a biological negative.",
+            ],
+        )
+
+    @application.post("/api/v1/analytics/aggregate")
+    def semantic_aggregate(
+        body: SemanticAggregateRequest, _: None = Depends(authorize)
+    ) -> dict[str, Any]:
+        try:
+            result, release = repo.semantic_aggregate(
+                body.entity_level, body.group_by, body.metrics, body.filters, body.limit
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return envelope(
+            result, release, execution="declarative_read_only_analytics",
+            evidence_limits=[
+                "Aggregates describe represented database observations, not population prevalence or causal enrichment.",
+                "The response includes the normalized query plan so the statistical denominator remains auditable.",
+            ],
+        )
+
+    @application.post("/api/v1/internal/analyze")
+    def sandboxed_analysis(
+        body: SandboxedAnalysisRequest, _: None = Depends(authorize)
+    ) -> dict[str, Any]:
+        if os.getenv("ANALYSIS_SANDBOX_ENABLED", "false").lower() not in {"1", "true", "yes", "on"}:
+            raise HTTPException(status_code=404, detail="Analysis sandbox is disabled")
+        if len(json.dumps(body.data, ensure_ascii=False)) > 1_000_000:
+            raise HTTPException(status_code=422, detail="Analysis input exceeds the size limit")
+        try:
+            outcome = AnalysisSandbox(
+                timeout_seconds=float(os.getenv("ANALYSIS_SANDBOX_TIMEOUT", "5")),
+                max_output_bytes=int(os.getenv("ANALYSIS_SANDBOX_MAX_OUTPUT_BYTES", "1000000")),
+            ).run(body.program, body.data)
+        except (SandboxViolation, TimeoutError, subprocess.TimeoutExpired) as exc:
+            raise HTTPException(status_code=422, detail="Sandboxed analysis was rejected") from exc
+        return envelope(
+            {"result": outcome.result, "duration_ms": outcome.duration_ms, "output_bytes": outcome.output_bytes},
+            {}, execution="isolated_json_analysis",
+            evidence_limits=["The analysis can only transform supplied JSON and has no database, file, process, or network capability."],
         )
 
     @application.get("/api/v1/cell-lines/{cell_line}/isoforms/ranking")

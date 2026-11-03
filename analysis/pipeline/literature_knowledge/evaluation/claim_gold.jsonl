@@ -1,0 +1,3 @@
+{"id":"negated-detection","sentence":"No BCR::ABL1 fusion transcript was detected by RT-qPCR.","polarity":"NEGATED","certainty":"HIGH","discourse_role":"METHOD","evidence_type":"SAMPLE_DETECTION"}
+{"id":"uncertain-function","sentence":"The EML4-ALK fusion may promote proliferation in this model.","polarity":"AFFIRMED","certainty":"UNCERTAIN","discourse_role":"AUTHOR_RESULT","evidence_type":"FUNCTIONAL_ASSAY"}
+{"id":"confirmed-sample","sentence":"Molecular testing confirmed the BCR::ABL1 fusion in the patient sample.","polarity":"AFFIRMED","certainty":"HIGH","discourse_role":"METHOD","evidence_type":"SAMPLE_DETECTION"}

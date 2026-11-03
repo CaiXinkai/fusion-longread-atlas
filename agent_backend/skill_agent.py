@@ -15,11 +15,13 @@ from urllib.parse import quote
 from skill_executor import SkillExecutionError, SkillExecutor, SkillRegistry
 from skill_llm import SkillModel, SkillPlan, out_of_scope_answer
 from nl2sql import NL2SQLAgent
+from research_orchestrator import ResearchOrchestrator, synthesize_research_execution
+from research_planner import ResearchPlanner, clarification_for_question
 
 
 LOGGER = logging.getLogger("fusion_skill_agent")
 LOGGER.setLevel(logging.INFO)
-MAX_TOOL_CALLS_PER_TURN = 1
+MAX_TOOL_CALLS_PER_TURN = 4
 
 
 @dataclass
@@ -43,6 +45,12 @@ def citations_from_output(output: dict[str, Any]) -> list[dict[str, str]]:
 
     def visit(value: Any) -> None:
         if isinstance(value, dict):
+            doi = value.get("doi")
+            pmid = value.get("pmid")
+            if doi:
+                found.append((f"DOI {doi}", f"https://doi.org/{quote(str(doi), safe='/:') }"))
+            elif pmid:
+                found.append((f"PMID {pmid}", f"https://pubmed.ncbi.nlm.nih.gov/{quote(str(pmid), safe='')}/"))
             pair_id = value.get("gene_pair_id")
             if pair_id:
                 label = value.get("fusion_name") or pair_id
@@ -94,6 +102,8 @@ class SkillAgent:
         self.executor = executor
         self.model = model
         self.nl2sql = nl2sql
+        self.research_planner = ResearchPlanner(registry)
+        self.research_orchestrator = ResearchOrchestrator(executor)
 
     @classmethod
     def from_default_configuration(cls, skills_root: str | Path) -> "SkillAgent":
@@ -116,6 +126,50 @@ class SkillAgent:
         status = "failed"
         route_source = ""
         try:
+            clarification = clarification_for_question(message, language)
+            if clarification:
+                status = "clarification_required"
+                route_source = "deterministic-clarification"
+                return AgentTurn(
+                    answer=clarification, request_id=request_id,
+                    route_source=route_source,
+                    evidence={"clarification_required": True},
+                )
+            research_enabled = os.getenv("RESEARCH_ORCHESTRATOR_ENABLED", "true").lower() in {"1", "true", "yes", "on"}
+            research_plan = self.research_planner.plan(message) if research_enabled else None
+            if research_plan is not None:
+                route_source = research_plan.source
+                research = self.research_orchestrator.execute(research_plan, request_id)
+                skill_name = "research-orchestrator"
+                status = "completed"
+                merged = {"data": {name: payload.get("data") for name, payload in research.outputs.items()}}
+                releases = [
+                    payload.get("meta", {}).get("data_release")
+                    for payload in research.outputs.values()
+                    if payload.get("meta", {}).get("data_release")
+                ]
+                return AgentTurn(
+                    answer=synthesize_research_execution(research, language),
+                    request_id=request_id,
+                    skill=skill_name,
+                    tools_used=[step.skill for step in research_plan.steps],
+                    citations=citations_from_output(merged),
+                    route_source=route_source,
+                    evidence={
+                        "research_plan": {
+                            "intent": research_plan.intent,
+                            "entity_type": research_plan.entity_type,
+                            "entity_id": research_plan.entity_id,
+                            "steps": [
+                                {"skill": step.skill, "purpose": step.purpose}
+                                for step in research_plan.steps
+                            ],
+                        },
+                        "data_releases": releases,
+                        "execution_status": "completed",
+                        "tool_executions": [record.public_dict() for record in research.records],
+                    },
+                )
             plan = self.model.plan(message, language, history)
             skill_name = plan.skill
             route_source = plan.source
@@ -139,10 +193,6 @@ class SkillAgent:
                     answer=out_of_scope_answer(language), request_id=request_id,
                     route_source=plan.source,
                 )
-            # The current reviewed workflow intentionally permits exactly one
-            # Skill execution per turn. No model-controlled loop is present.
-            if MAX_TOOL_CALLS_PER_TURN != 1:
-                raise RuntimeError("Unsafe tool-call configuration")
             execution = self.executor.execute(
                 plan.skill,
                 plan.arguments,

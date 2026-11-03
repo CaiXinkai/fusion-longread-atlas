@@ -1,0 +1,25 @@
+{"id":"lit-records-zh","question":"BCR-ABL1有哪些文献记录？","expected":"literature-evidence"}
+{"id":"typed-function-zh","question":"BCR-ABL1有哪些功能研究？","expected":"literature-claim-search"}
+{"id":"typed-detection-zh","question":"BCR-ABL1有哪些样本检测证据？","expected":"literature-claim-search"}
+{"id":"synthesis-zh","question":"综合说明BCR-ABL1目前有哪些研究支持","expected":"research-orchestrator"}
+{"id":"consistency-zh","question":"BCR-ABL1的文献证据是否一致？","expected":"research-orchestrator"}
+{"id":"semantic-cancer-zh","question":"按癌种统计gene pair数量前5名","expected":"semantic-aggregate"}
+{"id":"semantic-platform-en","question":"Rank gene pair count by platform, top 10","expected":"semantic-aggregate"}
+{"id":"graph-zh","question":"查看EML4-ALK的证据图谱关系","expected":"graph-neighborhood"}
+{"id":"brief-zh","question":"给我EML4-ALK的研究简报","expected":"research-orchestrator"}
+{"id":"isoform-rank-zh","question":"数据库中在最多细胞系中出现的isoform是哪一个？","expected":"rank-isoforms"}
+{"id":"cell-profile-zh","question":"K562细胞系中有哪些融合？","expected":"cell-line-profile"}
+{"id":"compare-zh","question":"比较MCF7和K562细胞系的融合图谱","expected":"compare-cell-lines"}
+{"id":"method-normal-zh","question":"正常数据中未检出是什么意思？","expected":"methodology"}
+{"id":"method-ffpm-zh","question":"RECONSTRUCTED_FFPM如何计算？","expected":"methodology"}
+{"id":"coverage-zh","question":"外部注释覆盖度怎么样？","expected":"annotation-coverage"}
+{"id":"clarify-list-zh","question":"目前知识图谱有哪些基因对？","expected":"clarification"}
+{"id":"clarify-expression-zh","question":"K562中表达最高的isoform是什么？","expected":"clarification"}
+{"id":"lit-records-en","question":"Show literature records for BCR-ABL1","expected":"literature-evidence"}
+{"id":"typed-computational-zh","question":"EML4-ALK有哪些计算预测证据？","expected":"literature-claim-search"}
+{"id":"semantic-cell-zh","question":"按细胞系统计isoform数量前10名","expected":"semantic-aggregate"}
+{"id":"semantic-project-zh","question":"按项目统计breakpoint样本数前5名","expected":"semantic-aggregate"}
+{"id":"partner-zh","question":"ALK有哪些融合伙伴？","expected":"gene-partners"}
+{"id":"cancer-landscape-zh","question":"各癌种的融合图谱如何？","expected":"cancer-landscape"}
+{"id":"evidence-quality-zh","question":"数据库的证据完整性怎么样？","expected":"evidence-quality"}
+{"id":"splice-zh","question":"fusion isoform剪接类型分布如何？","expected":"splice-landscape"}

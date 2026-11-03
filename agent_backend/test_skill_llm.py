@@ -91,6 +91,8 @@ class SkillModelTests(unittest.TestCase):
             "Give me an overview of the atlas": "atlas-overview",
             "EML4-ALK 在数据库里吗？": "search-fusions",
             "BCR-ABL1 有哪些文献记录？": "literature-evidence",
+            "BCR-ABL1 有哪些功能研究？": "literature-claim-search",
+            "按癌种统计gene pair数量前5名": "semantic-aggregate",
             "高置信融合是否代表致癌？": "methodology",
             "正常证据中的未检出是什么意思？": "methodology",
             "What does absence from tested normal data mean?": "methodology",

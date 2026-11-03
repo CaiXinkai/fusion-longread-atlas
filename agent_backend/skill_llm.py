@@ -20,6 +20,7 @@ DETERMINISTIC_FAST_SKILLS = {
     "cell-line-isoform-ranking", "evidence-summary", "research-brief",
     "compare-cell-lines", "cancer-context",
     "graph-neighborhood", "annotation-coverage", "literature-evidence",
+    "literature-claim-search", "literature-research-brief", "semantic-aggregate",
 }
 
 
@@ -320,6 +321,28 @@ def fallback_plan(question: str, registry: SkillRegistry) -> SkillPlan:
         "literature evidence", "literature mention", "reported in literature",
         "literature record", "source article", "paper evidence",
     ))
+    typed_literature_intent = any(token in lower for token in (
+        "功能研究", "功能实验", "样本检测", "机制研究", "临床关联", "治疗反应",
+        "背景提及", "哪些是背景", "哪些进行了", "证据类型", "计算预测",
+        "functional study", "functional assay", "sample detection", "mechanistic study",
+        "clinical association", "evidence type", "background mention",
+    ))
+    if "literature-claim-search" in available and typed_literature_intent and fusion:
+        requested = []
+        for tokens, evidence_type in (
+            (("功能研究", "功能实验", "functional"), "FUNCTIONAL_ASSAY"),
+            (("样本检测", "sample detection"), "SAMPLE_DETECTION"),
+            (("临床关联", "治疗反应", "clinical", "therapeutic"), "CLINICAL_ASSOCIATION"),
+            (("计算预测", "computational"), "COMPUTATIONAL_PREDICTION"),
+        ):
+            if any(token in lower for token in tokens):
+                requested.append(evidence_type)
+        return SkillPlan(
+            "literature-claim-search",
+            {"gene_pair_id": f"{fusion.group(1).upper()}|{fusion.group(2).upper()}",
+             "evidence_types": ",".join(requested), "polarity": None, "limit": 25},
+            "fallback", "Matched typed literature-claim intent",
+        )
     if "literature-evidence" in available and literature_intent and fusion:
         return SkillPlan(
             "literature-evidence",
@@ -343,6 +366,35 @@ def fallback_plan(question: str, registry: SkillRegistry) -> SkillPlan:
         "external annotation", "domain prediction",
     )):
         return SkillPlan("annotation-coverage", {}, "fallback", "Matched external annotation coverage intent")
+    semantic_group = next((value for token, value in (
+        ("按癌种", "cancer"), ("各癌种", "cancer"), ("by cancer", "cancer"),
+        ("按细胞系", "cell_line"), ("各细胞系", "cell_line"), ("by cell line", "cell_line"),
+        ("按平台", "platform"), ("by platform", "platform"),
+        ("按项目", "project"), ("by project", "project"),
+    ) if token in lower), None)
+    semantic_entity = (
+        "isoform" if "isoform" in lower or "异构体" in lower else
+        "breakpoint" if "breakpoint" in lower or "断点" in lower else
+        "gene_pair" if any(token in lower for token in ("gene pair", "gene_pair", "基因对", "融合")) else None
+    )
+    semantic_metric = (
+        "sum_supporting_reads" if any(token in lower for token in ("支持 reads", "supporting reads", "reads总")) else
+        "mean_reconstructed_ffpm" if any(token in lower for token in ("平均ffpm", "mean ffpm", "平均表达")) else
+        "count_samples" if any(token in lower for token in ("样本数", "sample count")) else
+        "count_cell_lines" if any(token in lower for token in ("细胞系数", "cell line count")) else
+        "count_entities"
+    )
+    if "semantic-aggregate" in available and semantic_group and semantic_entity and any(
+        token in lower for token in ("统计", "数量", "排名", "前", "最高", "count", "rank", "top")
+    ):
+        limit_match = re.search(r"(?:前\s*|top\s*)(\d{1,3})", lower)
+        semantic_limit = min(100, max(1, int(limit_match.group(1)))) if limit_match else 20
+        return SkillPlan(
+            "semantic-aggregate",
+            {"entity_level": semantic_entity, "group_by": [semantic_group],
+             "metrics": [semantic_metric], "filters": [], "limit": semantic_limit},
+            "fallback", "Matched declarative semantic aggregation intent",
+        )
     if "evidence-summary" in available and evidence_summary_intent and fusion:
         return SkillPlan(
             "evidence-summary",
@@ -397,7 +449,7 @@ def fallback_plan(question: str, registry: SkillRegistry) -> SkillPlan:
         return SkillPlan("splice-landscape", {"cancer": ""}, "fallback", "Matched splice landscape intent")
     if "evidence-quality" in available and any(token in lower for token in ("证据完整", "数据完整", "completeness", "coverage of annotation", "quality audit")):
         return SkillPlan("evidence-quality", {}, "fallback", "Matched evidence completeness intent")
-    gene_match = re.search(r"\b([A-Za-z][A-Za-z0-9-]{1,20})\b\s*(?:有哪些)?\s*(?:融合)?伙伴", text, re.IGNORECASE)
+    gene_match = re.search(r"(?<![A-Za-z0-9-])([A-Za-z][A-Za-z0-9-]{1,20})(?![A-Za-z0-9-])\s*(?:有哪些)?\s*(?:融合)?伙伴", text, re.IGNORECASE)
     if not gene_match:
         gene_match = re.search(r"(?:partners? of|partners? for)\s+([A-Za-z][A-Za-z0-9-]{1,20})\b", text, re.IGNORECASE)
     if "gene-partners" in available and gene_match:
@@ -453,7 +505,7 @@ def fallback_plan(question: str, registry: SkillRegistry) -> SkillPlan:
         if any(token in lower for token in ("高置信", "致癌", "pathogenic", "confidence")):
             return SkillPlan("methodology", {"topic": "confidence"}, "fallback", "Matched confidence methodology intent")
         if any(token in lower for token in (
-            "正常证据", "正常样本", "normal evidence", "cancer specific",
+            "正常证据", "正常样本", "正常数据", "normal evidence", "cancer specific",
             "tested normal data", "normal data mean", "absence from normal",
         )):
             return SkillPlan("methodology", {"topic": "normal"}, "fallback", "Matched normal-evidence methodology intent")
@@ -510,6 +562,52 @@ def fallback_result_answer(language: str, skill: str, output: dict[str, Any], tr
             f"{label} has {mention_count} imported literature mentions from {source_count} distinct source records; "
             f"{len(lines)} are returned below:\n" + "\n".join(lines)
             + "\nLITERATURE_MENTION records a source-sentence mention, not evidence of presence, function, pathogenicity, or clinical actionability; AUTO_KEEP_MENTION is rule-filtered, not human-reviewed."
+            + suffix
+        )
+    if skill == "literature-claim-search" and isinstance(data, dict):
+        pair = data.get("gene_pair", {})
+        label = pair.get("fusion_name") or pair.get("gene_pair_id") or "gene pair"
+        claims = data.get("claims") or []
+        lines = []
+        for index, item in enumerate(claims[:10], 1):
+            typed = item.get("claim", {})
+            source = item.get("doi") or item.get("pmid") or item.get("source_record_id") or "unknown source"
+            lines.append(
+                f"{index}. [{typed.get('evidence_type')}/{typed.get('discourse_role')}/"
+                f"{typed.get('polarity')}] {source}: {item.get('sentence', '')}"
+            )
+        if language == "zh":
+            return (
+                f"{label} 返回 {data.get('candidate_count', len(claims))} 条文献Claim候选。"
+                f"证据类型分布：{data.get('counts_by_evidence_type', {})}；"
+                f"话语角色分布：{data.get('counts_by_discourse_role', {})}。\n"
+                + ("\n".join(lines) if lines else "没有符合筛选条件的Claim。")
+                + "\n这些分类是保守的规则候选，必须结合原句和原文审核；不得自动解释为功能、机制、致病性或临床证据。"
+                + suffix
+            )
+        return (
+            f"{label} returned {data.get('candidate_count', len(claims))} literature claim candidates. "
+            f"Evidence types={data.get('counts_by_evidence_type', {})}; roles={data.get('counts_by_discourse_role', {})}.\n"
+            + ("\n".join(lines) if lines else "No claims matched the filters.")
+            + "\nThese are conservative rule-derived candidates that require source review."
+            + suffix
+        )
+    if skill == "semantic-aggregate" and isinstance(data, dict):
+        rows = data.get("rows") or []
+        plan = data.get("query_plan") or {}
+        lines = [f"{index}. " + ", ".join(f"{key}={value}" for key, value in row.items()) for index, row in enumerate(rows, 1)]
+        if language == "zh":
+            return (
+                "声明式只读统计结果：\n" + ("\n".join(lines) if lines else "没有符合条件的记录。")
+                + f"\n统计口径：entity={plan.get('entity_level')}，group_by={plan.get('group_by')}，"
+                f"metrics={plan.get('metrics')}，filters={plan.get('filters')}。"
+                "这些是当前数据库收录观测，不是人群患病率、富集、因果或临床结论。" + suffix
+            )
+        return (
+            "Declarative read-only aggregate:\n" + ("\n".join(lines) if lines else "No rows matched.")
+            + f"\nScope: entity={plan.get('entity_level')}, group_by={plan.get('group_by')}, "
+            f"metrics={plan.get('metrics')}, filters={plan.get('filters')}. "
+            "These are represented database observations, not prevalence, enrichment, causality, or clinical evidence."
             + suffix
         )
     if skill == "rank-isoforms" and isinstance(data, list) and data:

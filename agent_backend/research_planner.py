@@ -1,0 +1,96 @@
+"""Bounded multi-step plans for cross-source fusion research questions."""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import Any
+
+from skill_executor import SkillRegistry
+
+
+FUSION = re.compile(r"(?<![A-Za-z0-9])([A-Za-z0-9]+)\s*[-–—:/]\s*([A-Za-z0-9]+)(?![A-Za-z0-9])")
+
+
+@dataclass(frozen=True)
+class ResearchStep:
+    skill: str
+    arguments: dict[str, Any]
+    purpose: str
+
+
+@dataclass(frozen=True)
+class ResearchPlan:
+    intent: str
+    entity_type: str
+    entity_id: str
+    steps: list[ResearchStep] = field(default_factory=list)
+    output: str = "research_brief_with_citations"
+    source: str = "deterministic-research-planner"
+
+
+class ResearchPlanner:
+    MAX_STEPS = 4
+
+    def __init__(self, registry: SkillRegistry):
+        self.available = set(registry.names())
+
+    def plan(self, question: str) -> ResearchPlan | None:
+        match = FUSION.search(question)
+        if not match:
+            return None
+        lower = question.lower()
+        synthesis = any(token in lower for token in (
+            "研究支持", "综合证据", "文献综合", "研究全貌", "深入分析", "证据是否一致",
+            "证据一致", "研究简报", "综合说明",
+            "synthesize", "research support", "overall evidence", "consistent evidence",
+            "mechanistic evidence", "functional evidence", "research brief",
+        ))
+        if not synthesis:
+            return None
+        pair = f"{match.group(1).upper()}|{match.group(2).upper()}"
+        steps = []
+        if "research-brief" in self.available:
+            steps.append(ResearchStep(
+                "research-brief", {"gene_pair_id": pair},
+                "Retrieve atlas observations, structure, cancer contexts and normal background.",
+            ))
+        if "literature-claim-search" in self.available:
+            steps.append(ResearchStep(
+                "literature-claim-search",
+                {"gene_pair_id": pair, "evidence_types": "", "polarity": None, "limit": 50},
+                "Retrieve typed, source-grounded literature claim candidates.",
+            ))
+        if any(token in lower for token in ("图谱", "关系", "graph", "neighborhood")) and "graph-neighborhood" in self.available:
+            steps.append(ResearchStep(
+                "graph-neighborhood",
+                {"entity_type": "gene_pair", "entity_id": pair, "limit": 50},
+                "Retrieve the bounded evidence graph neighborhood.",
+            ))
+        if len(steps) < 2:
+            return None
+        return ResearchPlan("synthesize_evidence", "gene_pair", pair, steps[: self.MAX_STEPS])
+
+
+def clarification_for_question(question: str, language: str = "zh") -> str | None:
+    """Return a bounded clarification when a common scientific denominator is missing."""
+    lower = question.lower()
+    broad_pairs = any(token in lower for token in (
+        "有哪些基因对", "有哪些融合", "列出所有融合", "which fusions", "list gene pairs",
+    ))
+    scoped = any(token in lower for token in (
+        "癌种", "细胞系", "样本", "伙伴", "top", "排名", "文献", "证据", "正常", "全部", "all",
+    ))
+    scoped = scoped or re.search(r"前\s*\d+", lower) is not None
+    if broad_pairs and not scoped:
+        if language == "zh":
+            return "请明确列举口径：需要全部 gene pair，还是按癌种/细胞系筛选，或按样本数、细胞系数、支持 reads 排名前 N？"
+        return "Please specify the denominator: all gene pairs, a cancer/cell-line filter, or a top-N ranking by samples, cell lines, or supporting reads?"
+    ambiguous_expression = (
+        any(token in lower for token in ("表达最高", "平均表达", "highest expression", "mean expression"))
+        and not any(token in lower for token in ("ffpm", "supporting reads", "支持 reads", "pooled", "mean ffpm", "max ffpm"))
+    )
+    if ambiguous_expression:
+        if language == "zh":
+            return "这里的“表达”需要明确口径：按 pooled、mean 或 max RECONSTRUCTED_FFPM，还是按 supporting reads？这些指标不是 TPM/FPKM。"
+        return "Please define expression as pooled, mean, or max RECONSTRUCTED_FFPM, or supporting reads; these are not TPM/FPKM."
+    return None

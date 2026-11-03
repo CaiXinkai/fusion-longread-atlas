@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse, json, sqlite3
 from pathlib import Path
 
-REQUIRED = {"article","acquisition","parsed_document","entity","mention","relation","provenance_activity","knowledge_release"}
+REQUIRED = {"article","acquisition","parsed_document","entity","mention","relation","literature_claim","provenance_activity","knowledge_release"}
 
 
 def main() -> int:
@@ -22,6 +22,8 @@ def main() -> int:
         if counts.get("knowledge_release", 0) != 1: errors.append("expected exactly one knowledge release")
         no_source=db.execute("SELECT COUNT(*) FROM relation r LEFT JOIN article a USING(article_id) WHERE a.article_id IS NULL").fetchone()[0]
         if no_source: errors.append(f"relations without article source: {no_source}")
+        claims_without_source=db.execute("SELECT COUNT(*) FROM literature_claim c LEFT JOIN article a USING(article_id) WHERE a.article_id IS NULL").fetchone()[0]
+        if claims_without_source: errors.append(f"claims without article source: {claims_without_source}")
         unknown_license=db.execute("SELECT COUNT(*) FROM acquisition WHERE status LIKE 'retrieved_open%' AND COALESCE(license,'')='' ").fetchone()[0]
         if unknown_license: warnings.append(f"retrieved full text with unspecified license: {unknown_license}")
     finally: db.close()

@@ -1,0 +1,8 @@
+---
+{"name":"semantic-aggregate","version":"1.0.0","description":"Run a declarative read-only aggregation over reviewed Fusion Atlas dimensions without accepting model-written SQL.","entrypoint":"scripts/query.py","api_method":"POST","api_path":"/api/v1/analytics/aggregate","timeout_seconds":30,"max_output_bytes":200000,"parameters":{"type":"object","properties":{"entity_level":{"type":"string","enum":["gene_pair","breakpoint","isoform"]},"group_by":{"type":"array","minItems":0,"maxItems":2,"uniqueItems":true,"items":{"type":"string","enum":["cancer","cell_line","project","platform","cohort","splice_type"]}},"metrics":{"type":"array","minItems":1,"maxItems":5,"uniqueItems":true,"items":{"type":"string","enum":["count_entities","count_samples","count_cell_lines","sum_supporting_reads","mean_reconstructed_ffpm"]}},"filters":{"type":"array","minItems":0,"maxItems":6,"items":{"type":"string","maxLength":200}},"limit":{"type":"integer","minimum":1,"maximum":100}},"required":["entity_level","group_by","metrics","filters","limit"],"additionalProperties":false},"examples":[{"question":"按癌种统计gene pair数量前5名","arguments":{"entity_level":"gene_pair","group_by":["cancer"],"metrics":["count_entities"],"filters":[],"limit":5}}],"evidence_boundaries":["The normalized query plan and denominator must be reported.","Aggregates are represented database observations, not prevalence or enrichment.","Only allowlisted dimensions, metrics and equality filters are accepted."]}
+---
+# Declarative semantic aggregation
+
+Translate a clearly specified grouping/ranking question into the closed
+declarative analytics schema. Ask for clarification when the entity level,
+grouping dimension, metric, or denominator is ambiguous.

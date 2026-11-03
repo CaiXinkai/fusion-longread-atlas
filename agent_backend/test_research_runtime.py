@@ -1,0 +1,50 @@
+from __future__ import annotations
+
+import unittest
+from pathlib import Path
+
+from analysis_sandbox import AnalysisSandbox, SandboxViolation
+from research_planner import ResearchPlanner, clarification_for_question
+from skill_executor import SkillRegistry
+
+
+SKILLS = Path(__file__).resolve().parent / "skills"
+
+
+class ResearchRuntimeTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.registry = SkillRegistry(SKILLS)
+        cls.planner = ResearchPlanner(cls.registry)
+
+    def test_synthesis_question_builds_bounded_multi_skill_plan(self):
+        plan = self.planner.plan("综合说明BCR-ABL1目前有哪些研究支持")
+        self.assertIsNotNone(plan)
+        self.assertEqual(plan.entity_id, "BCR|ABL1")
+        self.assertGreaterEqual(len(plan.steps), 2)
+        self.assertLessEqual(len(plan.steps), 4)
+        self.assertEqual({step.skill for step in plan.steps}, {"research-brief", "literature-claim-search"})
+
+    def test_plain_literature_lookup_does_not_trigger_multi_step_plan(self):
+        self.assertIsNone(self.planner.plan("BCR-ABL1有哪些文献记录？"))
+
+    def test_ambiguous_scope_requests_clarification(self):
+        prompt = clarification_for_question("目前知识图谱有哪些基因对？", "zh")
+        self.assertIn("口径", prompt)
+
+    def test_sandbox_can_compute_over_returned_json(self):
+        outcome = AnalysisSandbox().run(
+            "values = [row.get('value', 0) for row in data]\nresult = {'total': sum(values), 'top': max(values)}",
+            [{"value": 2}, {"value": 5}],
+        )
+        self.assertEqual(outcome.result, {"total": 7, "top": 5})
+
+    def test_sandbox_rejects_import_and_file_access(self):
+        with self.assertRaises(SandboxViolation):
+            AnalysisSandbox().run("import os\nresult = os.listdir('.')", [])
+        with self.assertRaises(SandboxViolation):
+            AnalysisSandbox().run("result = open('secret').read()", [])
+
+
+if __name__ == "__main__":
+    unittest.main()

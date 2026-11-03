@@ -5,6 +5,12 @@ Reviewed Skills remain the preferred path. When `NL2SQL_ENABLED=true`, questions
 that do not match a Skill may use the guarded NL2SQL fallback described in
 `NL2SQL_SECURITY.md`; this is not unrestricted database access.
 
+Research synthesis questions can use the bounded multi-Skill planner described
+in `RESEARCH_AGENT_ARCHITECTURE.md`. Typed literature claims, declarative
+read-only aggregates, denominator clarification and an optional disabled-by-
+default JSON analysis sandbox extend question coverage without exposing raw
+SQLite, shell, filesystem or network access to the model.
+
 Schema 1.3 adds transparent component-wise evidence profiles for gene pairs,
 breakpoints and isoforms. The reviewed `evidence-summary` Skill reports
 recurrence breadth, reconstructed FFPM, normal-background state, sequence

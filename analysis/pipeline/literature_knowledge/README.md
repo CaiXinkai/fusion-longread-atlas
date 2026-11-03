@@ -2,7 +2,9 @@
 
 该模块用 Nextflow 管理“检索 → 元数据整理 → 合法全文获取 → 文档解析 → 实体/关系抽取 → SQLite 建库 → 来源和许可审计”。它与现有长读长观测数据库分离，避免把文献报道误当成样本证据。
 
-主要输出包括 `articles.jsonl`、`acquisition_manifest.jsonl`、`parsed_articles.jsonl`、`entities.jsonl`、`relations.jsonl`、独立的 `literature_knowledge.sqlite`、兼容现有 Step 16 的 `fusion_annotations.tsv`，以及溯源和验证报告。所有关系都保存文章、证据原句、提取器版本和置信度；结果表示“文中提及/报道”，不表示致病性或因果性。
+主要输出包括 `articles.jsonl`、`acquisition_manifest.jsonl`、`parsed_articles.jsonl`、`entities.jsonl`、`relations.jsonl`、`claims.jsonl`、独立的 `literature_knowledge.sqlite`、兼容现有 Step 16 的 `fusion_annotations.tsv`，以及溯源和验证报告。所有关系和 Claim 都保存文章、证据原句、提取器版本和置信度；结果表示“文中提及/候选主张”，不表示致病性或因果性。
+
+`literature_claim` 在原始 mention 上增加 polarity、certainty、discourse role 和 evidence type。规则输出始终是 `CANDIDATE`；只有人工审核接受后才能导出为核心库 `LITERATURE_CLAIM`。
 
 ## 环境与离线验收
 
@@ -43,3 +45,19 @@ API 通过 `GET /api/v1/literature/{gene_pair_id}` 返回有界的文献原句�
 许可、来源版本和审核状态。`agent_backend/skills/literature-evidence` 为自然语言
 问题提供对应 Skill，例如“BCR-ABL1 有哪些文献证据？”。自动保留记录必须显示为
 `AUTO_KEEP_MENTION`，不得解释为人工确认、功能验证、致病性或临床证据。
+
+## Claim 审核
+
+```bash
+python analysis/pipeline/literature_knowledge/bin/export_claim_review_queue.py \
+  --database results/fusion-literature/literature_knowledge.sqlite \
+  --output results/fusion-literature/claim_review.tsv
+
+# 人工填写 review_status=HUMAN_ACCEPT/HUMAN_REJECT 后：
+python analysis/pipeline/literature_knowledge/bin/export_reviewed_claims.py \
+  --input results/fusion-literature/claim_review.tsv \
+  --output results/fusion-literature/reviewed_claim_annotations.tsv
+```
+
+审核后的 TSV 继续使用 `analysis/pipeline/core/16_import_external_annotations.py`
+导入数据库副本，并使用新的 `source_id` 和版本号。

@@ -761,6 +761,222 @@ class ReadOnlyRepository:
             },
         }, release
 
+    @staticmethod
+    def _claim_from_mention(mention: dict[str, Any]) -> dict[str, Any]:
+        """Normalize legacy LITERATURE_MENTION JSON into a conservative claim view."""
+        sentence = str(mention.get("sentence") or "")
+        lower = sentence.lower()
+        flags = {item for item in str(mention.get("automatic_flags") or "").split("|") if item}
+        polarity = "NEGATED" if any(token in lower for token in (
+            " no ", " not ", "without ", "negative for", "failed to detect", "absence of",
+        )) else "AFFIRMED"
+        certainty = "UNCERTAIN" if any(token in lower for token in (
+            " may ", " might ", " could ", "possibly", "suggest", "potential", "putative",
+        )) else "HIGH"
+        functional = any(token in lower for token in (
+            "knockdown", "knockout", "overexpress", "silenc", "rescue", "proliferation",
+            "migration", "invasion", "colony formation", "tumor growth", "tumour growth",
+        ))
+        clinical = any(token in lower for token in (
+            "response", "resistan", "sensitive", "inhibitor", "treatment", "therapy", "survival", "prognos",
+        ))
+        computational = any(token in lower for token in (
+            "predicted", "in silico", "algorithm", "bioinformatic", "computational",
+        ))
+        detected = any(token in lower for token in (
+            "detected", "confirmed", "identified", "harbor", "harbour", "positive", "presence of",
+        ))
+        if functional:
+            evidence_type = "FUNCTIONAL_ASSAY"
+        elif clinical:
+            evidence_type = "CLINICAL_ASSOCIATION"
+        elif computational:
+            evidence_type = "COMPUTATIONAL_PREDICTION"
+        elif detected:
+            evidence_type = "SAMPLE_DETECTION"
+        else:
+            evidence_type = "LITERATURE_MENTION"
+        if "METHOD_OR_DIAGNOSTIC" in flags or any(token in lower for token in ("pcr", "sequencing", "molecular testing", " fish ")):
+            discourse_role = "METHOD"
+        elif any(token in lower for token in ("has been reported", "previously", "known as", "is a ")):
+            discourse_role = "BACKGROUND"
+        else:
+            discourse_role = "AUTHOR_RESULT"
+        return {
+            **mention,
+            "claim": {
+                "predicate": {
+                    "FUNCTIONAL_ASSAY": "ASSOCIATED_WITH_FUNCTION",
+                    "CLINICAL_ASSOCIATION": "ASSOCIATED_WITH_CLINICAL_CONTEXT",
+                    "COMPUTATIONAL_PREDICTION": "PREDICTED_IN",
+                    "SAMPLE_DETECTION": "DETECTED_IN",
+                    "LITERATURE_MENTION": "MENTIONED_IN",
+                }[evidence_type],
+                "polarity": polarity,
+                "certainty": certainty,
+                "discourse_role": discourse_role,
+                "evidence_type": evidence_type,
+                "review_status": mention.get("review_decision") or "UNREVIEWED",
+                "classification_source": "legacy-mention-conservative-view-1.0.0",
+            },
+        }
+
+    def literature_claims(
+        self,
+        gene_pair_id: str,
+        evidence_types: list[str] | None = None,
+        polarity: str | None = None,
+        limit: int = 25,
+    ) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+        """Return typed claim candidates while preserving each source mention."""
+        result, release = self.literature_mentions(gene_pair_id, 100)
+        if result is None:
+            return None, release
+        allowed_types = set(evidence_types or [])
+        curated = []
+        with self.connect() as db:
+            rows = self.rows(db.execute(
+                "SELECT a.annotation_value,a.evidence_level,a.source_record_id,"
+                "s.source_id,s.source_name,s.source_version,s.source_url,s.source_license,s.retrieved_at "
+                "FROM entity_annotation a JOIN annotation_source s ON s.source_id=a.source_id "
+                "WHERE a.entity_type='gene_pair' AND a.entity_id=? COLLATE NOCASE "
+                "AND a.annotation_type='LITERATURE_CLAIM' ORDER BY a.source_record_id,a.annotation_id LIMIT 100",
+                (result["gene_pair"]["gene_pair_id"],),
+            ))
+        for row in rows:
+            raw = row.pop("annotation_value", "")
+            try:
+                payload = json.loads(raw)
+            except (TypeError, json.JSONDecodeError):
+                payload = {"raw_annotation_value": raw}
+            typed = {
+                key: payload.get(key) for key in (
+                    "predicate", "polarity", "certainty", "discourse_role", "evidence_type", "review_status",
+                )
+            }
+            typed["classification_source"] = "reviewed-literature-claim"
+            curated.append({
+                **payload, **row, "sentence": payload.get("evidence_sentence", ""), "claim": typed,
+            })
+        candidates = curated or [self._claim_from_mention(mention) for mention in result["mentions"]]
+        claims = []
+        for claim in candidates:
+            typed = claim["claim"]
+            if allowed_types and typed["evidence_type"] not in allowed_types:
+                continue
+            if polarity and typed["polarity"] != polarity:
+                continue
+            claims.append(claim)
+        by_type: dict[str, int] = {}
+        by_role: dict[str, int] = {}
+        for item in claims:
+            typed = item["claim"]
+            by_type[typed["evidence_type"]] = by_type.get(typed["evidence_type"], 0) + 1
+            by_role[typed["discourse_role"]] = by_role.get(typed["discourse_role"], 0) + 1
+        limit = max(1, min(int(limit), 100))
+        return {
+            "gene_pair": result["gene_pair"],
+            "candidate_count": len(claims),
+            "counts_by_evidence_type": by_type,
+            "counts_by_discourse_role": by_role,
+            "claims": claims[:limit],
+            "scope": {
+                "returned": min(len(claims), limit), "limit": limit,
+                "truncated": len(claims) > limit,
+                "classification_status": "CANDIDATE_REQUIRES_REVIEW",
+            },
+        }, release
+
+    def gene_pair_evidence_brief(
+        self, gene_pair_id: str, claim_limit: int = 25
+    ) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+        atlas, release = self.gene_pair_research_brief(gene_pair_id)
+        if atlas is None:
+            return None, release
+        claims, _ = self.literature_claims(gene_pair_id, limit=claim_limit)
+        return {
+            "identity": atlas.get("identity", {}),
+            "atlas": atlas,
+            "literature": claims or {
+                "candidate_count": 0, "counts_by_evidence_type": {},
+                "counts_by_discourse_role": {}, "claims": [],
+            },
+            "synthesis_contract": {
+                "separate_observation_from_claim": True,
+                "report_conflicts": True,
+                "require_source_sentence": True,
+                "candidate_claims_require_review": True,
+            },
+        }, release
+
+    def semantic_aggregate(
+        self,
+        entity_level: str,
+        group_by: list[str],
+        metrics: list[str],
+        filters: dict[str, str | int | float],
+        limit: int = 20,
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        """Execute a small declarative analytics DSL without accepting SQL."""
+        specs = {
+            "gene_pair": ("gene_pair_sample_call", "gene_pair", "gene_pair_id"),
+            "breakpoint": ("breakpoint_sample_call", "breakpoint", "breakpoint_id"),
+            "isoform": ("isoform_sample_call", "isoform", "isoform_id"),
+        }
+        if entity_level not in specs:
+            raise ValueError("Unsupported semantic entity level")
+        calls, entity_table, identifier = specs[entity_level]
+        dimensions = {
+            "cancer": "s.cancer", "cell_line": "s.cell_line", "project": "s.project",
+            "platform": "s.platform", "cohort": "s.cohort",
+        }
+        if entity_level == "isoform":
+            dimensions["splice_type"] = "e.splice_type"
+        metric_sql = {
+            "count_entities": f"COUNT(DISTINCT e.{identifier})",
+            "count_samples": "COUNT(DISTINCT c.sample_id)",
+            "count_cell_lines": "COUNT(DISTINCT CASE WHEN COALESCE(s.cell_line,'')<>'' THEN s.cell_line END)",
+            "sum_supporting_reads": "COALESCE(SUM(c.sample_support_reads),0)",
+            "mean_reconstructed_ffpm": "ROUND(AVG(CASE WHEN s.mapped_reads>0 THEN c.sample_support_reads*1000000.0/s.mapped_reads END),6)",
+        }
+        if not metrics or any(metric not in metric_sql for metric in metrics):
+            raise ValueError("Unsupported or empty semantic metric list")
+        if len(group_by) > 2 or any(item not in dimensions for item in group_by):
+            raise ValueError("Unsupported semantic grouping")
+        allowed_filters = {"cancer", "cell_line", "project", "platform", "cohort", "splice_type"}
+        if set(filters) - allowed_filters:
+            raise ValueError("Unsupported semantic filter")
+        clauses = []
+        parameters: list[Any] = []
+        for key, value in filters.items():
+            if key not in dimensions:
+                raise ValueError("Filter is unavailable for this entity level")
+            clauses.append(f"{dimensions[key]} = ? COLLATE NOCASE")
+            parameters.append(value)
+        dimension_select = [f"{dimensions[item]} AS {item}" for item in group_by]
+        metric_select = [f"{metric_sql[item]} AS {item}" for item in metrics]
+        select = ",".join([*dimension_select, *metric_select])
+        where = " AND ".join(clauses) if clauses else "1=1"
+        grouping = " GROUP BY " + ",".join(dimensions[item] for item in group_by) if group_by else ""
+        order_metric = metrics[0]
+        limit = max(1, min(int(limit), 100))
+        query = (
+            f"SELECT {select} FROM {calls} c JOIN sample s ON s.sample_id=c.sample_id "
+            f"JOIN {entity_table} e ON e.{identifier}=c.{identifier} WHERE {where}{grouping} "
+            f"ORDER BY {order_metric} DESC LIMIT ?"
+        )
+        with self.connect() as db:
+            rows = self.rows(db.execute(query, [*parameters, limit]))
+            release = self.release(db)
+        return {
+            "rows": rows,
+            "query_plan": {
+                "entity_level": entity_level, "group_by": group_by,
+                "metrics": metrics, "filters": filters, "limit": limit,
+                "ordering": {"metric": order_metric, "direction": "descending"},
+            },
+        }, release
+
     def rank_cell_line_isoforms(
         self, cell_line: str, metric: str = "pooled_ffpm", limit: int = 10
     ) -> tuple[list[dict[str, Any]], dict[str, Any]]:

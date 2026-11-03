@@ -28,6 +28,12 @@ CREATE TABLE mention(mention_id TEXT PRIMARY KEY, article_id TEXT NOT NULL REFER
 CREATE TABLE relation(relation_id TEXT PRIMARY KEY, article_id TEXT NOT NULL REFERENCES article(article_id),
  subject_id TEXT NOT NULL REFERENCES entity(entity_id), predicate TEXT NOT NULL, object_id TEXT NOT NULL REFERENCES entity(entity_id),
  sentence TEXT NOT NULL, extractor TEXT NOT NULL, confidence REAL NOT NULL CHECK(confidence BETWEEN 0 AND 1));
+CREATE TABLE literature_claim(claim_id TEXT PRIMARY KEY, article_id TEXT NOT NULL REFERENCES article(article_id),
+ subject_type TEXT NOT NULL,subject_id TEXT NOT NULL,predicate TEXT NOT NULL,object_type TEXT,object_id TEXT,object_text TEXT,
+ polarity TEXT NOT NULL,certainty TEXT NOT NULL,discourse_role TEXT NOT NULL,evidence_type TEXT NOT NULL,
+ cancer_type TEXT,cell_line TEXT,sample_context TEXT,assay_method TEXT,validation_method TEXT,section_name TEXT,
+ evidence_sentence TEXT NOT NULL,evidence_paragraph TEXT,extractor_name TEXT NOT NULL,extractor_version TEXT NOT NULL,
+ extractor_confidence REAL,review_status TEXT NOT NULL,reviewer_comment TEXT);
 CREATE TABLE provenance_activity(activity_id TEXT PRIMARY KEY, activity_type TEXT NOT NULL, started_at TEXT,
  ended_at TEXT, agent TEXT NOT NULL, parameters_json TEXT NOT NULL, source_url TEXT, record_count INTEGER);
 CREATE TABLE knowledge_release(release_id TEXT PRIMARY KEY, created_at TEXT NOT NULL, query TEXT NOT NULL,
@@ -35,6 +41,8 @@ CREATE TABLE knowledge_release(release_id TEXT PRIMARY KEY, created_at TEXT NOT 
 CREATE INDEX idx_article_doi ON article(doi); CREATE INDEX idx_mention_article ON mention(article_id);
 CREATE INDEX idx_mention_entity ON mention(entity_id); CREATE INDEX idx_relation_article ON relation(article_id);
 CREATE INDEX idx_relation_subject ON relation(subject_id, predicate); CREATE INDEX idx_relation_object ON relation(object_id, predicate);
+CREATE INDEX idx_claim_subject ON literature_claim(subject_id,evidence_type,polarity);
+CREATE INDEX idx_claim_article ON literature_claim(article_id);
 CREATE VIEW v_evidence_edge AS SELECT r.relation_id,r.subject_id,r.predicate,r.object_id,r.confidence,
  r.article_id,a.doi,a.pmid,a.pmcid,a.title,a.license,r.sentence,r.extractor FROM relation r JOIN article a USING(article_id);
 """
@@ -42,13 +50,14 @@ CREATE VIEW v_evidence_edge AS SELECT r.relation_id,r.subject_id,r.predicate,r.o
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    for name in ("articles","events","manifest","parsed","entities","mentions","relations"):
+    for name in ("articles","events","manifest","parsed","entities","mentions","relations","claims"):
         ap.add_argument(f"--{name}", type=Path, required=True)
     ap.add_argument("--query", required=True); ap.add_argument("--database", type=Path, required=True)
     ap.add_argument("--annotations", type=Path, required=True); ap.add_argument("--provenance", type=Path, required=True); args = ap.parse_args()
     if args.database.exists(): args.database.unlink()
     articles = read_jsonl(args.articles); manifests = read_jsonl(args.manifest); parsed = read_jsonl(args.parsed)
     entities = read_jsonl(args.entities); mentions = read_jsonl(args.mentions); relations = read_jsonl(args.relations)
+    claims = read_jsonl(args.claims)
     db = sqlite3.connect(args.database)
     try:
         db.executescript(SCHEMA)
@@ -65,10 +74,18 @@ def main() -> int:
                 db.execute("INSERT INTO mention VALUES (?,?,?,?,?,?,?,?,?)", (x["mention_id"],x["article_id"],x["entity_id"],x["surface_text"],x.get("start"),x.get("end"),x["sentence"],x["extractor"],x["confidence"]))
             for x in relations:
                 db.execute("INSERT INTO relation VALUES (?,?,?,?,?,?,?,?)", (x["relation_id"],x["article_id"],x["subject_id"],x["predicate"],x["object_id"],x["sentence"],x["extractor"],x["confidence"]))
+            claim_columns = (
+                "claim_id","article_id","subject_type","subject_id","predicate","object_type","object_id","object_text",
+                "polarity","certainty","discourse_role","evidence_type","cancer_type","cell_line","sample_context",
+                "assay_method","validation_method","section_name","evidence_sentence","evidence_paragraph","extractor_name",
+                "extractor_version","extractor_confidence","review_status","reviewer_comment",
+            )
+            for x in claims:
+                db.execute("INSERT INTO literature_claim VALUES (" + ",".join("?" for _ in claim_columns) + ")", tuple(x.get(c) for c in claim_columns))
             for x in read_jsonl(args.events):
                 db.execute("INSERT INTO provenance_activity VALUES (?,?,?,?,?,?,?,?)", (x["activity_id"],x["activity_type"],x.get("started_at"),x.get("ended_at"),x.get("agent","unknown"),json.dumps({"query":x.get("query")},ensure_ascii=False),x.get("source_url"),x.get("record_count")))
-            fingerprints = {p.name: sha256_file(p) for p in (args.articles,args.manifest,args.parsed,args.entities,args.mentions,args.relations)}
-            db.execute("INSERT INTO knowledge_release VALUES (?,?,?,?,?)", (stable_id("release",args.query,*fingerprints.values()),utc_now(),args.query,"0.1.0",json.dumps(fingerprints,sort_keys=True)))
+            fingerprints = {p.name: sha256_file(p) for p in (args.articles,args.manifest,args.parsed,args.entities,args.mentions,args.relations,args.claims)}
+            db.execute("INSERT INTO knowledge_release VALUES (?,?,?,?,?)", (stable_id("release",args.query,*fingerprints.values()),utc_now(),args.query,"0.2.0",json.dumps(fingerprints,sort_keys=True)))
     finally: db.close()
     entity_map = {x["entity_id"]: x for x in entities}; article_map = {x["article_id"]: x for x in articles}
     with args.annotations.open("w",encoding="utf-8",newline="") as handle:
@@ -81,8 +98,8 @@ def main() -> int:
                 record = ("gene_pair",subject["label"],r["predicate"],obj["label"],"REPORTED",article.get("doi") or article.get("pmid") or article["article_id"])
                 if record not in exported:
                     out.writerow(dict(zip(fields, record))); exported.add(record)
-    prov = {"generated_at":utc_now(),"query":args.query,"schema_version":"0.1.0","inputs":fingerprints,
-            "counts":{"articles":len(articles),"entities":len(entities),"mentions":len(mentions),"relations":len(relations)},
+    prov = {"generated_at":utc_now(),"query":args.query,"schema_version":"0.2.0","inputs":fingerprints,
+            "counts":{"articles":len(articles),"entities":len(entities),"mentions":len(mentions),"relations":len(relations),"claims":len(claims)},
             "policy":"Full text is acquired only from declared open-access endpoints; metadata/abstract records remain traceable when full text is unavailable."}
     args.provenance.write_text(json.dumps(prov,ensure_ascii=False,indent=2),encoding="utf-8")
     print(json.dumps(prov["counts"])); return 0
