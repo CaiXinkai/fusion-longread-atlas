@@ -7,6 +7,8 @@ from hermes_runtime import HermesFusionAgent, HermesPlanner, RuntimeAction, publ
 from skill_executor import SkillExecutor, SkillRegistry
 from local_service_url import validate_loopback_http_url
 from skill_llm import OllamaUnavailable
+from research_orchestrator import ResearchExecution, synthesize_research_execution
+from research_planner import ResearchPlan
 
 
 SKILLS = Path(__file__).resolve().parent / "skills"
@@ -110,7 +112,34 @@ class HermesRuntimeTests(unittest.TestCase):
         turn = agent.handle("综合说明BCR-ABL1目前有哪些研究支持", "zh")
         self.assertEqual(turn.tools_used, ["research-brief", "literature-claim-search"])
         self.assertIn("多来源研究简报", turn.answer)
-        self.assertIn("结论边界", turn.answer)
+        self.assertIn("如何解读", turn.answer)
+
+    def test_chinese_brief_hides_internal_keys_and_answers_consistency(self):
+        plan = ResearchPlan("synthesize_evidence", "gene_pair", "BCR|ABL1")
+        execution = ResearchExecution(plan, {
+            "research-brief": {"data": {
+                "identity": {"fusion_name": "BCR--ABL1"},
+                "evidence_profile": {"evidence_tier": "OBSERVATIONAL_TIER_B", "cancer_sample_count": 5, "cancer_cell_line_count": 1},
+                "structural_summary": {"breakpoint_count": 1, "isoform_count": 3},
+                "cancer_contexts": [{"cancer": "LCML"}],
+                "normal_background": [{"evidence_status": "NOT_DETECTED_IN_TESTED_NORMAL_DATA", "isoform_count": 3}],
+            }},
+            "literature-claim-search": {"data": {
+                "candidate_count": 2,
+                "counts_by_evidence_type": {"SAMPLE_DETECTION": 1, "FUNCTIONAL_ASSAY": 1},
+                "counts_by_discourse_role": {"AUTHOR_RESULT": 2},
+                "claims": [
+                    {"doi": "10.1/a", "sentence": "Detected in a sample.", "claim": {"evidence_type": "SAMPLE_DETECTION", "discourse_role": "AUTHOR_RESULT", "polarity": "AFFIRMED"}},
+                    {"doi": "10.1/b", "sentence": "Functional result.", "claim": {"evidence_type": "FUNCTIONAL_ASSAY", "discourse_role": "AUTHOR_RESULT", "polarity": "AFFIRMED"}},
+                ],
+            }},
+        }, [])
+        answer = synthesize_research_execution(execution, "zh")
+        self.assertIn("总体判断", answer)
+        self.assertIn("方向上暂未看到直接冲突", answer)
+        self.assertIn("功能实验候选", answer)
+        self.assertNotIn("OBSERVATIONAL_TIER_B", answer)
+        self.assertNotIn("{'SAMPLE_DETECTION'", answer)
 
 
 if __name__ == "__main__":
