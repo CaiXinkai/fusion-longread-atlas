@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 from typing import Any
 
 from research_planner import ResearchPlan
@@ -32,18 +33,81 @@ class ResearchOrchestrator:
         return ResearchExecution(plan, outputs, records)
 
 
-def _claim_lines(claims: list[dict[str, Any]], limit: int = 8) -> list[str]:
+ZH_EVIDENCE_TYPE = {
+    "SAMPLE_DETECTION": "样本检测",
+    "FUNCTIONAL_ASSAY": "功能实验候选",
+    "CLINICAL_ASSOCIATION": "临床关联候选",
+    "COMPUTATIONAL_PREDICTION": "计算预测",
+    "LITERATURE_MENTION": "一般文献提及",
+    "METHOD": "方法描述",
+    "UNCLASSIFIED": "未分类",
+}
+ZH_ROLE = {"AUTHOR_RESULT": "作者结果", "METHOD": "方法", "BACKGROUND": "研究背景", "UNKNOWN": "未判定"}
+ZH_TIER = {
+    "OBSERVATIONAL_TIER_A": "A级观察证据（跨癌种观测）",
+    "OBSERVATIONAL_TIER_B": "B级观察证据（重复样本或细胞系观测）",
+    "OBSERVATIONAL_TIER_C": "C级观察证据（单一样本背景）",
+    "OBSERVATIONAL_LIMITED": "信息不完整的观察证据",
+}
+ZH_NORMAL = {
+    "DETECTED_EXACT_ISOFORM": "检测到完全匹配的正常组织异构体",
+    "RELATED_EVIDENCE_ONLY": "仅有相关正常背景证据",
+    "NOT_DETECTED_IN_TESTED_NORMAL_DATA": "在已测试正常数据中未检出",
+    "UNTESTED": "尚未评估正常背景",
+}
+
+
+def _clean_sentence(value: Any) -> str:
+    return re.sub(r"<[^>]+>", "", str(value or "")).strip()
+
+
+def _representative_claims(claims: list[dict[str, Any]], limit: int = 6) -> list[dict[str, Any]]:
+    """Prefer evidence diversity over the first N database rows."""
+    priorities = (
+        ("SAMPLE_DETECTION", "AUTHOR_RESULT"),
+        ("SAMPLE_DETECTION", "METHOD"),
+        ("FUNCTIONAL_ASSAY", "AUTHOR_RESULT"),
+        ("CLINICAL_ASSOCIATION", "AUTHOR_RESULT"),
+        ("LITERATURE_MENTION", "BACKGROUND"),
+        ("LITERATURE_MENTION", "AUTHOR_RESULT"),
+    )
+    chosen: list[dict[str, Any]] = []
+    used: set[int] = set()
+    for evidence_type, role in priorities:
+        for index, item in enumerate(claims):
+            typed = item.get("claim", {})
+            if index not in used and typed.get("evidence_type") == evidence_type and typed.get("discourse_role") == role:
+                chosen.append(item)
+                used.add(index)
+                break
+        if len(chosen) >= limit:
+            return chosen
+    for index, item in enumerate(claims):
+        if index not in used:
+            chosen.append(item)
+        if len(chosen) >= limit:
+            break
+    return chosen
+
+
+def _claim_lines(claims: list[dict[str, Any]], language: str, limit: int = 6) -> list[str]:
     lines = []
-    for index, item in enumerate(claims[:limit], 1):
+    for index, item in enumerate(_representative_claims(claims, limit), 1):
         typed = item.get("claim", {})
         source = item.get("doi") or item.get("pmid") or item.get("source_record_id") or "unknown source"
-        sentence = str(item.get("sentence") or "").strip()
-        lines.append(
-            f"{index}. [{typed.get('evidence_type', 'UNCLASSIFIED')}/"
-            f"{typed.get('discourse_role', 'UNKNOWN')}/"
-            f"{typed.get('polarity', 'UNKNOWN')}] {source}: {sentence}"
-        )
+        sentence = _clean_sentence(item.get("sentence"))
+        if language == "zh":
+            evidence_label = ZH_EVIDENCE_TYPE.get(typed.get("evidence_type"), "其他证据候选")
+            role_label = ZH_ROLE.get(typed.get("discourse_role"), "未判定")
+            lines.append(f"{index}. {evidence_label}｜{role_label}｜来源 {source}\n   {sentence}")
+        else:
+            lines.append(f"{index}. {typed.get('evidence_type', 'UNCLASSIFIED')} | {typed.get('discourse_role', 'UNKNOWN')} | {source}\n   {sentence}")
     return lines
+
+
+def _zh_counts(counts: dict[str, Any], labels: dict[str, str]) -> str:
+    rendered = [f"{labels.get(key, key)} {value} 条" for key, value in counts.items() if value]
+    return "；".join(rendered) if rendered else "无可分类记录"
 
 
 def synthesize_research_execution(execution: ResearchExecution, language: str) -> str:
@@ -68,7 +132,7 @@ def synthesize_research_execution(execution: ResearchExecution, language: str) -
         for item in claims
         if item.get("doi") or item.get("pmid") or item.get("source_record_id")
     }
-    claim_details = _claim_lines(claims)
+    claim_details = _claim_lines(claims, language)
     if language != "zh":
         return (
             f"Research brief for {label}\n\n"
@@ -81,18 +145,43 @@ def synthesize_research_execution(execution: ResearchExecution, language: str) -
             + "\n\nInterpretation boundary: atlas observations and literature claims are separate. Rule-derived claims require source review; counts do not establish mechanism, pathogenicity, prevalence, or clinical actionability."
         )
     context_text = "、".join(str(item.get("cancer")) for item in contexts[:5] if item.get("cancer")) or "当前返回结果未提供"
-    normal_text = "、".join(
-        f"{item.get('evidence_status')}={item.get('isoform_count')}" for item in normal
-    ) or "未注释"
+    normal_text = "；".join(
+        f"{ZH_NORMAL.get(item.get('evidence_status'), item.get('evidence_status'))} {item.get('isoform_count')} 个异构体"
+        for item in normal
+    ) or "当前没有正常背景注释"
+    evidence_type_text = _zh_counts(counts, ZH_EVIDENCE_TYPE)
+    role_text = _zh_counts(role_counts, ZH_ROLE)
+    tier_text = ZH_TIER.get(evidence.get("evidence_tier"), "当前无法分级")
+    if negated:
+        consistency = (
+            f"返回记录中同时存在 {affirmed} 条肯定候选和 {negated} 条否定候选，存在表面分歧；"
+            "需要回到原文核对研究对象、实验条件和结局指标后才能判断是否真正矛盾。"
+        )
+    elif affirmed:
+        consistency = (
+            f"返回记录中有 {affirmed} 条肯定候选，未检出明确否定候选，方向上暂未看到直接冲突。"
+            "但多数记录属于一般提及、方法或样本检测，不能据此认定功能机制已经获得一致验证。"
+        )
+    else:
+        consistency = "当前返回结果不足以判断研究结论是否一致。"
     return (
-        f"{label} 多来源研究简报\n\n"
-        f"一、Atlas观测\n观测等级={evidence.get('evidence_tier', '不可用')}；"
-        f"癌症样本={evidence.get('cancer_sample_count', 0)}，细胞系={evidence.get('cancer_cell_line_count', 0)}，"
-        f"breakpoint={structure.get('breakpoint_count', 0)}，isoform={structure.get('isoform_count', 0)}。"
-        f"数据库癌种背景：{context_text}；正常背景：{normal_text}。\n\n"
-        f"二、导入文献Claim\n当前返回 {literature.get('candidate_count', 0)} 条分类候选，涉及 {len(sources)} 个返回来源。"
-        f"按证据类型：{counts}；按话语角色：{role_counts}；肯定={affirmed}，否定={negated}，不确定={uncertain}。\n\n"
-        "三、代表性可核查原句\n" + ("\n".join(claim_details) or "未返回可分类的文献Claim。")
-        + "\n\n四、结论边界\nAtlas样本观测与文献Claim已分开报告。规则分类仅用于候选整理，"
-        "在原文审核前不能升级成功能、机制、致病性或临床证据；当前计数也不是人群患病率。"
+        f"{label}：多来源研究简报\n\n"
+        f"总体判断\n{consistency}\n\n"
+        f"1. 图谱中的观测证据\n"
+        f"当前为{tier_text}：在 {evidence.get('cancer_sample_count', 0)} 个癌症样本、"
+        f"{evidence.get('cancer_cell_line_count', 0)} 个细胞系中观测到，共整理为 "
+        f"{structure.get('breakpoint_count', 0)} 个融合断点和 {structure.get('isoform_count', 0)} 个融合转录本异构体。"
+        f"涉及的数据库癌种背景为 {context_text}。正常背景方面，{normal_text}；"
+        "“未检出”仅限已纳入的正常数据，不能证明癌症特异性。\n\n"
+        f"2. 文献证据构成\n"
+        f"本次返回 {literature.get('candidate_count', 0)} 条自动分类候选，来自 {len(sources)} 个不同文献来源。\n"
+        f"• 按内容：{evidence_type_text}。\n"
+        f"• 按句子在论文中的作用：{role_text}。\n"
+        f"• 方向性：肯定候选 {affirmed} 条，否定候选 {negated} 条，明确标记为不确定 {uncertain} 条。\n\n"
+        "3. 代表性原文证据\n" + ("\n".join(claim_details) or "当前未返回可分类的文献证据。")
+        + "\n\n4. 如何解读\n"
+        "这些文献记录目前仍是规则自动分类的待审核候选。样本中检出融合、论文背景提及融合、"
+        "临床相关性描述和功能实验属于不同证据层级，不能合并为同一种“研究支持”。"
+        "只有回看全文中的实验设计、对照、样本和结果后，功能实验候选才能升级为经审核的功能或机制证据。"
     )
+
