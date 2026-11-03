@@ -90,6 +90,7 @@ class SkillModelTests(unittest.TestCase):
             "数据库中有多少个 gene pair 和 isoform？": "atlas-overview",
             "Give me an overview of the atlas": "atlas-overview",
             "EML4-ALK 在数据库里吗？": "search-fusions",
+            "BCR-ABL1 有哪些文献记录？": "literature-evidence",
             "高置信融合是否代表致癌？": "methodology",
             "正常证据中的未检出是什么意思？": "methodology",
             "What does absence from tested normal data mean?": "methodology",
@@ -172,6 +173,27 @@ class SkillModelTests(unittest.TestCase):
         self.assertIn("OBSERVATIONAL_TIER_B", answer)
         self.assertIn("450", answer)
         self.assertIn("不是致病性", answer)
+        self.assertEqual(client.calls, [])
+
+    def test_literature_evidence_has_bounded_answer_without_model(self):
+        client = FakeClient([])
+        model = SkillModel(self.registry, client)
+        plan = model.plan("BCR-ABL1 有哪些文献记录？")
+        output = {"meta": {}, "data": {
+            "gene_pair": {"gene_pair_id": "BCR|ABL1", "fusion_name": "BCR--ABL1"},
+            "mention_count": 143,
+            "distinct_source_record_count": 60,
+            "mentions": [{
+                "doi": "10.1000/example", "title": "Example paper",
+                "sentence": "The BCR::ABL1 fusion was detected.",
+                "review_decision": "AUTO_KEEP_MENTION", "license": "cc-by",
+            }],
+        }}
+        answer = model.answer("文献记录", "zh", plan, output)
+        self.assertEqual(plan.skill, "literature-evidence")
+        self.assertIn("143 条提及", answer)
+        self.assertIn("10.1000/example", answer)
+        self.assertIn("不是存在性", answer)
         self.assertEqual(client.calls, [])
 
     def test_out_of_scope_is_bilingual(self):

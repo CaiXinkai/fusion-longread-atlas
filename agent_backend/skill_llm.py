@@ -19,7 +19,7 @@ DETERMINISTIC_FAST_SKILLS = {
     "cell-line-profile", "splice-landscape", "evidence-quality",
     "cell-line-isoform-ranking", "evidence-summary", "research-brief",
     "compare-cell-lines", "cancer-context",
-    "graph-neighborhood", "annotation-coverage",
+    "graph-neighborhood", "annotation-coverage", "literature-evidence",
 }
 
 
@@ -316,9 +316,9 @@ def fallback_plan(question: str, registry: SkillRegistry) -> SkillPlan:
         "evidence graph", "knowledge graph",
     ))
     literature_intent = any(token in lower for token in (
-        "文献证据", "文献报道", "论文证据", "来源文献", "证据原句",
+        "文献证据", "文献记录", "文献提及", "文献报道", "论文证据", "来源文献", "证据原句",
         "literature evidence", "literature mention", "reported in literature",
-        "source article", "paper evidence",
+        "literature record", "source article", "paper evidence",
     ))
     if "literature-evidence" in available and literature_intent and fusion:
         return SkillPlan(
@@ -481,6 +481,37 @@ def fallback_result_answer(language: str, skill: str, output: dict[str, Any], tr
         if language == "zh":
             return f"当前数据库包含 {counts.get('gene_pair', '未知')} 个 gene pair、{counts.get('breakpoint', '未知')} 个 breakpoint 和 {counts.get('isoform', '未知')} 个 isoform。{suffix}"
         return f"The current release contains {counts.get('gene_pair', 'unknown')} gene pairs, {counts.get('breakpoint', 'unknown')} breakpoints and {counts.get('isoform', 'unknown')} isoforms.{suffix}"
+    if skill == "literature-evidence" and isinstance(data, dict):
+        pair = data.get("gene_pair", {})
+        label = pair.get("fusion_name") or pair.get("gene_pair_id") or "gene pair"
+        mentions = data.get("mentions") or []
+        mention_count = data.get("mention_count", len(mentions))
+        source_count = data.get("distinct_source_record_count", 0)
+        if not mentions:
+            if language == "zh":
+                return f"当前已导入的文献来源中未返回 {label} 的提及记录；这不代表文献或生物学上不存在。{suffix}"
+            return f"No mentions of {label} were returned from the imported literature sources; this is not evidence of literature or biological absence.{suffix}"
+        lines = []
+        for index, item in enumerate(mentions[:10], 1):
+            record = item.get("doi") or item.get("pmid") or item.get("source_record_id") or "unknown source"
+            title = item.get("title") or "untitled"
+            sentence = item.get("sentence") or ""
+            decision = item.get("review_decision") or "UNKNOWN"
+            licence = item.get("license") or item.get("source_license") or "unknown"
+            lines.append(f"{index}. {record} | {title}\n   {sentence}\n   review={decision}; licence={licence}")
+        if language == "zh":
+            return (
+                f"{label} 在当前导入文献中共有 {mention_count} 条提及，来自 {source_count} 个不同来源记录。"
+                f"以下返回 {len(lines)} 条：\n" + "\n".join(lines)
+                + "\nLITERATURE_MENTION 只表示来源句子提及该融合，不是存在性、功能、致病性或临床可操作性证据；AUTO_KEEP_MENTION 是规则过滤而非人工审核。"
+                + suffix
+            )
+        return (
+            f"{label} has {mention_count} imported literature mentions from {source_count} distinct source records; "
+            f"{len(lines)} are returned below:\n" + "\n".join(lines)
+            + "\nLITERATURE_MENTION records a source-sentence mention, not evidence of presence, function, pathogenicity, or clinical actionability; AUTO_KEEP_MENTION is rule-filtered, not human-reviewed."
+            + suffix
+        )
     if skill == "rank-isoforms" and isinstance(data, list) and data:
         top = data[0]
         if language == "zh":
