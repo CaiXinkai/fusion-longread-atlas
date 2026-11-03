@@ -6,6 +6,7 @@ from pathlib import Path
 from hermes_runtime import HermesFusionAgent, HermesPlanner, RuntimeAction, public_trace
 from skill_executor import SkillExecutor, SkillRegistry
 from local_service_url import validate_loopback_http_url
+from skill_llm import OllamaUnavailable
 
 
 SKILLS = Path(__file__).resolve().parent / "skills"
@@ -32,6 +33,11 @@ class FakeExecutor(SkillExecutor):
                   "data": {"gene_pair_id": "BCR|ABL1", "doi": "10.1/example", "value": len(self.calls)}}
         record = ExecutionRecord(execution_id, name, "fake", "completed", 0, 1, 0, 10)
         return SkillExecutionResult(record, output)
+
+
+class UnavailablePlanner(FakePlanner):
+    def next_action(self, question, language, history, observations, calls_remaining):
+        raise OllamaUnavailable("offline")
 
 
 class HermesRuntimeTests(unittest.TestCase):
@@ -98,6 +104,15 @@ class HermesRuntimeTests(unittest.TestCase):
         self.assertNotEqual(turn.answer, "must not be reached")
         self.assertTrue(any(event.error_code == "MODEL_CALL_LIMIT" for event in turn.events))
 
+    def test_research_seed_has_deterministic_evidence_fallback(self):
+        executor = FakeExecutor(self.registry)
+        agent = HermesFusionAgent(self.registry, executor, UnavailablePlanner(self.registry, []))
+        turn = agent.handle("综合说明BCR-ABL1目前有哪些研究支持", "zh")
+        self.assertEqual(turn.tools_used, ["research-brief", "literature-claim-search"])
+        self.assertIn("多来源研究简报", turn.answer)
+        self.assertIn("结论边界", turn.answer)
+
 
 if __name__ == "__main__":
     unittest.main()
+
