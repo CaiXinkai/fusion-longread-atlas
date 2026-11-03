@@ -27,7 +27,7 @@
       connecting:'正在连接…',online:'图谱助手已连接',local:'本地查询模式',offline:'图谱助手未连接',
       error:'Agent 未能安全完成本次请求，请检查服务状态后重试。',
       clear:'清空',download:'下载',you:'你',agent:'图谱助手',
-      request:'请求',skill:'Skill',release:'数据版本',route:'路由',query:'查询',rows:'行数',truncated:'已截断',empty:'数据库未返回记录',
+      request:'请求编号',skill:'查询流程',release:'数据版本',route:'执行方式',query:'查询编号',rows:'结果行数',truncated:'已截断',empty:'数据库未返回记录',
       stages:['正在选择已审核的 Skill','正在加载选中的 Skill','正在查询只读 API','正在生成基于证据的回答'],
       qs:['数据库中有多少个 gene pair 和 isoform？','EML4–ALK 有哪些数据库证据？','重建 FFPM 代表什么？']
     }
@@ -61,9 +61,14 @@
 
   function metadataRows(metadata={}){
     const rows=[];
-    if(metadata.skill)rows.push([copy.skill,metadata.skill]);
+    const friendly={
+      'hermes-runtime':lang==='zh'?'多来源研究流程':'Multi-source research workflow',
+      'iterative-research-agent':lang==='zh'?'多步证据综合':'Iterative evidence synthesis',
+      'deterministic-research-planner':lang==='zh'?'受控研究规划':'Controlled research planning'
+    };
+    if(metadata.skill)rows.push([copy.skill,friendly[metadata.skill]||metadata.skill]);
     if(metadata.request_id)rows.push([copy.request,metadata.request_id]);
-    if(metadata.route_source)rows.push([copy.route,metadata.route_source]);
+    if(metadata.route_source)rows.push([copy.route,friendly[metadata.route_source]||metadata.route_source]);
     if(metadata.evidence?.query_id)rows.push([copy.query,metadata.evidence.query_id]);
     if(Number.isInteger(metadata.evidence?.row_count)){
       const suffix=metadata.evidence.truncated?` · ${copy.truncated}`:'';
@@ -174,3 +179,4 @@
   $('agentInput').addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();$('agentForm').requestSubmit()}});
   health();setInterval(health,30000);
 })();
+
