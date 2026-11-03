@@ -315,6 +315,17 @@ def fallback_plan(question: str, registry: SkillRegistry) -> SkillPlan:
         "证据图谱", "图谱关系", "知识图谱", "graph neighborhood",
         "evidence graph", "knowledge graph",
     ))
+    literature_intent = any(token in lower for token in (
+        "文献证据", "文献报道", "论文证据", "来源文献", "证据原句",
+        "literature evidence", "literature mention", "reported in literature",
+        "source article", "paper evidence",
+    ))
+    if "literature-evidence" in available and literature_intent and fusion:
+        return SkillPlan(
+            "literature-evidence",
+            {"gene_pair_id": f"{fusion.group(1).upper()}|{fusion.group(2).upper()}", "limit": 25},
+            "fallback", "Matched gene-pair literature evidence intent",
+        )
     if "graph-neighborhood" in available and graph_intent and fusion:
         return SkillPlan(
             "graph-neighborhood",

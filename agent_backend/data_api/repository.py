@@ -1,6 +1,7 @@
 """Read-only SQLite repository used only by the internal data API."""
 from __future__ import annotations
 
+import json
 import sqlite3
 import time
 from contextlib import contextmanager
@@ -707,6 +708,57 @@ class ReadOnlyRepository:
             "domain_prediction_status": "NOT_IMPORTED" if not any(
                 row["annotation_type"].lower().startswith("domain") for row in by_type
             ) else "IMPORTED",
+        }, release
+
+    def literature_mentions(
+        self, gene_pair_id: str, limit: int = 25
+    ) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+        """Return bounded, provenance-rich literature mentions for one gene pair."""
+        gene_pair_id = gene_pair_id.strip().replace("--", "|")
+        limit = max(1, min(int(limit), 100))
+        with self.connect() as db:
+            pair = db.execute(
+                "SELECT gene_pair_id,fusion_name,left_gene,right_gene FROM gene_pair "
+                "WHERE gene_pair_id=? COLLATE NOCASE LIMIT 1", (gene_pair_id,),
+            ).fetchone()
+            release = self.release(db)
+            if pair is None:
+                return None, release
+            total = db.execute(
+                "SELECT COUNT(*) FROM entity_annotation WHERE entity_type='gene_pair' "
+                "AND entity_id=? COLLATE NOCASE AND annotation_type='LITERATURE_MENTION'",
+                (pair["gene_pair_id"],),
+            ).fetchone()[0]
+            article_count = db.execute(
+                "SELECT COUNT(DISTINCT source_record_id) FROM entity_annotation "
+                "WHERE entity_type='gene_pair' AND entity_id=? COLLATE NOCASE "
+                "AND annotation_type='LITERATURE_MENTION'",
+                (pair["gene_pair_id"],),
+            ).fetchone()[0]
+            rows = self.rows(db.execute(
+                "SELECT a.annotation_value,a.evidence_level,a.source_record_id,"
+                "s.source_id,s.source_name,s.source_version,s.source_url,s.source_license,s.retrieved_at "
+                "FROM entity_annotation a JOIN annotation_source s ON s.source_id=a.source_id "
+                "WHERE a.entity_type='gene_pair' AND a.entity_id=? COLLATE NOCASE "
+                "AND a.annotation_type='LITERATURE_MENTION' "
+                "ORDER BY a.source_record_id,a.annotation_id LIMIT ?",
+                (pair["gene_pair_id"], limit),
+            ))
+        mentions = []
+        for row in rows:
+            try:
+                evidence = json.loads(row.pop("annotation_value"))
+            except (TypeError, json.JSONDecodeError):
+                evidence = {"raw_annotation_value": row.pop("annotation_value", None)}
+            mentions.append({**evidence, **row})
+        return {
+            "gene_pair": dict(pair), "mention_count": total,
+            "distinct_source_record_count": article_count, "mentions": mentions,
+            "scope": {
+                "annotation_type": "LITERATURE_MENTION",
+                "human_review_required": True,
+                "returned": len(mentions), "limit": limit, "truncated": total > len(mentions),
+            },
         }, release
 
     def rank_cell_line_isoforms(

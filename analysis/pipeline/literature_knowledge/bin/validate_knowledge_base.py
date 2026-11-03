@@ -1,0 +1,31 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse, json, sqlite3
+from pathlib import Path
+
+REQUIRED = {"article","acquisition","parsed_document","entity","mention","relation","provenance_activity","knowledge_release"}
+
+
+def main() -> int:
+    ap=argparse.ArgumentParser(); ap.add_argument("--database",type=Path,required=True); ap.add_argument("--output",type=Path,required=True); ap.add_argument("--fail-on-error",action="store_true"); args=ap.parse_args()
+    db=sqlite3.connect(args.database); errors=[]; warnings=[]
+    try:
+        integrity=db.execute("PRAGMA integrity_check").fetchone()[0]
+        if integrity!="ok": errors.append(f"integrity_check: {integrity}")
+        fk=db.execute("PRAGMA foreign_key_check").fetchall()
+        if fk: errors.append(f"foreign_key_check: {len(fk)} violations")
+        tables={x[0] for x in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if REQUIRED-tables: errors.append("missing tables: "+", ".join(sorted(REQUIRED-tables)))
+        counts={t:db.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in REQUIRED if t in tables}
+        if counts.get("article", 0) == 0: errors.append("knowledge base contains no articles")
+        if counts.get("knowledge_release", 0) != 1: errors.append("expected exactly one knowledge release")
+        no_source=db.execute("SELECT COUNT(*) FROM relation r LEFT JOIN article a USING(article_id) WHERE a.article_id IS NULL").fetchone()[0]
+        if no_source: errors.append(f"relations without article source: {no_source}")
+        unknown_license=db.execute("SELECT COUNT(*) FROM acquisition WHERE status LIKE 'retrieved_open%' AND COALESCE(license,'')='' ").fetchone()[0]
+        if unknown_license: warnings.append(f"retrieved full text with unspecified license: {unknown_license}")
+    finally: db.close()
+    report={"status":"PASS" if not errors else "FAIL","errors":errors,"warnings":warnings,"counts":counts}
+    args.output.write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8"); print(json.dumps(report))
+    return 1 if errors and args.fail_on_error else 0
+if __name__=="__main__": raise SystemExit(main())

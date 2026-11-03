@@ -141,6 +141,17 @@ class ReadOnlyDataApiTests(unittest.TestCase):
         self.assertEqual(isoform.status_code, 200)
         self.assertNotIn('"sequence":', isoform.text)
 
+    def test_literature_endpoint_is_bounded_and_semantically_limited(self):
+        response = self.client.get(
+            f"/api/v1/literature/{self.gene_pair_id}?limit=2", headers=self.headers()
+        )
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertLessEqual(len(payload["data"]["mentions"]), 2)
+        self.assertEqual(payload["data"]["scope"]["annotation_type"], "LITERATURE_MENTION")
+        limits = " ".join(payload["meta"]["evidence_limits"])
+        self.assertIn("not proof", limits)
+
     def test_transparent_evidence_summary_is_component_wise(self):
         response = self.client.get(
             f"/api/v1/evidence/isoform/{self.isoform_ids[0]}", headers=self.headers()

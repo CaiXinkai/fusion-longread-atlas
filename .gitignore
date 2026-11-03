@@ -18,6 +18,9 @@
 !analysis/pipeline/
 !analysis/pipeline/**
 analysis/pipeline/*.zip
+analysis/pipeline/literature_knowledge/*.zip
+analysis/pipeline/literature_knowledge/.fixture-output/
+analysis/pipeline/literature_knowledge/.live-smoke/
 !agent_backend/
 !agent_backend/**
 agent_backend/.venv/

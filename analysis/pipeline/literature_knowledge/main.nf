@@ -1,0 +1,152 @@
+nextflow.enable.dsl=2
+
+params.query           = 'fusion gene OR fusion transcript OR chimeric RNA'
+params.max_results     = 100
+params.outdir          = 'results/literature-knowledge'
+params.email           = ''
+params.mode            = 'live'
+params.fixture_dir     = "${projectDir}/fixtures"
+params.grobid_url      = ''
+params.gene_dictionary = "${projectDir}/resources/gene_dictionary.tsv"
+
+process DISCOVER_LITERATURE {
+    tag "${params.query}"
+    publishDir params.outdir, mode: 'copy', overwrite: true
+
+    output:
+    path 'articles.jsonl', emit: articles
+    path 'discovery_events.jsonl', emit: events
+
+    script:
+    def fixture = params.mode == 'fixture' ? "--fixture-dir '${params.fixture_dir}'" : ''
+    """
+    python '${projectDir}/bin/discover.py' \\
+      --query '${params.query.replace("'", "'\\''")}' \\
+      --max-results ${params.max_results} \\
+      --email '${params.email}' ${fixture} \\
+      --articles articles.jsonl --events discovery_events.jsonl
+    """
+}
+
+process ACQUIRE_OPEN_FULLTEXT {
+    publishDir params.outdir, mode: 'copy', overwrite: true
+
+    input:
+    path articles
+
+    output:
+    path 'acquisition_manifest.jsonl', emit: manifest
+    path 'documents', emit: documents
+
+    script:
+    def fixture = params.mode == 'fixture' ? "--fixture-dir '${params.fixture_dir}'" : ''
+    """
+    python '${projectDir}/bin/acquire.py' \\
+      --articles '${articles}' --email '${params.email}' ${fixture} \\
+      --documents documents --manifest acquisition_manifest.jsonl
+    """
+}
+
+process PARSE_DOCUMENTS {
+    publishDir params.outdir, mode: 'copy', overwrite: true
+
+    input:
+    path articles
+    path manifest
+    path documents
+
+    output:
+    path 'parsed_articles.jsonl', emit: parsed
+
+    script:
+    """
+    python '${projectDir}/bin/parse_documents.py' \\
+      --articles '${articles}' --manifest '${manifest}' \\
+      --documents '${documents}' --grobid-url '${params.grobid_url}' \\
+      --output parsed_articles.jsonl
+    """
+}
+
+process EXTRACT_KNOWLEDGE {
+    publishDir params.outdir, mode: 'copy', overwrite: true
+
+    input:
+    path parsed
+
+    output:
+    path 'entities.jsonl', emit: entities
+    path 'mentions.jsonl', emit: mentions
+    path 'relations.jsonl', emit: relations
+
+    script:
+    """
+    python '${projectDir}/bin/extract_knowledge.py' \\
+      --parsed '${parsed}' --gene-dictionary '${params.gene_dictionary}' \\
+      --entities entities.jsonl --mentions mentions.jsonl --relations relations.jsonl
+    """
+}
+
+process BUILD_KNOWLEDGE_BASE {
+    publishDir params.outdir, mode: 'copy', overwrite: true
+
+    input:
+    path articles
+    path events
+    path manifest
+    path parsed
+    path entities
+    path mentions
+    path relations
+
+    output:
+    path 'literature_knowledge.sqlite', emit: database
+    path 'fusion_annotations.tsv', emit: annotations
+    path 'provenance.json', emit: provenance
+
+    script:
+    """
+    python '${projectDir}/bin/build_knowledge_base.py' \\
+      --articles '${articles}' --events '${events}' --manifest '${manifest}' \\
+      --parsed '${parsed}' --entities '${entities}' --mentions '${mentions}' \\
+      --relations '${relations}' --query '${params.query.replace("'", "'\\''")}' \\
+      --database literature_knowledge.sqlite --annotations fusion_annotations.tsv \\
+      --provenance provenance.json
+    """
+}
+
+process VALIDATE_KNOWLEDGE_BASE {
+    publishDir params.outdir, mode: 'copy', overwrite: true
+
+    input:
+    path database
+
+    output:
+    path 'validation_report.json'
+
+    script:
+    """
+    python '${projectDir}/bin/validate_knowledge_base.py' \\
+      --database '${database}' --output validation_report.json --fail-on-error
+    """
+}
+
+workflow {
+    DISCOVER_LITERATURE()
+    ACQUIRE_OPEN_FULLTEXT(DISCOVER_LITERATURE.out.articles)
+    PARSE_DOCUMENTS(
+        DISCOVER_LITERATURE.out.articles,
+        ACQUIRE_OPEN_FULLTEXT.out.manifest,
+        ACQUIRE_OPEN_FULLTEXT.out.documents
+    )
+    EXTRACT_KNOWLEDGE(PARSE_DOCUMENTS.out.parsed)
+    BUILD_KNOWLEDGE_BASE(
+        DISCOVER_LITERATURE.out.articles,
+        DISCOVER_LITERATURE.out.events,
+        ACQUIRE_OPEN_FULLTEXT.out.manifest,
+        PARSE_DOCUMENTS.out.parsed,
+        EXTRACT_KNOWLEDGE.out.entities,
+        EXTRACT_KNOWLEDGE.out.mentions,
+        EXTRACT_KNOWLEDGE.out.relations
+    )
+    VALIDATE_KNOWLEDGE_BASE(BUILD_KNOWLEDGE_BASE.out.database)
+}

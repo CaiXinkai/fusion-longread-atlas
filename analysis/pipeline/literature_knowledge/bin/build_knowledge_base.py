@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import sqlite3
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from common import read_jsonl, sha256_file, stable_id, utc_now
+
+SCHEMA = """
+PRAGMA foreign_keys=ON;
+CREATE TABLE article(article_id TEXT PRIMARY KEY, source_id TEXT NOT NULL, doi TEXT, pmid TEXT, pmcid TEXT,
+ title TEXT NOT NULL, abstract TEXT, authors TEXT, journal TEXT, publication_date TEXT, is_open_access INTEGER NOT NULL,
+ license TEXT, record_url TEXT, discovery_source TEXT NOT NULL, metadata_json TEXT NOT NULL);
+CREATE TABLE acquisition(article_id TEXT PRIMARY KEY REFERENCES article(article_id), status TEXT NOT NULL,
+ source_url TEXT, local_path TEXT, media_type TEXT, sha256 TEXT, retrieved_at TEXT NOT NULL, license TEXT, error TEXT);
+CREATE TABLE parsed_document(article_id TEXT PRIMARY KEY REFERENCES article(article_id), parser TEXT NOT NULL,
+ parser_version TEXT NOT NULL, parsed_at TEXT NOT NULL, text TEXT, sections_json TEXT NOT NULL, error TEXT);
+CREATE TABLE entity(entity_id TEXT PRIMARY KEY, entity_type TEXT NOT NULL CHECK(entity_type IN ('gene','fusion','pathway','fusion_rna')),
+ label TEXT NOT NULL, normalized_id TEXT, attributes_json TEXT NOT NULL);
+CREATE TABLE mention(mention_id TEXT PRIMARY KEY, article_id TEXT NOT NULL REFERENCES article(article_id),
+ entity_id TEXT NOT NULL REFERENCES entity(entity_id), surface_text TEXT NOT NULL, start_offset INTEGER, end_offset INTEGER,
+ sentence TEXT NOT NULL, extractor TEXT NOT NULL, confidence REAL NOT NULL CHECK(confidence BETWEEN 0 AND 1));
+CREATE TABLE relation(relation_id TEXT PRIMARY KEY, article_id TEXT NOT NULL REFERENCES article(article_id),
+ subject_id TEXT NOT NULL REFERENCES entity(entity_id), predicate TEXT NOT NULL, object_id TEXT NOT NULL REFERENCES entity(entity_id),
+ sentence TEXT NOT NULL, extractor TEXT NOT NULL, confidence REAL NOT NULL CHECK(confidence BETWEEN 0 AND 1));
+CREATE TABLE provenance_activity(activity_id TEXT PRIMARY KEY, activity_type TEXT NOT NULL, started_at TEXT,
+ ended_at TEXT, agent TEXT NOT NULL, parameters_json TEXT NOT NULL, source_url TEXT, record_count INTEGER);
+CREATE TABLE knowledge_release(release_id TEXT PRIMARY KEY, created_at TEXT NOT NULL, query TEXT NOT NULL,
+ schema_version TEXT NOT NULL, input_fingerprints_json TEXT NOT NULL);
+CREATE INDEX idx_article_doi ON article(doi); CREATE INDEX idx_mention_article ON mention(article_id);
+CREATE INDEX idx_mention_entity ON mention(entity_id); CREATE INDEX idx_relation_article ON relation(article_id);
+CREATE INDEX idx_relation_subject ON relation(subject_id, predicate); CREATE INDEX idx_relation_object ON relation(object_id, predicate);
+CREATE VIEW v_evidence_edge AS SELECT r.relation_id,r.subject_id,r.predicate,r.object_id,r.confidence,
+ r.article_id,a.doi,a.pmid,a.pmcid,a.title,a.license,r.sentence,r.extractor FROM relation r JOIN article a USING(article_id);
+"""
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    for name in ("articles","events","manifest","parsed","entities","mentions","relations"):
+        ap.add_argument(f"--{name}", type=Path, required=True)
+    ap.add_argument("--query", required=True); ap.add_argument("--database", type=Path, required=True)
+    ap.add_argument("--annotations", type=Path, required=True); ap.add_argument("--provenance", type=Path, required=True); args = ap.parse_args()
+    if args.database.exists(): args.database.unlink()
+    articles = read_jsonl(args.articles); manifests = read_jsonl(args.manifest); parsed = read_jsonl(args.parsed)
+    entities = read_jsonl(args.entities); mentions = read_jsonl(args.mentions); relations = read_jsonl(args.relations)
+    db = sqlite3.connect(args.database)
+    try:
+        db.executescript(SCHEMA)
+        with db:
+            for a in articles:
+                db.execute("INSERT INTO article VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (a["article_id"],a["source_id"],a.get("doi"),a.get("pmid"),a.get("pmcid"),a.get("title", ""),a.get("abstract"),a.get("authors"),a.get("journal"),a.get("publication_date"),int(bool(a.get("is_open_access"))),a.get("license"),a.get("record_url"),a.get("discovery_source", "unknown"),json.dumps(a,ensure_ascii=False)))
+            for x in manifests:
+                db.execute("INSERT INTO acquisition VALUES (?,?,?,?,?,?,?,?,?)", (x["article_id"],x["status"],x.get("source_url"),x.get("local_path"),x.get("media_type"),x.get("sha256"),x["retrieved_at"],x.get("license"),x.get("error")))
+            for x in parsed:
+                db.execute("INSERT INTO parsed_document VALUES (?,?,?,?,?,?,?)", (x["article_id"],x["parser"],x["parser_version"],x["parsed_at"],x.get("text"),json.dumps(x.get("sections",[]),ensure_ascii=False),x.get("error")))
+            for x in entities:
+                db.execute("INSERT INTO entity VALUES (?,?,?,?,?)", (x["entity_id"],x["entity_type"],x["label"],x.get("normalized_id"),json.dumps(x.get("attributes",{}),ensure_ascii=False)))
+            for x in mentions:
+                db.execute("INSERT INTO mention VALUES (?,?,?,?,?,?,?,?,?)", (x["mention_id"],x["article_id"],x["entity_id"],x["surface_text"],x.get("start"),x.get("end"),x["sentence"],x["extractor"],x["confidence"]))
+            for x in relations:
+                db.execute("INSERT INTO relation VALUES (?,?,?,?,?,?,?,?)", (x["relation_id"],x["article_id"],x["subject_id"],x["predicate"],x["object_id"],x["sentence"],x["extractor"],x["confidence"]))
+            for x in read_jsonl(args.events):
+                db.execute("INSERT INTO provenance_activity VALUES (?,?,?,?,?,?,?,?)", (x["activity_id"],x["activity_type"],x.get("started_at"),x.get("ended_at"),x.get("agent","unknown"),json.dumps({"query":x.get("query")},ensure_ascii=False),x.get("source_url"),x.get("record_count")))
+            fingerprints = {p.name: sha256_file(p) for p in (args.articles,args.manifest,args.parsed,args.entities,args.mentions,args.relations)}
+            db.execute("INSERT INTO knowledge_release VALUES (?,?,?,?,?)", (stable_id("release",args.query,*fingerprints.values()),utc_now(),args.query,"0.1.0",json.dumps(fingerprints,sort_keys=True)))
+    finally: db.close()
+    entity_map = {x["entity_id"]: x for x in entities}; article_map = {x["article_id"]: x for x in articles}
+    with args.annotations.open("w",encoding="utf-8",newline="") as handle:
+        fields = ["entity_type","entity_id","annotation_type","annotation_value","evidence_level","source_record_id"]
+        out = csv.DictWriter(handle,fieldnames=fields,delimiter="\t",lineterminator="\n"); out.writeheader()
+        exported = set()
+        for r in relations:
+            subject, obj = entity_map[r["subject_id"]], entity_map[r["object_id"]]; article = article_map[r["article_id"]]
+            if subject["entity_type"] == "fusion":
+                record = ("gene_pair",subject["label"],r["predicate"],obj["label"],"REPORTED",article.get("doi") or article.get("pmid") or article["article_id"])
+                if record not in exported:
+                    out.writerow(dict(zip(fields, record))); exported.add(record)
+    prov = {"generated_at":utc_now(),"query":args.query,"schema_version":"0.1.0","inputs":fingerprints,
+            "counts":{"articles":len(articles),"entities":len(entities),"mentions":len(mentions),"relations":len(relations)},
+            "policy":"Full text is acquired only from declared open-access endpoints; metadata/abstract records remain traceable when full text is unavailable."}
+    args.provenance.write_text(json.dumps(prov,ensure_ascii=False,indent=2),encoding="utf-8")
+    print(json.dumps(prov["counts"])); return 0
+
+
+if __name__ == "__main__": raise SystemExit(main())

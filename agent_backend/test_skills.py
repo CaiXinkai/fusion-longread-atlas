@@ -29,7 +29,7 @@ class SkillPackageTests(unittest.TestCase):
                 "cell-line-profile", "splice-landscape", "evidence-quality",
                 "cell-line-isoform-ranking", "evidence-summary",
                 "research-brief", "compare-cell-lines", "cancer-context",
-                "graph-neighborhood", "annotation-coverage",
+                "graph-neighborhood", "annotation-coverage", "literature-evidence",
             },
         )
 

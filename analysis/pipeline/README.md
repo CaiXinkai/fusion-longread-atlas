@@ -1,5 +1,10 @@
 # Ordered production pipeline
 
+Keyword-based literature discovery, licensed full-text acquisition, PDF/XML
+parsing, knowledge extraction and provenance tracking are maintained separately
+in `literature_knowledge/`. Its reviewed output can enter the core database via
+Step 16 without conflating literature reports with sample observations.
+
 The maintained production scripts are in `core/` and are numbered in execution
 order. Historical, experimental and superseded implementations are retained in
 `archive/`; they are not part of the current database build.

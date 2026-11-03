@@ -1,0 +1,45 @@
+# 融合基因/融合 RNA 文献知识管线
+
+该模块用 Nextflow 管理“检索 → 元数据整理 → 合法全文获取 → 文档解析 → 实体/关系抽取 → SQLite 建库 → 来源和许可审计”。它与现有长读长观测数据库分离，避免把文献报道误当成样本证据。
+
+主要输出包括 `articles.jsonl`、`acquisition_manifest.jsonl`、`parsed_articles.jsonl`、`entities.jsonl`、`relations.jsonl`、独立的 `literature_knowledge.sqlite`、兼容现有 Step 16 的 `fusion_annotations.tsv`，以及溯源和验证报告。所有关系都保存文章、证据原句、提取器版本和置信度；结果表示“文中提及/报道”，不表示致病性或因果性。
+
+## 环境与离线验收
+
+需要 Nextflow `>=24.10`、Java 17+、Python 3.10+。PDF 解析任选 GROBID、Poppler `pdftotext` 或 `pypdf`。当前机器的 Java 8 不满足新版 Nextflow 要求，切换到 Java 17/21 后运行：
+
+```bash
+nextflow run analysis/pipeline/literature_knowledge/main.nf -c analysis/pipeline/literature_knowledge/nextflow.config -profile fixture
+```
+
+未安装 Nextflow 时，可验收全部 Python 阶段：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File analysis/pipeline/literature_knowledge/run_fixture.ps1
+```
+
+## 正式检索
+
+Europe PMC 用于检索及 PMC 开放全文，Crossref 补充 DOI 元数据。没有 PMC 全文时，设置联系邮箱后才查询 Unpaywall；只下载带明确许可的开放 PDF，其余记录保留题录/摘要。
+
+```bash
+nextflow run analysis/pipeline/literature_knowledge/main.nf \
+  -c analysis/pipeline/literature_knowledge/nextflow.config \
+  --query '(fusion gene OR fusion RNA) AND (cancer OR carcinoma)' \
+  --max_results 500 --email 'researcher@example.edu' \
+  --outdir results/fusion-literature-2026-11-03
+```
+
+本地 GROBID 增加 `--grobid_url 'http://127.0.0.1:8070'`。
+
+`resources/gene_dictionary.tsv` 是小型示例。正式运行应替换为带版本的 HGNC 导出，并保留 `symbol / standard_id / gene_type / aliases` 四列。后续可新增 process 接入 PubTator Central、BERN2 或领域模型，但仍需输出实体、关系、证据原句、模型版本及来源。
+
+人工审查 `fusion_annotations.tsv` 后，可用 `analysis/pipeline/core/16_import_external_annotations.py` 导入核心数据库副本。单篇许可真值位于知识库 `article` 和 `acquisition` 表，不能用汇总许可替代。
+
+## Agent 接入
+
+审核或自动过滤后的 `LITERATURE_MENTION` 导入 schema 1.4 数据库后，内部数据
+API 通过 `GET /api/v1/literature/{gene_pair_id}` 返回有界的文献原句、DOI/PMID、
+许可、来源版本和审核状态。`agent_backend/skills/literature-evidence` 为自然语言
+问题提供对应 Skill，例如“BCR-ABL1 有哪些文献证据？”。自动保留记录必须显示为
+`AUTO_KEEP_MENTION`，不得解释为人工确认、功能验证、致病性或临床证据。

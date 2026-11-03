@@ -302,6 +302,25 @@ def create_app(
             ],
         )
 
+    @application.get("/api/v1/literature/{gene_pair_id:path}")
+    def literature_mentions(
+        gene_pair_id: str,
+        limit: int = Query(default=25, ge=1, le=100),
+        _: None = Depends(authorize),
+    ) -> dict[str, Any]:
+        result, release = repo.literature_mentions(gene_pair_id, limit)
+        if result is None:
+            raise HTTPException(status_code=404, detail="Gene pair not found")
+        return envelope(
+            result, release, entity_level="gene_pair",
+            evidence_limits=[
+                "LITERATURE_MENTION means that the fusion was mentioned in the source sentence; it is not proof of presence, mechanism, pathogenicity, or clinical actionability.",
+                "AUTO_KEEP_MENTION records passed rule-based negation and uncertainty filtering but were not human reviewed.",
+                "Coverage is restricted to imported sources, the configured query, the HGNC dictionary version, and core gene pairs represented in this database release.",
+                "Per-record licence and provenance fields must be preserved when evidence is reused.",
+            ],
+        )
+
     @application.get("/api/v1/cell-lines/{cell_line}/isoforms/ranking")
     def rank_cell_line_isoforms(
         cell_line: str,
