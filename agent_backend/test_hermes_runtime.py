@@ -85,6 +85,19 @@ class HermesRuntimeTests(unittest.TestCase):
         bounded = planner._context_observations([{"skill": "x", "result": "a" * 1000}], limit=100)
         self.assertTrue(bounded[0]["truncated_for_context"])
 
+    def test_model_call_limit_degrades_without_repeating_forever(self):
+        planner = FakePlanner(self.registry, [
+            RuntimeAction("execute", "research-brief", {"gene_pair_id": "BCR|ABL1"}, "one"),
+            RuntimeAction("execute", "gene-pair-details", {"gene_pair_id": "BCR|ABL1"}, "two"),
+            RuntimeAction("final", answer="must not be reached"),
+        ])
+        executor = FakeExecutor(self.registry)
+        agent = HermesFusionAgent(self.registry, executor, planner)
+        agent.max_model_calls = 2
+        turn = agent.handle("BCR-ABL1的结构和证据怎么样？", "zh")
+        self.assertNotEqual(turn.answer, "must not be reached")
+        self.assertTrue(any(event.error_code == "MODEL_CALL_LIMIT" for event in turn.events))
+
 
 if __name__ == "__main__":
     unittest.main()

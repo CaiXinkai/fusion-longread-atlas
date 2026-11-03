@@ -70,7 +70,10 @@ class HermesPlanner:
 
     def __init__(self, registry: SkillRegistry, client: OllamaClient | None = None):
         self.registry = registry
-        self.client = client or OllamaClient()
+        self.client = client or OllamaClient(
+            timeout=float(os.getenv("HERMES_MODEL_TIMEOUT", "60")),
+            retries=int(os.getenv("HERMES_MODEL_RETRIES", "0")),
+        )
 
     def schema(self) -> dict[str, Any]:
         return {
@@ -187,6 +190,8 @@ class HermesFusionAgent:
         self.registry, self.executor, self.planner = registry, executor, planner
         self.bootstrap = ResearchPlanner(registry)
         self.max_calls = min(max(int(os.getenv("HERMES_MAX_TOOL_CALLS", "6")), 1), 8)
+        self.max_model_calls = min(max(int(os.getenv("HERMES_MAX_MODEL_CALLS", "2")), 1), 3)
+        self.turn_timeout = min(max(float(os.getenv("HERMES_TURN_TIMEOUT", "240")), 30), 280)
         self.max_observation_chars = min(max(int(os.getenv("HERMES_MAX_OBSERVATION_CHARS", "24000")), 2000), 60000)
 
     @classmethod
@@ -220,13 +225,24 @@ class HermesFusionAgent:
         queued = list(seed.steps) if seed else []
         final_answer = ""
         step = 0
+        model_calls = 0
+        turn_started = time.monotonic()
         while step < self.max_calls:
             step += 1
+            if time.monotonic() - turn_started >= self.turn_timeout:
+                final_answer = _fallback_summary(observations, language)
+                events.append(RuntimeEvent(step, "runtime", "deadline_exceeded", error_code="TURN_TIMEOUT"))
+                break
             if queued:
                 planned = queued.pop(0)
                 action = RuntimeAction("execute", planned.skill, planned.arguments, planned.purpose)
             else:
+                if model_calls >= self.max_model_calls:
+                    final_answer = _fallback_summary(observations, language)
+                    events.append(RuntimeEvent(step, "model", "limit_reached", error_code="MODEL_CALL_LIMIT"))
+                    break
                 try:
+                    model_calls += 1
                     action = self.planner.next_action(question, language, history, observations, self.max_calls - len(tools_used))
                 except (OllamaUnavailable, json.JSONDecodeError, ValueError):
                     final_answer = _fallback_summary(observations, language)
@@ -255,8 +271,9 @@ class HermesFusionAgent:
                 observations.append({"skill": action.skill, "error": exc.code})
                 events.append(RuntimeEvent(step, "tool", "failed", action.skill, action.purpose, elapsed, exc.code))
 
-        if not final_answer:
+        if not final_answer and model_calls < self.max_model_calls and time.monotonic() - turn_started < self.turn_timeout:
             try:
+                model_calls += 1
                 action = self.planner.next_action(question, language, history, observations, 0)
                 final_answer = action.answer if action.action in {"final", "clarify"} else ""
             except (OllamaUnavailable, json.JSONDecodeError, ValueError):
