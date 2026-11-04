@@ -8,7 +8,7 @@
   <title>Ask Agent · Pan-Cancer Fusion RNA Isoform Atlas</title>
   <link rel="icon" href="database-icon.svg?v=20261005-logo2" type="image/svg+xml">
   <link rel="stylesheet" href="styles.css">
-  <link rel="stylesheet" href="frontend-overrides.css?v=20261102-ui-v2">
+  <link rel="stylesheet" href="frontend-overrides.css?v=20261104-model-provider-v1">
 </head>
 <body data-page="agent">
   <header class="topbar">
@@ -37,6 +37,13 @@
           <button id="agentClear" type="button">Clear</button>
           <button id="agentDownload" type="button" disabled>Download</button>
         </div>
+        <label class="agent-provider" for="agentProvider">
+          <span id="providerLabel">Answer model</span>
+          <select id="agentProvider" aria-describedby="providerHint">
+            <option value="ollama">Local Ollama</option>
+          </select>
+          <small id="providerHint">Skills and evidence sources remain the same.</small>
+        </label>
         <h2 id="exampleHeading">Example questions</h2>
         <div id="agentExamples" class="agent-examples"></div>
         <div class="agent-scope">
@@ -57,7 +64,7 @@
   </main>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script src="app.js?v=20261027-agent-v1" defer></script>
-  <script src="agent.js?v=20261102-ui-v2" defer></script>
+  <script src="agent.js?v=20261104-model-provider-v1" defer></script>
 </body>
 </html>
 

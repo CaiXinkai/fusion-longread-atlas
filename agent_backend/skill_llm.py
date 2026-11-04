@@ -8,6 +8,7 @@ import time
 from dataclasses import dataclass
 from typing import Any
 from urllib.error import HTTPError, URLError
+from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 from skill_executor import SkillExecutionError, SkillRegistry, validate_parameters
@@ -26,6 +27,70 @@ DETERMINISTIC_FAST_SKILLS = {
 
 class OllamaUnavailable(RuntimeError):
     pass
+
+
+class DeepSeekClient:
+    """OpenAI-compatible DeepSeek adapter for the bounded Hermes planner."""
+
+    def __init__(self, timeout: float | None = None, retries: int | None = None):
+        self.base_url = os.getenv("DEEPSEEK_BASE_URL", "https://api.deepseek.com").rstrip("/")
+        parsed = urlparse(self.base_url)
+        if parsed.scheme != "https" or parsed.hostname != "api.deepseek.com":
+            raise ValueError("DeepSeek must use https://api.deepseek.com")
+        self.api_key = os.getenv("DEEPSEEK_API_KEY", "").strip()
+        if not self.api_key:
+            raise ValueError("DEEPSEEK_API_KEY is not configured")
+        self.model = os.getenv("DEEPSEEK_MODEL", "deepseek-chat")
+        self.timeout = float(timeout if timeout is not None else os.getenv("DEEPSEEK_TIMEOUT", "180"))
+        self.retries = int(retries if retries is not None else os.getenv("DEEPSEEK_RETRIES", "0"))
+        self.temperature = float(os.getenv("DEEPSEEK_TEMPERATURE", "0.1"))
+
+    def chat(self, messages: list[dict[str, str]], response_schema: dict[str, Any] | None = None) -> str:
+        prepared = list(messages)
+        if response_schema is not None:
+            prepared = [*prepared, {
+                "role": "system",
+                "content": "Return one JSON object matching this schema exactly: "
+                + json.dumps(response_schema, ensure_ascii=False),
+            }]
+        payload: dict[str, Any] = {
+            "model": self.model,
+            "messages": prepared,
+            "stream": False,
+            "temperature": self.temperature,
+        }
+        if response_schema is not None:
+            payload["response_format"] = {"type": "json_object"}
+        data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        last_error: Exception | None = None
+        for attempt in range(self.retries + 1):
+            request = Request(
+                self.base_url + "/chat/completions",
+                data=data,
+                headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"},
+                method="POST",
+            )
+            try:
+                with urlopen(request, timeout=self.timeout) as response:
+                    result = json.load(response)
+                choices = result.get("choices") if isinstance(result, dict) else None
+                content = str((((choices or [{}])[0].get("message") or {}).get("content")) or "").strip()
+                if not content:
+                    raise OllamaUnavailable("DeepSeek returned an empty answer")
+                if content.startswith("```"):
+                    content = re.sub(r"^```(?:json)?\s*|\s*```$", "", content, flags=re.IGNORECASE)
+                return content.strip()
+            except HTTPError as exc:
+                detail = exc.read().decode("utf-8", errors="replace")[:500]
+                if exc.code < 500 or attempt >= self.retries:
+                    raise OllamaUnavailable(f"DeepSeek returned HTTP {exc.code}: {detail}") from exc
+                last_error = exc
+            except (URLError, TimeoutError, OSError, json.JSONDecodeError, KeyError, IndexError) as exc:
+                last_error = exc
+                if attempt >= self.retries:
+                    break
+            time.sleep(0.25 * (attempt + 1))
+        raise OllamaUnavailable("Cannot connect to the DeepSeek service") from last_error
 
 
 @dataclass(frozen=True)

@@ -145,10 +145,16 @@ key in the server process environment, never in frontend files or Git.
 read -s -p "DeepSeek API key: " DEEPSEEK_API_KEY; echo
 export DEEPSEEK_API_KEY
 export DEEPSEEK_BASE_URL=https://api.deepseek.com
-export DEEPSEEK_MODEL=deepseek-flash
+export DEEPSEEK_MODEL=deepseek-chat
 export FUSION_DATABASE=/absolute/path/fusion_longread_core.sqlite
 python -m uvicorn run_local:app --host 127.0.0.1 --port 18000
 ```
+
+When `HERMES_AGENT_ENABLED=true`, the web UI can switch the bounded Hermes
+synthesis provider per request while keeping the same reviewed Skills and
+read-only Data API. Configure `DEEPSEEK_API_KEY` only in the server process;
+the browser receives provider availability but never the key, model URL, or
+credential. `HERMES_MODEL_PROVIDER=ollama` controls the initial selection.
 
 ## Production
 

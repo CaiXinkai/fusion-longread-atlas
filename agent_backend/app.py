@@ -39,7 +39,7 @@ class LazyFusionTools:
 
 tools = LazyFusionTools(DATABASE)
 _skill_agent: SkillAgent | None = None
-_hermes_agent: HermesFusionAgent | None = None
+_hermes_agents: dict[str, HermesFusionAgent] = {}
 
 app = FastAPI(title="Fusion Atlas Agent API", version="0.1.0")
 origins = [x.strip() for x in os.getenv(
@@ -63,6 +63,7 @@ class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
     language: Literal["zh", "en"] = "zh"
     history: list[Message] = Field(default_factory=list, max_length=12)
+    model_provider: Literal["ollama", "deepseek"] | None = None
 
 
 class Citation(BaseModel):
@@ -344,15 +345,29 @@ def skill_agent_instance() -> SkillAgent:
     return _skill_agent
 
 
-def hermes_agent_instance() -> HermesFusionAgent:
-    global _hermes_agent
-    if _hermes_agent is None:
-        _hermes_agent = HermesFusionAgent.from_default_configuration(SKILLS_ROOT)
-    return _hermes_agent
+def available_model_providers() -> dict[str, Any]:
+    available = ["ollama"]
+    if os.getenv("DEEPSEEK_API_KEY", "").strip():
+        available.append("deepseek")
+    default = os.getenv("HERMES_MODEL_PROVIDER", "ollama").strip().lower()
+    if default not in available:
+        default = "ollama"
+    return {"available": available, "default": default}
+
+
+def hermes_agent_instance(provider: str = "ollama") -> HermesFusionAgent:
+    providers = available_model_providers()
+    if provider not in providers["available"]:
+        raise ValueError("Requested model provider is not configured")
+    if provider not in _hermes_agents:
+        _hermes_agents[provider] = HermesFusionAgent.from_provider(SKILLS_ROOT, provider)
+    return _hermes_agents[provider]
 
 
 def hermes_agent_answer(request: ChatRequest) -> ChatResponse:
-    turn = hermes_agent_instance().handle(
+    providers = available_model_providers()
+    provider = request.model_provider or providers["default"]
+    turn = hermes_agent_instance(provider).handle(
         message=request.message, language=request.language,
         history=[{"role": item.role, "content": item.content} for item in request.history[-8:]],
     )
@@ -360,7 +375,7 @@ def hermes_agent_answer(request: ChatRequest) -> ChatResponse:
         answer=turn.answer, citations=[Citation(**item) for item in turn.citations],
         mode="hermes_agent", tools_used=turn.tools_used, request_id=turn.request_id,
         skill="hermes-runtime", route_source="iterative-research-agent",
-        evidence=public_trace(turn),
+        evidence={**public_trace(turn), "model_provider": provider},
     )
 
 
@@ -425,13 +440,42 @@ def skill_agent_readiness() -> dict[str, Any]:
     }
 
 
+def hermes_readiness() -> dict[str, Any]:
+    """Validate shared data access and configured provider without exposing secrets."""
+    data_api = validate_loopback_http_url(
+        os.getenv("FUSION_DATA_API_URL", "http://127.0.0.1:18100"), "Data API"
+    )
+    headers = {"X-Internal-Token": os.environ["DATA_API_TOKEN"]} if os.getenv("DATA_API_TOKEN") else {}
+    with urlopen(Request(f"{data_api}/api/ready", headers=headers, method="GET"),
+                 timeout=float(os.getenv("DATA_API_READY_TIMEOUT", "30"))) as response:
+        data_status = json.load(response)
+    if not data_status.get("ready"):
+        raise RuntimeError("Data API is not ready")
+    providers = available_model_providers()
+    default = providers["default"]
+    if default == "ollama":
+        model_status = hermes_agent_instance("ollama").planner.client.status()
+        if not model_status.get("reachable") or not model_status.get("model_available"):
+            raise RuntimeError("Configured local model is not ready")
+    else:
+        hermes_agent_instance(default)
+    return {
+        "status": "ready", "mode": "hermes_agent", "data_api": "ready",
+        "model_provider": default, "available_model_providers": providers["available"],
+        "skills": len(hermes_agent_instance(default).registry.names()),
+        "runtime": "plan-execute-observe-replan",
+    }
+
+
 @app.get("/api/health")
 def health() -> dict[str, Any]:
     mode = configured_mode()
     if mode == "hermes_agent":
-        agent = hermes_agent_instance()
+        provider = available_model_providers()["default"]
+        agent = hermes_agent_instance(provider)
         return {"status": "ok", "mode": mode, "skills": len(agent.registry.names()),
-                "runtime": "plan-execute-observe-replan", "data_api": "configured"}
+                "runtime": "plan-execute-observe-replan", "data_api": "configured",
+                "model_provider": provider}
     if mode == "skill_agent":
         agent = skill_agent_instance()
         return {
@@ -448,9 +492,7 @@ def health() -> dict[str, Any]:
 def ready() -> dict[str, Any]:
     if configured_mode() == "hermes_agent":
         try:
-            status = skill_agent_readiness()
-            status.update({"mode": "hermes_agent", "runtime": "plan-execute-observe-replan"})
-            return status
+            return hermes_readiness()
         except Exception as exc:
             raise HTTPException(status_code=503, detail=f"Agent dependencies unavailable: {type(exc).__name__}") from exc
     if configured_mode() != "skill_agent":
@@ -479,4 +521,10 @@ def chat(request: ChatRequest) -> ChatResponse:
     except Exception as exc:
         # Do not leak API keys, paths or database internals through production errors.
         raise HTTPException(status_code=500, detail=f"Agent request failed: {type(exc).__name__}") from exc
+
+
+@app.get("/api/model-providers")
+def model_providers() -> dict[str, Any]:
+    """Expose provider availability without returning models, URLs or credentials."""
+    return available_model_providers()
 

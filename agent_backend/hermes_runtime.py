@@ -20,7 +20,7 @@ from research_planner import ResearchPlanner, clarification_for_question
 from research_orchestrator import ResearchExecution, synthesize_research_execution
 from skill_agent import citations_from_output
 from skill_executor import SkillExecutionError, SkillExecutor, SkillRegistry
-from skill_llm import OllamaClient, OllamaUnavailable
+from skill_llm import DeepSeekClient, OllamaClient, OllamaUnavailable
 
 
 FUSION = re.compile(r"(?<![A-Za-z0-9])([A-Za-z0-9]+)\s*[-–—:/|]\s*([A-Za-z0-9]+)(?![A-Za-z0-9])")
@@ -71,7 +71,7 @@ If evidence is insufficient, say exactly what is missing. Do not give treatment 
 class HermesPlanner:
     """Model adapter that exposes bounded actions, not unrestricted code."""
 
-    def __init__(self, registry: SkillRegistry, client: OllamaClient | None = None):
+    def __init__(self, registry: SkillRegistry, client: Any | None = None):
         self.registry = registry
         self.client = client or OllamaClient(
             timeout=float(os.getenv("HERMES_MODEL_TIMEOUT", "60")),
@@ -209,6 +209,23 @@ class HermesFusionAgent:
     def from_default_configuration(cls, skills_root: str | Path) -> "HermesFusionAgent":
         registry = SkillRegistry(skills_root)
         return cls(registry, SkillExecutor(registry), HermesPlanner(registry))
+
+    @classmethod
+    def from_provider(cls, skills_root: str | Path, provider: str) -> "HermesFusionAgent":
+        registry = SkillRegistry(skills_root)
+        if provider == "ollama":
+            client = OllamaClient(
+                timeout=float(os.getenv("HERMES_MODEL_TIMEOUT", "60")),
+                retries=int(os.getenv("HERMES_MODEL_RETRIES", "0")),
+            )
+        elif provider == "deepseek":
+            client = DeepSeekClient(
+                timeout=float(os.getenv("HERMES_DEEPSEEK_TIMEOUT", "180")),
+                retries=int(os.getenv("DEEPSEEK_RETRIES", "0")),
+            )
+        else:
+            raise ValueError("Unsupported Hermes model provider")
+        return cls(registry, SkillExecutor(registry), HermesPlanner(registry, client))
 
     @staticmethod
     def _resolve_follow_up(message: str, history: list[dict[str, str]]) -> str:
