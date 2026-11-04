@@ -63,7 +63,9 @@ Use only supplied observations for database and literature facts. Do not invent 
 Distinguish atlas observations, literature claim candidates, and reviewed evidence. A rule-derived claim is not a verified experiment.
 Do not repeat a tool call with the same arguments. Use at most the remaining number of calls.
 Return only the requested JSON object. The purpose is a short user-visible action label, never private chain-of-thought.
-If evidence is insufficient, say what is missing. Do not give treatment advice."""
+For literature synthesis, count independent DOI/PMID/source studies before Claim sentences; keep Atlas observations and literature studies separate.
+Lead with the answer, use natural labels instead of schema keys, and state only limitations that affect the conclusion.
+If evidence is insufficient, say exactly what is missing. Do not give treatment advice."""
 
 
 class HermesPlanner:

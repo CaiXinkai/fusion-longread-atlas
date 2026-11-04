@@ -174,6 +174,8 @@ class ReadOnlyDataApiTests(unittest.TestCase):
         self.assertIn("can_assess_function_or_mechanism", data["interpretation_readiness"])
         self.assertIn("consistency_assessment", data)
         self.assertTrue(data["consistency_assessment"]["is_claim_level_not_study_level"])
+        self.assertIn("studies", data)
+        self.assertTrue(data["study_summary"]["claim_count_is_not_study_count"])
 
     def test_declarative_analytics_is_bounded_and_returns_plan(self):
         response = self.client.post(

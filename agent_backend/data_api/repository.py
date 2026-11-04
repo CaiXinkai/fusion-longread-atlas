@@ -1030,11 +1030,49 @@ class ReadOnlyRepository:
             consistency = "NO_DIRECT_NEGATION_IN_RETURNED_CANDIDATES"
         else:
             consistency = "INSUFFICIENT_TO_ASSESS"
+        studies_by_source: dict[str, dict[str, Any]] = {}
+        for item in claims:
+            source = str(item.get("doi") or item.get("pmid") or item.get("source_record_id") or "unknown")
+            study = studies_by_source.setdefault(source, {
+                "source_record_id": source,
+                "doi": item.get("doi"), "pmid": item.get("pmid"), "title": item.get("title"),
+                "evidence_types": [], "discourse_roles": [], "claim_count": 0,
+                "affirmed_claims": 0, "negated_claims": 0, "uncertain_claims": 0,
+                "has_paragraph_context": False, "has_human_accepted_claim": False,
+                "representative_claims": [],
+            })
+            typed = item.get("claim", {})
+            for field, value in (("evidence_types", typed.get("evidence_type")), ("discourse_roles", typed.get("discourse_role"))):
+                if value and value not in study[field]:
+                    study[field].append(value)
+            study["claim_count"] += 1
+            study["affirmed_claims"] += int(typed.get("polarity") == "AFFIRMED")
+            study["negated_claims"] += int(typed.get("polarity") == "NEGATED")
+            study["uncertain_claims"] += int(typed.get("certainty") == "UNCERTAIN")
+            study["has_paragraph_context"] = study["has_paragraph_context"] or bool(
+                item.get("evidence_paragraph") or item.get("context_quality") == "PARAGRAPH_LINKED"
+            )
+            status = str(typed.get("review_status") or item.get("review_status") or "").upper()
+            study["has_human_accepted_claim"] = study["has_human_accepted_claim"] or status in {
+                "HUMAN_ACCEPT", "CURATED", "ACCEPTED",
+            }
+            if len(study["representative_claims"]) < 3:
+                study["representative_claims"].append(item)
+        studies = list(studies_by_source.values())
+        mixed_studies = sum(1 for study in studies if study["affirmed_claims"] and study["negated_claims"])
         return {
             **result,
             "evidence_groups": {
                 key: {"count": len(values), "representative_claims": values[:3]}
                 for key, values in groups.items()
+            },
+            "studies": studies,
+            "study_summary": {
+                "independent_study_count": len(studies),
+                "studies_with_paragraph_context": sum(1 for study in studies if study["has_paragraph_context"]),
+                "studies_with_human_accepted_claims": sum(1 for study in studies if study["has_human_accepted_claim"]),
+                "studies_with_mixed_claim_directions": mixed_studies,
+                "claim_count_is_not_study_count": True,
             },
             "interpretation_readiness": {
                 "returned_sources": len(sources),

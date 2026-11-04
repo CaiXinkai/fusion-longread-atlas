@@ -62,7 +62,7 @@ def _clean_sentence(value: Any) -> str:
 
 
 def _representative_claims(claims: list[dict[str, Any]], limit: int = 6) -> list[dict[str, Any]]:
-    """Prefer evidence diversity over the first N database rows."""
+    """Prefer evidence and independent-source diversity over raw Claim order."""
     priorities = (
         ("SAMPLE_DETECTION", "AUTHOR_RESULT"),
         ("SAMPLE_DETECTION", "METHOD"),
@@ -73,17 +73,30 @@ def _representative_claims(claims: list[dict[str, Any]], limit: int = 6) -> list
     )
     chosen: list[dict[str, Any]] = []
     used: set[int] = set()
+    used_sources: set[str] = set()
+    def source_key(item: dict[str, Any]) -> str:
+        return str(item.get("doi") or item.get("pmid") or item.get("source_record_id") or "unknown")
     for evidence_type, role in priorities:
         for index, item in enumerate(claims):
             typed = item.get("claim", {})
-            if index not in used and typed.get("evidence_type") == evidence_type and typed.get("discourse_role") == role:
+            source = source_key(item)
+            if (index not in used and source not in used_sources
+                    and typed.get("evidence_type") == evidence_type and typed.get("discourse_role") == role):
                 chosen.append(item)
                 used.add(index)
+                used_sources.add(source)
                 break
         if len(chosen) >= limit:
             return chosen
     for index, item in enumerate(claims):
-        if index not in used:
+        source = source_key(item)
+        if index not in used and source not in used_sources:
+            chosen.append(item)
+            used_sources.add(source)
+        if len(chosen) >= limit:
+            break
+    for index, item in enumerate(claims):
+        if index not in used and item not in chosen:
             chosen.append(item)
         if len(chosen) >= limit:
             break
@@ -125,6 +138,7 @@ def synthesize_research_execution(execution: ResearchExecution, language: str) -
     role_counts = literature.get("counts_by_discourse_role") or {}
     claims = literature.get("claims") or []
     readiness = literature.get("interpretation_readiness") or {}
+    study_summary = literature.get("study_summary") or {}
     affirmed = sum(1 for item in claims if item.get("claim", {}).get("polarity") == "AFFIRMED")
     negated = sum(1 for item in claims if item.get("claim", {}).get("polarity") == "NEGATED")
     uncertain = sum(1 for item in claims if item.get("claim", {}).get("certainty") == "UNCERTAIN")
@@ -175,13 +189,15 @@ def synthesize_research_execution(execution: ResearchExecution, language: str) -
         f"涉及的数据库癌种背景为 {context_text}。正常背景方面，{normal_text}；"
         "“未检出”仅限已纳入的正常数据，不能证明癌症特异性。\n\n"
         f"2. 文献证据构成\n"
-        f"本次返回 {literature.get('candidate_count', 0)} 条自动分类候选，来自 {len(sources)} 个不同文献来源。\n"
+        f"本次返回 {literature.get('candidate_count', 0)} 条自动分类候选，归并为 "
+        f"{study_summary.get('independent_study_count', len(sources))} 篇独立文献；一句话或一个 Claim 不按一项独立研究计算。\n"
         f"• 按内容：{evidence_type_text}。\n"
         f"• 按句子在论文中的作用：{role_text}。\n"
         f"• 方向性：肯定候选 {affirmed} 条，否定候选 {negated} 条，明确标记为不确定 {uncertain} 条。\n\n"
         "3. 代表性原文证据\n" + ("\n".join(claim_details) or "当前未返回可分类的文献证据。")
         + "\n\n4. 如何解读\n"
-        f"其中有 {readiness.get('paragraph_linked_claims', 0)} 条关联到原文段落，"
+        f"其中有 {study_summary.get('studies_with_paragraph_context', 0)} 篇文献至少有一条 Claim 关联到原文段落；"
+        f"按 Claim 计，有 {readiness.get('paragraph_linked_claims', 0)} 条关联到原文段落，"
         f"{readiness.get('sentence_only_claims', len(claims))} 条仍只有句子上下文；"
         f"满足段落、实验设计、结果且经人工接受的功能 Claim 为 {readiness.get('reviewed_functional_claims_with_context', 0)} 条。"
         "这些文献记录目前仍以规则自动分类的待审核候选为主。样本中检出融合、论文背景提及融合、"

@@ -132,12 +132,14 @@ class HermesRuntimeTests(unittest.TestCase):
                     {"doi": "10.1/a", "sentence": "Detected in a sample.", "claim": {"evidence_type": "SAMPLE_DETECTION", "discourse_role": "AUTHOR_RESULT", "polarity": "AFFIRMED"}},
                     {"doi": "10.1/b", "sentence": "Functional result.", "claim": {"evidence_type": "FUNCTIONAL_ASSAY", "discourse_role": "AUTHOR_RESULT", "polarity": "AFFIRMED"}},
                 ],
+                "study_summary": {"independent_study_count": 2, "studies_with_paragraph_context": 1},
             }},
         }, [])
         answer = synthesize_research_execution(execution, "zh")
         self.assertIn("总体判断", answer)
         self.assertIn("方向上暂未看到直接冲突", answer)
         self.assertIn("功能实验候选", answer)
+        self.assertIn("2 篇独立文献", answer)
         self.assertNotIn("OBSERVATIONAL_TIER_B", answer)
         self.assertNotIn("{'SAMPLE_DETECTION'", answer)
 
