@@ -140,6 +140,8 @@ class HermesRuntimeTests(unittest.TestCase):
         self.assertIn("方向上暂未看到直接冲突", answer)
         self.assertIn("功能实验候选", answer)
         self.assertIn("2 篇独立文献", answer)
+        self.assertIn("共匹配 2 条", answer)
+        self.assertIn("取前 2 条进行综合", answer)
         self.assertNotIn("OBSERVATIONAL_TIER_B", answer)
         self.assertNotIn("{'SAMPLE_DETECTION'", answer)
 
