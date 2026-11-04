@@ -112,7 +112,7 @@ def _zh_counts(counts: dict[str, Any], labels: dict[str, str]) -> str:
 
 def synthesize_research_execution(execution: ResearchExecution, language: str) -> str:
     atlas_payload = execution.outputs.get("research-brief", {})
-    claim_payload = execution.outputs.get("literature-claim-search", {})
+    claim_payload = execution.outputs.get("literature-understanding") or execution.outputs.get("literature-claim-search", {})
     atlas = atlas_payload.get("data") or {}
     literature = claim_payload.get("data") or {}
     identity = atlas.get("identity") or literature.get("gene_pair") or {}
@@ -124,6 +124,7 @@ def synthesize_research_execution(execution: ResearchExecution, language: str) -
     counts = literature.get("counts_by_evidence_type") or {}
     role_counts = literature.get("counts_by_discourse_role") or {}
     claims = literature.get("claims") or []
+    readiness = literature.get("interpretation_readiness") or {}
     affirmed = sum(1 for item in claims if item.get("claim", {}).get("polarity") == "AFFIRMED")
     negated = sum(1 for item in claims if item.get("claim", {}).get("polarity") == "NEGATED")
     uncertain = sum(1 for item in claims if item.get("claim", {}).get("certainty") == "UNCERTAIN")
@@ -180,7 +181,10 @@ def synthesize_research_execution(execution: ResearchExecution, language: str) -
         f"• 方向性：肯定候选 {affirmed} 条，否定候选 {negated} 条，明确标记为不确定 {uncertain} 条。\n\n"
         "3. 代表性原文证据\n" + ("\n".join(claim_details) or "当前未返回可分类的文献证据。")
         + "\n\n4. 如何解读\n"
-        "这些文献记录目前仍是规则自动分类的待审核候选。样本中检出融合、论文背景提及融合、"
+        f"其中有 {readiness.get('paragraph_linked_claims', 0)} 条关联到原文段落，"
+        f"{readiness.get('sentence_only_claims', len(claims))} 条仍只有句子上下文；"
+        f"满足段落、实验设计、结果且经人工接受的功能 Claim 为 {readiness.get('reviewed_functional_claims_with_context', 0)} 条。"
+        "这些文献记录目前仍以规则自动分类的待审核候选为主。样本中检出融合、论文背景提及融合、"
         "临床相关性描述和功能实验属于不同证据层级，不能合并为同一种“研究支持”。"
         "只有回看全文中的实验设计、对照、样本和结果后，功能实验候选才能升级为经审核的功能或机制证据。"
     )

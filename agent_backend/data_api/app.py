@@ -383,6 +383,24 @@ def create_app(
             ],
         )
 
+    @application.get("/api/v1/literature-understanding/{gene_pair_id:path}")
+    def literature_understanding(
+        gene_pair_id: str,
+        limit: int = Query(default=50, ge=1, le=100),
+        _: None = Depends(authorize),
+    ) -> dict[str, Any]:
+        result, release = repo.literature_understanding(gene_pair_id, limit)
+        if result is None:
+            raise HTTPException(status_code=404, detail="Gene pair not found")
+        return envelope(
+            result, release, workflow="contextual_literature_understanding",
+            evidence_limits=[
+                "Sentence-only claims support retrieval and categorization, not mechanistic interpretation.",
+                "Functional or mechanistic conclusions require paragraph context, study design, outcome and human acceptance.",
+                "Consistency is assessed only across returned claim directions and is not a formal meta-analysis.",
+            ],
+        )
+
     @application.post("/api/v1/analytics/aggregate")
     def semantic_aggregate(
         body: SemanticAggregateRequest, _: None = Depends(authorize)

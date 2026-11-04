@@ -987,6 +987,78 @@ class ReadOnlyRepository:
             },
         }, release
 
+    def literature_understanding(
+        self, gene_pair_id: str, limit: int = 50
+    ) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+        """Organize source-grounded claims for interpretation without inventing conclusions."""
+        result, release = self.literature_claims(gene_pair_id, limit=limit)
+        if result is None:
+            return None, release
+        claims = result.get("claims", [])
+        groups: dict[str, list[dict[str, Any]]] = {}
+        reviewed = paragraph_linked = sentence_only = functional_ready = 0
+        sources: set[str] = set()
+        for item in claims:
+            typed = item.get("claim", {})
+            evidence_type = typed.get("evidence_type") or "UNCLASSIFIED"
+            groups.setdefault(evidence_type, []).append(item)
+            source = item.get("doi") or item.get("pmid") or item.get("source_record_id")
+            if source:
+                sources.add(str(source))
+            status = str(typed.get("review_status") or item.get("review_status") or "").upper()
+            if status in {"HUMAN_ACCEPT", "CURATED", "ACCEPTED"}:
+                reviewed += 1
+            quality = item.get("context_quality")
+            paragraph = item.get("evidence_paragraph")
+            if quality == "PARAGRAPH_LINKED" or paragraph:
+                paragraph_linked += 1
+            else:
+                sentence_only += 1
+            if (
+                evidence_type == "FUNCTIONAL_ASSAY"
+                and status in {"HUMAN_ACCEPT", "CURATED", "ACCEPTED"}
+                and (quality == "PARAGRAPH_LINKED" or paragraph)
+                and item.get("study_design") and item.get("outcome")
+            ):
+                functional_ready += 1
+        affirmed = sum(1 for item in claims if item.get("claim", {}).get("polarity") == "AFFIRMED")
+        negated = sum(1 for item in claims if item.get("claim", {}).get("polarity") == "NEGATED")
+        uncertain = sum(1 for item in claims if item.get("claim", {}).get("certainty") == "UNCERTAIN")
+        if affirmed and negated:
+            consistency = "MIXED_SURFACE_DIRECTIONS_REQUIRES_CONTEXT_REVIEW"
+        elif affirmed:
+            consistency = "NO_DIRECT_NEGATION_IN_RETURNED_CANDIDATES"
+        else:
+            consistency = "INSUFFICIENT_TO_ASSESS"
+        return {
+            **result,
+            "evidence_groups": {
+                key: {"count": len(values), "representative_claims": values[:3]}
+                for key, values in groups.items()
+            },
+            "interpretation_readiness": {
+                "returned_sources": len(sources),
+                "reviewed_claims": reviewed,
+                "paragraph_linked_claims": paragraph_linked,
+                "sentence_only_claims": sentence_only,
+                "reviewed_functional_claims_with_context": functional_ready,
+                "can_summarize_mentions_and_detection": bool(claims),
+                "can_assess_function_or_mechanism": functional_ready > 0,
+                "limitation": (
+                    "Mechanism assessment requires a human-accepted functional claim with paragraph, study design and outcome."
+                    if functional_ready == 0 else
+                    "At least one reviewed contextual functional claim is available; conclusions remain limited to returned sources."
+                ),
+            },
+            "consistency_assessment": {
+                "status": consistency,
+                "affirmed_candidates": affirmed,
+                "negated_candidates": negated,
+                "uncertain_candidates": uncertain,
+                "is_claim_level_not_study_level": True,
+            },
+        }, release
+
     def semantic_aggregate(
         self,
         entity_level: str,

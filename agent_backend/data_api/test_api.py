@@ -162,6 +162,19 @@ class ReadOnlyDataApiTests(unittest.TestCase):
         self.assertEqual(payload["data"]["scope"]["classification_status"], "CANDIDATE_REQUIRES_REVIEW")
         self.assertIn("require", " ".join(payload["meta"]["evidence_limits"]))
 
+    def test_literature_understanding_reports_interpretation_readiness(self):
+        response = self.client.get(
+            f"/api/v1/literature-understanding/{self.gene_pair_id}?limit=2",
+            headers=self.headers(),
+        )
+        self.assertEqual(response.status_code, 200)
+        data = response.json()["data"]
+        self.assertIn("evidence_groups", data)
+        self.assertIn("interpretation_readiness", data)
+        self.assertIn("can_assess_function_or_mechanism", data["interpretation_readiness"])
+        self.assertIn("consistency_assessment", data)
+        self.assertTrue(data["consistency_assessment"]["is_claim_level_not_study_level"])
+
     def test_declarative_analytics_is_bounded_and_returns_plan(self):
         response = self.client.post(
             "/api/v1/analytics/aggregate", headers=self.headers(),

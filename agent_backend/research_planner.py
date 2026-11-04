@@ -54,7 +54,12 @@ class ResearchPlanner:
                 "research-brief", {"gene_pair_id": pair},
                 "Retrieve atlas observations, structure, cancer contexts and normal background.",
             ))
-        if "literature-claim-search" in self.available:
+        if "literature-understanding" in self.available:
+            steps.append(ResearchStep(
+                "literature-understanding", {"gene_pair_id": pair, "limit": 50},
+                "Organize paragraph-grounded claims, interpretation readiness and cross-source consistency.",
+            ))
+        elif "literature-claim-search" in self.available:
             steps.append(ResearchStep(
                 "literature-claim-search",
                 {"gene_pair_id": pair, "evidence_types": "", "polarity": None, "limit": 50},
