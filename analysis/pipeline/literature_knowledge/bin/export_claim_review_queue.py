@@ -11,7 +11,9 @@ from pathlib import Path
 FIELDS = [
     "claim_id", "article_id", "subject_type", "subject_id", "predicate", "object_text",
     "polarity", "certainty", "discourse_role", "evidence_type", "cancer_type", "cell_line",
-    "sample_context", "assay_method", "validation_method", "section_name", "evidence_sentence",
+    "sample_context", "assay_method", "validation_method", "section_name", "passage_id",
+    "evidence_sentence", "evidence_paragraph", "study_design", "model_system", "comparator",
+    "outcome", "evidence_strength", "source_scope", "context_quality",
     "extractor_name", "extractor_version", "extractor_confidence", "review_status", "reviewer_comment",
     "doi", "pmid", "title", "license",
 ]

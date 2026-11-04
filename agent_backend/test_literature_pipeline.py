@@ -7,7 +7,7 @@ from pathlib import Path
 
 BIN = Path(__file__).resolve().parents[1] / "analysis" / "pipeline" / "literature_knowledge" / "bin"
 sys.path.insert(0, str(BIN))
-from extract_claims import classify  # noqa: E402
+from extract_claims import classify, deduplicate_claims  # noqa: E402
 from extract_passages import paragraphs, section_type  # noqa: E402
 
 
@@ -28,6 +28,17 @@ class LiteratureUnderstandingPipelineTests(unittest.TestCase):
     def test_passages_are_bounded_and_section_typed(self):
         self.assertEqual(section_type("Materials and methods"), "METHODS")
         self.assertGreaterEqual(len(paragraphs("A sentence. " * 1000, max_chars=200)), 2)
+
+    def test_duplicate_claims_from_multiple_mentions_are_collapsed(self):
+        base = {
+            "article_id": "article:1", "subject_id": "BCR--ABL1", "predicate": "DETECTED_IN",
+            "polarity": "AFFIRMED", "certainty": "HIGH", "discourse_role": "AUTHOR_RESULT",
+            "evidence_sentence": "BCR::ABL1 was detected.", "extractor_confidence": 0.8,
+        }
+        duplicate = {**base, "claim_id": "claim:2", "subject_id": "BCR|ABL1", "extractor_confidence": 0.9}
+        rows = deduplicate_claims([{**base, "claim_id": "claim:1"}, duplicate])
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["claim_id"], "claim:2")
 
 
 if __name__ == "__main__":
