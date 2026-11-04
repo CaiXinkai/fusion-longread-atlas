@@ -42,7 +42,11 @@ ZH_EVIDENCE_TYPE = {
     "METHOD": "方法描述",
     "UNCLASSIFIED": "未分类",
 }
-ZH_ROLE = {"AUTHOR_RESULT": "作者结果", "METHOD": "方法", "BACKGROUND": "研究背景", "UNKNOWN": "未判定"}
+ZH_ROLE = {
+    "AUTHOR_RESULT": "作者结果", "AUTHOR_CONCLUSION": "作者结论", "METHOD": "方法",
+    "BACKGROUND": "研究背景", "CITED_RESULT": "引用的既往结果", "HYPOTHESIS": "研究假设",
+    "UNKNOWN": "未判定",
+}
 ZH_TIER = {
     "OBSERVATIONAL_TIER_A": "A级观察证据（跨癌种观测）",
     "OBSERVATIONAL_TIER_B": "B级观察证据（重复样本或细胞系观测）",
@@ -137,6 +141,8 @@ def synthesize_research_execution(execution: ResearchExecution, language: str) -
     counts = literature.get("counts_by_evidence_type") or {}
     role_counts = literature.get("counts_by_discourse_role") or {}
     claims = literature.get("claims") or []
+    returned_claim_count = len(claims)
+    total_candidate_count = literature.get("candidate_count", returned_claim_count)
     readiness = literature.get("interpretation_readiness") or {}
     study_summary = literature.get("study_summary") or {}
     affirmed = sum(1 for item in claims if item.get("claim", {}).get("polarity") == "AFFIRMED")
@@ -189,7 +195,7 @@ def synthesize_research_execution(execution: ResearchExecution, language: str) -
         f"涉及的数据库癌种背景为 {context_text}。正常背景方面，{normal_text}；"
         "“未检出”仅限已纳入的正常数据，不能证明癌症特异性。\n\n"
         f"2. 文献证据构成\n"
-        f"本次返回 {literature.get('candidate_count', 0)} 条自动分类候选，归并为 "
+        f"当前库中共匹配 {total_candidate_count} 条自动分类候选；本次取前 {returned_claim_count} 条进行综合，归并为 "
         f"{study_summary.get('independent_study_count', len(sources))} 篇独立文献；一句话或一个 Claim 不按一项独立研究计算。\n"
         f"• 按内容：{evidence_type_text}。\n"
         f"• 按句子在论文中的作用：{role_text}。\n"
