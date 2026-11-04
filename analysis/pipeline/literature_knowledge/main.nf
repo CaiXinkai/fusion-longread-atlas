@@ -8,6 +8,10 @@ params.mode            = 'live'
 params.fixture_dir     = "${projectDir}/fixtures"
 params.grobid_url      = ''
 params.gene_dictionary = "${projectDir}/resources/gene_dictionary.tsv"
+params.daily            = false
+params.date_from        = ''
+params.date_to          = ''
+params.screen_provider  = 'rules'
 
 process DISCOVER_LITERATURE {
     tag "${params.query}"
@@ -16,15 +20,20 @@ process DISCOVER_LITERATURE {
     output:
     path 'articles.jsonl', emit: articles
     path 'discovery_events.jsonl', emit: events
+    path 'daily_updates.sqlite', optional: true, emit: daily_database
 
     script:
     def fixture = params.mode == 'fixture' ? "--fixture-dir '${params.fixture_dir}'" : ''
+    def dateArgs = (params.date_from ? "--date-from '${params.date_from}'" : '') + (params.date_to ? " --date-to '${params.date_to}'" : '')
+    def discovery = params.daily ? """python '${projectDir}/bin/daily_updates.py' \\
+      --query '${params.query.replace("'", "'\\''")}' --max-results ${params.max_results} \\
+      --email '${params.email}' ${dateArgs} \\
+      --screen-provider '${params.screen_provider}' --database daily_updates.sqlite \\
+      --articles articles.jsonl --events discovery_events.jsonl""" : """python '${projectDir}/bin/discover.py' \\
+      --query '${params.query.replace("'", "'\\''")}' --max-results ${params.max_results} \\
+      --email '${params.email}' ${fixture} --articles articles.jsonl --events discovery_events.jsonl"""
     """
-    python '${projectDir}/bin/discover.py' \\
-      --query '${params.query.replace("'", "'\\''")}' \\
-      --max-results ${params.max_results} \\
-      --email '${params.email}' ${fixture} \\
-      --articles articles.jsonl --events discovery_events.jsonl
+    ${discovery}
     """
 }
 

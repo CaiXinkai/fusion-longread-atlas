@@ -23,7 +23,7 @@ from skill_executor import SkillExecutionError, SkillExecutor, SkillRegistry
 from skill_llm import DeepSeekClient, OllamaClient, OllamaUnavailable
 
 
-FUSION = re.compile(r"(?<![A-Za-z0-9])([A-Za-z0-9]+)\s*[-–—:/|]\s*([A-Za-z0-9]+)(?![A-Za-z0-9])")
+FUSION = re.compile(r"(?<![A-Za-z0-9])([A-Za-z0-9]+)\s*(?:--|::|[-–—:/|])\s*([A-Za-z0-9]+)(?![A-Za-z0-9])")
 
 
 @dataclass(frozen=True)
@@ -98,6 +98,7 @@ class HermesPlanner:
         selected = {
             "search-fusions", "gene-pair-details", "evidence-summary", "research-brief",
             "literature-evidence", "literature-claim-search", "literature-understanding", "literature-research-brief",
+            "literature-gene-pairs",
             "graph-neighborhood", "methodology",
         }
         routes = {
@@ -237,6 +238,16 @@ class HermesFusionAgent:
                 return f"{match.group(1)}-{match.group(2)}：{message}"
         return message
 
+    @staticmethod
+    def _normalize_arguments(arguments: dict[str, Any]) -> dict[str, Any]:
+        normalized = dict(arguments)
+        value = normalized.get("gene_pair_id")
+        if isinstance(value, str):
+            match = FUSION.fullmatch(value.strip())
+            if match:
+                normalized["gene_pair_id"] = f"{match.group(1).upper()}|{match.group(2).upper()}"
+        return normalized
+
     def handle(self, message: str, language: str, history: list[dict[str, str]] | None = None, request_id: str | None = None) -> HermesTurn:
         request_id, history = request_id or str(uuid.uuid4()), history or []
         question = self._resolve_follow_up(message.strip(), history)
@@ -282,6 +293,10 @@ class HermesFusionAgent:
                 final_answer = action.answer or _evidence_fallback(seed, outputs_by_skill, execution_records, observations, language)
                 events.append(RuntimeEvent(step, action.action, "completed", purpose=action.purpose))
                 break
+            action = RuntimeAction(
+                action.action, action.skill, self._normalize_arguments(action.arguments),
+                action.purpose, action.answer,
+            )
             signature = json.dumps([action.skill, action.arguments], ensure_ascii=False, sort_keys=True)
             if signature in signatures:
                 observations.append({"skill": action.skill, "error": "duplicate_call_rejected"})

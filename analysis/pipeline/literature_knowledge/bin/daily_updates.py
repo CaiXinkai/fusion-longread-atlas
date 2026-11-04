@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+"""Incremental PubMed discovery and relevance screening for fusion literature."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sqlite3
+import sys
+import urllib.request
+import xml.etree.ElementTree as ET
+from datetime import date, timedelta
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from common import request, stable_id, url_with_query, utc_now, validate_contact_email, write_jsonl
+
+ESEARCH = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi"
+EFETCH = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi"
+TERMS = '("fusion gene"[Title/Abstract] OR "fusion RNA"[Title/Abstract] OR "fusion protein"[Title/Abstract] OR "chimeric RNA"[Title/Abstract] OR "chimeric gene"[Title/Abstract] OR "chimeric protein"[Title/Abstract])'
+POSITIVE = ("fusion gene", "fusion rna", "fusion transcript", "gene fusion", "chimeric rna", "chimeric gene", "oncogenic fusion")
+ARTIFICIAL = ("fusion tag", "gfp fusion", "reporter fusion", "recombinant fusion protein", "fc fusion", "antibody fusion", "protein engineering")
+
+
+def text(node: ET.Element | None) -> str:
+    return "" if node is None else "".join(node.itertext()).strip()
+
+
+def initialize(db: sqlite3.Connection) -> None:
+    db.executescript("""
+    CREATE TABLE IF NOT EXISTS daily_paper(
+      pmid TEXT PRIMARY KEY, doi TEXT, title TEXT NOT NULL, abstract TEXT NOT NULL,
+      journal TEXT, publication_date TEXT, authors TEXT, edat_from TEXT NOT NULL,
+      edat_to TEXT NOT NULL, retrieved_at TEXT NOT NULL, relevance_status TEXT NOT NULL,
+      relevance_reason TEXT, summary_en TEXT, summary_zh TEXT, screening_provider TEXT,
+      screening_model TEXT, screening_version TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS daily_run(
+      run_id TEXT PRIMARY KEY, started_at TEXT NOT NULL, ended_at TEXT,
+      edat_from TEXT NOT NULL, edat_to TEXT NOT NULL, query TEXT NOT NULL,
+      discovered_count INTEGER NOT NULL, relevant_count INTEGER NOT NULL,
+      status TEXT NOT NULL
+    );
+    """)
+
+
+def search_pmids(query: str, start: str, end: str, email: str, page_size: int, max_results: int) -> list[str]:
+    term = f"({query}) AND ({start}[EDAT] : {end}[EDAT])"
+    found: list[str] = []
+    offset = 0
+    while len(found) < max_results:
+        size = min(page_size, max_results - len(found))
+        url = url_with_query(ESEARCH, db="pubmed", term=term, retmode="json", retstart=offset,
+                             retmax=size, sort="pub date", email=email)
+        body, _ = request(url, email)
+        result = json.loads(body)["esearchresult"]
+        ids = [str(item) for item in result.get("idlist", [])]
+        found.extend(ids)
+        offset += len(ids)
+        if not ids or offset >= int(result.get("count", 0)):
+            break
+    return list(dict.fromkeys(found))[:max_results]
+
+
+def fetch_records(pmids: list[str], email: str, batch_size: int = 100) -> list[dict]:
+    records: list[dict] = []
+    for offset in range(0, len(pmids), batch_size):
+        batch = pmids[offset:offset + batch_size]
+        url = url_with_query(EFETCH, db="pubmed", id=",".join(batch), retmode="xml", email=email)
+        body, _ = request(url, email, accept="application/xml")
+        root = ET.fromstring(body)
+        for item in root.findall(".//PubmedArticle"):
+            citation = item.find("MedlineCitation")
+            article = citation.find("Article") if citation is not None else None
+            pmid = text(citation.find("PMID") if citation is not None else None)
+            title = text(article.find("ArticleTitle") if article is not None else None)
+            abstract = " ".join(text(node) for node in item.findall(".//Abstract/AbstractText") if text(node))
+            doi = ""
+            for identifier in item.findall(".//ArticleId"):
+                if identifier.attrib.get("IdType") == "doi":
+                    doi = text(identifier).lower()
+            authors = []
+            for author in item.findall(".//Author"):
+                name = " ".join(filter(None, (text(author.find("ForeName")), text(author.find("LastName")))))
+                if name:
+                    authors.append(name)
+            pubdate = item.find(".//Article/Journal/JournalIssue/PubDate")
+            publication_date = "-".join(filter(None, (
+                text(pubdate.find("Year") if pubdate is not None else None),
+                text(pubdate.find("Month") if pubdate is not None else None),
+                text(pubdate.find("Day") if pubdate is not None else None),
+            ))) or text(pubdate.find("MedlineDate") if pubdate is not None else None)
+            records.append({
+                "pmid": pmid, "doi": doi or None, "title": title, "abstract": abstract,
+                "journal": text(article.find("Journal/Title") if article is not None else None),
+                "publication_date": publication_date or None, "authors": "; ".join(authors),
+            })
+    return records
+
+
+def heuristic_screen(record: dict) -> dict:
+    content = f"{record['title']} {record['abstract']}".lower()
+    matched = [term for term in POSITIVE if term in content]
+    excluded = [term for term in ARTIFICIAL if term in content]
+    relevant = bool(matched) and not (excluded and not any(term in content for term in ("cancer", "tumor", "leukemia", "sarcoma")))
+    return {
+        "relevant": relevant,
+        "reason": ("matched fusion-event terminology" if relevant else
+                   "likely artificial/recombinant fusion" if excluded else "no target fusion event in title/abstract"),
+        "summary_en": record["abstract"][:700] if relevant else "", "summary_zh": "",
+        "provider": "rules", "model": "fusion-relevance-v1",
+    }
+
+
+def model_screen(record: dict, provider: str) -> dict:
+    if provider != "deepseek":
+        return heuristic_screen(record)
+    key = os.getenv("DEEPSEEK_API_KEY", "").strip()
+    if not key:
+        raise RuntimeError("DEEPSEEK_API_KEY is required for --screen-provider deepseek")
+    prompt = {
+        "title": record["title"], "abstract": record["abstract"],
+        "criteria": "Include naturally occurring gene/RNA/protein fusion or chimeric transcript research. Exclude artificial constructs, fusion tags, recombinant/antibody fusion proteins, and papers that mention fusion only as background. Return JSON with relevant, reason, summary_en, summary_zh.",
+    }
+    payload = json.dumps({
+        "model": os.getenv("DEEPSEEK_MODEL", "deepseek-chat"),
+        "response_format": {"type": "json_object"}, "temperature": 0,
+        "messages": [{"role": "system", "content": "You screen PubMed records for a fusion-event knowledge graph."},
+                     {"role": "user", "content": json.dumps(prompt, ensure_ascii=False)}],
+    }).encode()
+    req = urllib.request.Request(
+        os.getenv("DEEPSEEK_BASE_URL", "https://api.deepseek.com").rstrip("/") + "/chat/completions",
+        data=payload, method="POST", headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(req, timeout=float(os.getenv("DEEPSEEK_TIMEOUT", "180"))) as response:
+        result = json.loads(response.read())
+    screened = json.loads(result["choices"][0]["message"]["content"])
+    return {"relevant": bool(screened.get("relevant")), "reason": str(screened.get("reason", "")),
+            "summary_en": str(screened.get("summary_en", "")), "summary_zh": str(screened.get("summary_zh", "")),
+            "provider": "deepseek", "model": os.getenv("DEEPSEEK_MODEL", "deepseek-chat")}
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    yesterday = date.today() - timedelta(days=1)
+    ap.add_argument("--date-from", default=yesterday.isoformat()); ap.add_argument("--date-to", default=date.today().isoformat())
+    ap.add_argument("--query", default=TERMS); ap.add_argument("--email", required=True)
+    ap.add_argument("--max-results", type=int, default=1000); ap.add_argument("--page-size", type=int, default=200)
+    ap.add_argument("--screen-provider", choices=("rules", "deepseek"), default="rules")
+    ap.add_argument("--database", type=Path, required=True); ap.add_argument("--articles", type=Path, required=True)
+    ap.add_argument("--events", type=Path, required=True)
+    args = ap.parse_args(); validate_contact_email(args.email)
+    started = utc_now(); run_id = stable_id("daily-run", args.date_from, args.date_to, args.query, started)
+    pmids = search_pmids(args.query, args.date_from, args.date_to, args.email, args.page_size, args.max_results)
+    records = fetch_records(pmids, args.email)
+    args.database.parent.mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(args.database); initialize(db)
+    accepted: list[dict] = []
+    for record in records:
+        try:
+            decision = model_screen(record, args.screen_provider)
+            status = "RELEVANT" if decision["relevant"] else "EXCLUDED"
+        except Exception as exc:
+            decision = heuristic_screen(record); status = "SCREEN_ERROR_FALLBACK_" + ("RELEVANT" if decision["relevant"] else "EXCLUDED")
+            decision["reason"] = f"{type(exc).__name__}: {exc}; {decision['reason']}"
+        db.execute("""INSERT OR REPLACE INTO daily_paper VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", (
+            record["pmid"], record["doi"], record["title"], record["abstract"], record["journal"],
+            record["publication_date"], record["authors"], args.date_from, args.date_to, utc_now(), status,
+            decision["reason"], decision["summary_en"], decision["summary_zh"], decision["provider"],
+            decision["model"], "fusion-daily-screen-v1",
+        ))
+        if decision["relevant"]:
+            source_id = f"doi:{record['doi']}" if record["doi"] else f"MED:{record['pmid']}"
+            accepted.append({
+                "article_id": stable_id("article", source_id), "source_id": source_id,
+                **record, "pmcid": None, "is_open_access": False, "license": None,
+                "cited_by_count": None, "discovery_source": "PubMed daily update",
+                "record_url": f"https://pubmed.ncbi.nlm.nih.gov/{record['pmid']}/",
+                "screening": decision,
+            })
+    ended = utc_now()
+    db.execute("INSERT INTO daily_run VALUES (?,?,?,?,?,?,?,?,?)",
+               (run_id, started, ended, args.date_from, args.date_to, args.query, len(records), len(accepted), "COMPLETED"))
+    db.commit(); db.close()
+    write_jsonl(args.articles, accepted)
+    write_jsonl(args.events, [{"activity_id": run_id, "activity_type": "daily_pubmed_discovery",
+        "started_at": started, "ended_at": ended, "agent": "daily_updates.py/1.0", "query": args.query,
+        "source_url": "https://pubmed.ncbi.nlm.nih.gov/", "record_count": len(accepted),
+        "discovered_count": len(records), "date_from": args.date_from, "date_to": args.date_to}])
+    print(f"PubMed discovered {len(records)}; retained {len(accepted)} relevant records")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

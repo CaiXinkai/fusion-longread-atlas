@@ -66,6 +66,12 @@ class HermesRuntimeTests(unittest.TestCase):
         resolved = agent._resolve_follow_up("它们是否一致？", [{"role": "user", "content": "BCR-ABL1有哪些研究？"}])
         self.assertIn("BCR-ABL1", resolved)
 
+    def test_model_gene_pair_arguments_are_canonicalized(self):
+        self.assertEqual(
+            HermesFusionAgent._normalize_arguments({"gene_pair_id": "EML4-ALK", "limit": 10}),
+            {"gene_pair_id": "EML4|ALK", "limit": 10},
+        )
+
     def test_duplicate_call_is_rejected(self):
         args = {"gene_pair_id": "BCR|ABL1"}
         planner = FakePlanner(self.registry, [

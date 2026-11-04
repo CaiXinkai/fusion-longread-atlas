@@ -343,7 +343,7 @@ def fallback_plan(question: str, registry: SkillRegistry) -> SkillPlan:
     text = question.strip()
     lower = text.lower()
     available = set(registry.names())
-    fusion = re.search(r"(?<![A-Za-z0-9])([A-Za-z0-9]+)\s*[-–—:/]\s*([A-Za-z0-9]+)(?![A-Za-z0-9])", text)
+    fusion = re.search(r"(?<![A-Za-z0-9])([A-Za-z0-9]+)\s*(?:--|::|[-–—:/|])\s*([A-Za-z0-9]+)(?![A-Za-z0-9])", text)
     abundance_cell = re.search(
         r"(?<![A-Za-z0-9-])([A-Za-z][A-Za-z0-9-]{1,30})(?:\s*细胞系)?\s*(?:中|内)",
         text, re.IGNORECASE,

@@ -788,6 +788,39 @@ class ReadOnlyRepository:
             ) else "IMPORTED",
         }, release
 
+    def literature_gene_pairs(self, limit: int = 100) -> tuple[dict[str, Any], dict[str, Any]]:
+        """List gene pairs represented by imported literature annotations."""
+        limit = max(1, min(int(limit), 500))
+        with self.connect() as db:
+            rows = self.rows(db.execute(
+                "SELECT g.gene_pair_id,g.fusion_name,g.left_gene,g.right_gene,"
+                "COUNT(a.annotation_id) annotation_count,"
+                "COUNT(DISTINCT a.source_record_id) source_record_count,"
+                "SUM(CASE WHEN a.annotation_type='LITERATURE_CLAIM' THEN 1 ELSE 0 END) claim_count,"
+                "SUM(CASE WHEN a.annotation_type='LITERATURE_MENTION' THEN 1 ELSE 0 END) mention_count "
+                "FROM gene_pair g JOIN entity_annotation a "
+                "ON a.entity_type='gene_pair' AND a.entity_id=g.gene_pair_id COLLATE NOCASE "
+                "WHERE a.annotation_type IN ('LITERATURE_MENTION','LITERATURE_CLAIM') "
+                "GROUP BY g.gene_pair_id,g.fusion_name,g.left_gene,g.right_gene "
+                "ORDER BY source_record_count DESC,annotation_count DESC,g.gene_pair_id LIMIT ?",
+                (limit,),
+            ))
+            total = db.execute(
+                "SELECT COUNT(DISTINCT entity_id) FROM entity_annotation "
+                "WHERE entity_type='gene_pair' AND annotation_type IN "
+                "('LITERATURE_MENTION','LITERATURE_CLAIM')"
+            ).fetchone()[0]
+            release = self.release(db)
+        return {
+            "gene_pair_count": total,
+            "gene_pairs": rows,
+            "scope": {
+                "annotation_types": ["LITERATURE_MENTION", "LITERATURE_CLAIM"],
+                "returned": len(rows), "limit": limit, "truncated": total > len(rows),
+                "counts_are_imported_records_not_independent_experiments": True,
+            },
+        }, release
+
     def literature_mentions(
         self, gene_pair_id: str, limit: int = 25
     ) -> tuple[dict[str, Any] | None, dict[str, Any]]:

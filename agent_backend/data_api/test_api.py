@@ -156,6 +156,14 @@ class ReadOnlyDataApiTests(unittest.TestCase):
         limits = " ".join(payload["meta"]["evidence_limits"])
         self.assertIn("not proof", limits)
 
+    def test_literature_gene_pairs_lists_imported_corpus_coverage(self):
+        response = self.client.get("/api/v1/literature-gene-pairs?limit=10", headers=self.headers())
+        self.assertEqual(response.status_code, 200)
+        data = response.json()["data"]
+        self.assertLessEqual(len(data["gene_pairs"]), 10)
+        self.assertIn("gene_pair_count", data)
+        self.assertTrue(data["scope"]["counts_are_imported_records_not_independent_experiments"])
+
     def test_typed_literature_claims_preserve_review_boundary(self):
         response = self.client.get(
             f"/api/v1/literature-claims/{self.gene_pair_id}?limit=2", headers=self.headers()

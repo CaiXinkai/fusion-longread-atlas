@@ -28,6 +28,12 @@ class ResearchRuntimeTests(unittest.TestCase):
     def test_plain_literature_lookup_does_not_trigger_multi_step_plan(self):
         self.assertIsNone(self.planner.plan("BCR-ABL1有哪些文献记录？"))
 
+    def test_corpus_literature_question_does_not_require_one_gene_pair(self):
+        plan = self.planner.plan("目前的文献涉及哪些基因对？")
+        self.assertIsNotNone(plan)
+        self.assertEqual(plan.intent, "list_literature_gene_pairs")
+        self.assertEqual([step.skill for step in plan.steps], ["literature-gene-pairs"])
+
     def test_ambiguous_scope_requests_clarification(self):
         prompt = clarification_for_question("目前知识图谱有哪些基因对？", "zh")
         self.assertIn("口径", prompt)

@@ -8,7 +8,7 @@ from typing import Any
 from skill_executor import SkillRegistry
 
 
-FUSION = re.compile(r"(?<![A-Za-z0-9])([A-Za-z0-9]+)\s*[-–—:/]\s*([A-Za-z0-9]+)(?![A-Za-z0-9])")
+FUSION = re.compile(r"(?<![A-Za-z0-9])([A-Za-z0-9]+)\s*(?:--|::|[-–—:/|])\s*([A-Za-z0-9]+)(?![A-Za-z0-9])")
 
 
 @dataclass(frozen=True)
@@ -35,10 +35,23 @@ class ResearchPlanner:
         self.available = set(registry.names())
 
     def plan(self, question: str) -> ResearchPlan | None:
+        lower = question.lower()
+        global_literature_pairs = any(token in lower for token in (
+            "文献涉及哪些基因对", "文献中有哪些基因对", "文献覆盖哪些融合",
+            "literature gene pairs", "fusions in the literature",
+        ))
+        if global_literature_pairs and "literature-gene-pairs" in self.available:
+            return ResearchPlan(
+                "list_literature_gene_pairs", "corpus", "imported_literature",
+                [ResearchStep(
+                    "literature-gene-pairs", {"limit": 100},
+                    "List gene pairs represented in the imported literature corpus.",
+                )],
+                output="bounded_literature_coverage_summary",
+            )
         match = FUSION.search(question)
         if not match:
             return None
-        lower = question.lower()
         synthesis = any(token in lower for token in (
             "研究支持", "综合证据", "文献综合", "研究全貌", "深入分析", "证据是否一致",
             "证据一致", "研究简报", "综合说明",

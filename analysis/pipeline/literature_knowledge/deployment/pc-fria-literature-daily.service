@@ -1,0 +1,11 @@
+[Unit]
+Description=PC-FRIA daily PubMed fusion literature update
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=%h/.config/pc-fria/literature-daily.env
+ExecStart=/usr/bin/bash %h/fusion-longread-atlas-src/analysis/pipeline/literature_knowledge/deployment/run_daily_literature.sh
+Nice=10
+

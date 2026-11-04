@@ -337,6 +337,20 @@ def create_app(
             ],
         )
 
+    @application.get("/api/v1/literature-gene-pairs")
+    def literature_gene_pairs(
+        limit: int = Query(default=100, ge=1, le=500),
+        _: None = Depends(authorize),
+    ) -> dict[str, Any]:
+        result, release = repo.literature_gene_pairs(limit)
+        return envelope(
+            result, release, entity_level="gene_pair",
+            evidence_limits=[
+                "Counts describe imported literature annotations, not independent experiments.",
+                "A gene pair absent from this list may still exist in literature outside the imported corpus.",
+            ],
+        )
+
     @application.get("/api/v1/literature-claims/{gene_pair_id:path}")
     def literature_claims(
         gene_pair_id: str,
@@ -345,7 +359,15 @@ def create_app(
         limit: int = Query(default=25, ge=1, le=100),
         _: None = Depends(authorize),
     ) -> dict[str, Any]:
-        requested_types = [item.strip().upper() for item in evidence_types.split(",") if item.strip()]
+        aliases = {
+            "BACKGROUND": "LITERATURE_MENTION", "METHODS": "LITERATURE_MENTION",
+            "SAMPLE_DETECTION": "SAMPLE_DETECTION", "FUNCTIONAL": "FUNCTIONAL_ASSAY",
+            "COMPUTATIONAL": "COMPUTATIONAL_PREDICTION", "CLINICAL": "CLINICAL_ASSOCIATION",
+        }
+        requested_types = [
+            aliases.get(item.strip().upper(), item.strip().upper())
+            for item in evidence_types.split(",") if item.strip()
+        ]
         allowed_types = {
             "LITERATURE_MENTION", "SAMPLE_DETECTION", "COHORT_ASSOCIATION",
             "FUNCTIONAL_ASSAY", "MECHANISTIC_EVIDENCE", "COMPUTATIONAL_PREDICTION",

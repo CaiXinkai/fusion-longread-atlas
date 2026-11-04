@@ -38,6 +38,12 @@ class AgentFrontendContractTests(unittest.TestCase):
         self.assertNotIn("innerHTML", self.javascript)
         self.assertIn("textContent", self.javascript)
         self.assertIn("safeHref", self.javascript)
+
+    def test_safe_markdown_supports_bold_headings_and_lists(self):
+        self.assertIn("renderSafeMarkdown", self.javascript)
+        self.assertIn("appendInlineMarkdown", self.javascript)
+        self.assertIn("document.createElement('strong')", self.javascript)
+        self.assertIn("document.createElement('ul')", self.javascript)
         self.assertIn("model_provider:$('agentProvider').value", self.javascript)
         self.assertNotIn("DEEPSEEK_API_KEY", self.html + self.javascript)
 

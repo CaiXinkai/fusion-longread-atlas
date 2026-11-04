@@ -50,6 +50,40 @@
     return href;
   }
 
+  function appendInlineMarkdown(parent,value){
+    const text=String(value||'').replace(/\\([*_-])/g,'$1');
+    const pattern=/\*\*(.+?)\*\*/g;
+    let cursor=0;let match;
+    while((match=pattern.exec(text))!==null){
+      if(match.index>cursor)parent.append(document.createTextNode(text.slice(cursor,match.index)));
+      const strong=document.createElement('strong');strong.textContent=match[1];parent.append(strong);
+      cursor=pattern.lastIndex;
+    }
+    if(cursor<text.length)parent.append(document.createTextNode(text.slice(cursor)));
+  }
+
+  function renderSafeMarkdown(value){
+    const root=document.createElement('div');root.className='agent-message-text';
+    const lines=String(value??'').replace(/\r\n?/g,'\n').split('\n');
+    let list=null;
+    const closeList=()=>{list=null};
+    lines.forEach(raw=>{
+      const line=raw.trimEnd();
+      if(!line.trim()){closeList();return}
+      const bullet=line.match(/^\s*(?:[-*•]|\d+[.)])\s+(.+)$/);
+      if(bullet){
+        if(!list){list=document.createElement('ul');root.append(list)}
+        const item=document.createElement('li');appendInlineMarkdown(item,bullet[1]);list.append(item);return;
+      }
+      closeList();
+      const heading=line.match(/^\s*#{1,4}\s+(.+)$/);
+      const node=document.createElement(heading?'strong':'p');
+      if(heading)node.className='agent-markdown-heading';
+      appendInlineMarkdown(node,heading?heading[1]:line.trim());root.append(node);
+    });
+    return root;
+  }
+
   function setCopy(){
     $('agentEyebrow').textContent=copy.eyebrow;$('agentTitle').textContent=copy.title;$('agentLead').textContent=copy.lead;
     $('exampleHeading').textContent=copy.examples;$('scopeHeading').textContent=copy.scope;$('scopeText').textContent=copy.scopeText;
@@ -103,7 +137,7 @@
     const article=document.createElement('article');article.className=`agent-message ${role}`;
     const badge=document.createElement('span');badge.textContent=role==='user'?copy.you:copy.agent;
     const body=document.createElement('div');
-    const content=document.createElement('p');content.className='agent-message-text';content.textContent=String(text??'');body.append(content);
+    body.append(renderSafeMarkdown(text));
     const rows=metadataRows(metadata);
     if(rows.length){
       const details=document.createElement('div');details.className='agent-evidence-meta';

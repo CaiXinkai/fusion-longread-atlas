@@ -67,3 +67,56 @@ python analysis/pipeline/literature_knowledge/bin/export_reviewed_claims.py \
 
 审核后的 TSV 继续使用 `analysis/pipeline/core/16_import_external_annotations.py`
 导入数据库副本，并使用新的 `source_id` 和版本号。
+
+## 每日 PubMed 增量更新
+
+每日模式使用 PubMed E-utilities 的 `EDAT` 日期窗口分页检索，保存所有筛选状态到
+独立的 `daily_updates.sqlite`，并将保留记录继续送入同一套全文获取、解析、Claim
+抽取和知识库构建流程。默认使用可复现的规则初筛；配置 `DEEPSEEK_API_KEY` 后可用
+`--screen_provider deepseek` 对题名和摘要进行相关性判断及中英文摘要生成。模型失败时
+记录 `SCREEN_ERROR_FALLBACK_*`，同时回退到规则筛选，避免静默遗漏。
+
+```bash
+nextflow run analysis/pipeline/literature_knowledge/main.nf \
+  -c analysis/pipeline/literature_knowledge/nextflow.config \
+  --daily true \
+  --date_from 2026-11-03 \
+  --date_to 2026-11-04 \
+  --query '("fusion gene"[Title/Abstract] OR "fusion RNA"[Title/Abstract] OR "fusion protein"[Title/Abstract] OR "chimeric RNA"[Title/Abstract] OR "chimeric gene"[Title/Abstract] OR "chimeric protein"[Title/Abstract])' \
+  --max_results 1000 \
+  --screen_provider rules \
+  --email 'name@example.edu' \
+  --outdir results/fusion-literature-daily-20261104
+```
+
+生产环境建议由 systemd timer 或调度平台每天调用上述命令，并使用日期命名的输出
+目录。`daily_updates.sqlite` 是发现/筛选审计库；本次生成的
+`literature_knowledge.sqlite` 仍需通过既有验证和版本化导入步骤合并到正式核心库，
+不应由定时任务直接覆盖生产数据库。
+
+语料级问题可调用 `GET /api/v1/literature-gene-pairs?limit=100`，或使用
+`literature-gene-pairs` Skill 回答“目前的文献涉及哪些基因对”。返回计数代表导入
+注释和来源记录，不代表独立实验数量。
+
+服务器可安装仓库内的用户级 systemd timer：
+
+```bash
+mkdir -p ~/.config/pc-fria ~/.config/systemd/user
+cat > ~/.config/pc-fria/literature-daily.env <<'EOF'
+NCBI_CONTACT_EMAIL=your-real-email@example.edu
+LITERATURE_SCREEN_PROVIDER=rules
+LITERATURE_DAILY_MAX_RESULTS=1000
+PC_FRIA_PROJECT_ROOT=/home/cxk/fusion-longread-atlas-src
+EOF
+chmod 600 ~/.config/pc-fria/literature-daily.env
+
+cp analysis/pipeline/literature_knowledge/deployment/pc-fria-literature-daily.{service,timer} \
+  ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now pc-fria-literature-daily.timer
+systemctl --user list-timers pc-fria-literature-daily.timer
+```
+
+如需 DeepSeek 初筛，将 `LITERATURE_SCREEN_PROVIDER` 改为 `deepseek`，并确保该服务的
+环境文件能读取 `DEEPSEEK_API_KEY`。定时任务只产生经验证的版本化输出，不直接修改
+生产核心数据库；这是为了避免一次错误筛选覆盖正式图谱。
