@@ -7,7 +7,7 @@ from pathlib import Path
 
 BIN = Path(__file__).resolve().parents[1] / "analysis" / "pipeline" / "literature_knowledge" / "bin"
 sys.path.insert(0, str(BIN))
-from extract_claims import classify, deduplicate_claims  # noqa: E402
+from extract_claims import CELL_MODEL, classify, deduplicate_claims  # noqa: E402
 from extract_passages import paragraphs, section_type  # noqa: E402
 
 
@@ -39,6 +39,10 @@ class LiteratureUnderstandingPipelineTests(unittest.TestCase):
         rows = deduplicate_claims([{**base, "claim_id": "claim:1"}, duplicate])
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["claim_id"], "claim:2")
+
+    def test_generic_cells_do_not_imply_a_cell_line(self):
+        self.assertIsNone(CELL_MODEL.search("malignant myeloid cells have a survival advantage"))
+        self.assertIsNotNone(CELL_MODEL.search("the experiment used K562 cells"))
 
 
 if __name__ == "__main__":

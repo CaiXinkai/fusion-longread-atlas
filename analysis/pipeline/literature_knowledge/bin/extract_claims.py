@@ -25,6 +25,11 @@ METHOD = re.compile(r"\b(pcr|rt-?qpcr|fish|sequenc|rna-?seq|wes|wgs|assay|immuno
 COMPUTATIONAL = re.compile(r"\b(predict|in silico|algorithm|pipeline|bioinformatic|computational)\w*", re.I)
 BACKGROUND = re.compile(r"\b(known as|is a|has been reported|previous(?:ly)?|well-known|characterized by)\b", re.I)
 CITATION = re.compile(r"\[(?:\d+|\d+[–,-]\d+)\]|\bet al\.?,?\s*(?:19|20)\d{2}\b", re.I)
+PATIENT_MODEL = re.compile(r"\b(patient|cohort|case|bone marrow|tumou?r sample|clinical specimen)\b", re.I)
+CELL_MODEL = re.compile(
+    r"\b(cell[- ]line|cultured cells?|in vitro|K562|HEK[- ]?293T?|Ba/F3|NIH[- ]?3T3|HeLa|Jurkat)\b", re.I
+)
+ANIMAL_MODEL = re.compile(r"\b(mouse|mice|xenograft|murine|animal model)\b", re.I)
 
 
 def claim_dedup_key(claim: dict) -> tuple[str, ...]:
@@ -115,9 +120,10 @@ def main() -> int:
             strength = "ASSOCIATION_CANDIDATE"
         else:
             strength = "MENTION_ONLY"
-        model_system = "patient_or_cohort" if re.search(r"\b(patient|cohort|case|bone marrow|tumou?r sample)\b", sentence, re.I) else (
-            "cell_line" if re.search(r"\b(cell line|cells|culture)\b", sentence, re.I) else (
-                "animal_model" if re.search(r"\b(mouse|mice|xenograft|murine)\b", sentence, re.I) else None
+        context_text = f"{sentence} {context.get('text') or ''}"
+        model_system = "patient_or_cohort" if PATIENT_MODEL.search(context_text) else (
+            "cell_line" if CELL_MODEL.search(context_text) else (
+                "animal_model" if ANIMAL_MODEL.search(context_text) else None
             )
         )
         claims.append({
