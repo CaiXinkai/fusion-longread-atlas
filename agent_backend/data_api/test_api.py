@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -16,7 +17,10 @@ DATABASE = Path(__file__).resolve().parents[2] / "analysis" / "database" / "fusi
 class ReadOnlyDataApiTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.repository = ReadOnlyRepository(DATABASE, query_timeout_seconds=30)
+        cls.repository = ReadOnlyRepository(
+            DATABASE,
+            query_timeout_seconds=float(os.getenv("DATA_API_QUERY_TIMEOUT", "30")),
+        )
         cls.client = TestClient(create_app(cls.repository, internal_token="test-secret"))
         with cls.repository.connect() as db:
             cls.gene_pair_id = db.execute("SELECT gene_pair_id FROM gene_pair ORDER BY gene_pair_id LIMIT 1").fetchone()[0]
