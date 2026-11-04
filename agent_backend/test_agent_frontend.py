@@ -44,6 +44,8 @@ class AgentFrontendContractTests(unittest.TestCase):
         self.assertIn("appendInlineMarkdown", self.javascript)
         self.assertIn("document.createElement('strong')", self.javascript)
         self.assertIn("document.createElement('ul')", self.javascript)
+        self.assertIn("文献主要发现", self.javascript)
+        self.assertIn("Atlas\\s*观察", self.javascript)
         self.assertIn("model_provider:$('agentProvider').value", self.javascript)
         self.assertNotIn("DEEPSEEK_API_KEY", self.html + self.javascript)
 

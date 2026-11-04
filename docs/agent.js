@@ -52,6 +52,10 @@
 
   function appendInlineMarkdown(parent,value){
     const text=String(value||'').replace(/\\([*_-])/g,'$1');
+    const leadingLabel=text.match(/^([^：:]{1,28}[：:])\s*(.+)$/);
+    if(leadingLabel&&/^(结论|总体判断|文献主要发现|图谱观察|Atlas\s*观察|局限|证据构成|如何解读|Conclusion|Summary|Limitations)[：:]$/i.test(leadingLabel[1])){
+      const strong=document.createElement('strong');strong.textContent=leadingLabel[1];parent.append(strong,document.createTextNode(` ${leadingLabel[2]}`));return;
+    }
     const pattern=/\*\*(.+?)\*\*/g;
     let cursor=0;let match;
     while((match=pattern.exec(text))!==null){
@@ -77,8 +81,9 @@
       }
       closeList();
       const heading=line.match(/^\s*#{1,4}\s+(.+)$/);
-      const node=document.createElement(heading?'strong':'p');
-      if(heading)node.className='agent-markdown-heading';
+      const plainHeading=!heading&&/^(?:文献主要发现|图谱观察(?:（[^）]*）)?|Atlas\s*观察(?:（[^）]*）)?|证据类型计数(?:（[^）]*）)?|局限|总体判断|如何解读|Conclusion|Summary|Limitations)[：:]?$/i.test(line.trim());
+      const node=document.createElement(heading||plainHeading?'strong':'p');
+      if(heading||plainHeading)node.className='agent-markdown-heading';
       appendInlineMarkdown(node,heading?heading[1]:line.trim());root.append(node);
     });
     return root;
