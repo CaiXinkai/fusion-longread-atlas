@@ -95,7 +95,7 @@ class HermesPlanner:
         lower = question.lower()
         selected = {
             "search-fusions", "gene-pair-details", "evidence-summary", "research-brief",
-            "literature-evidence", "literature-claim-search", "literature-research-brief",
+            "literature-evidence", "literature-claim-search", "literature-understanding", "literature-research-brief",
             "graph-neighborhood", "methodology",
         }
         routes = {
@@ -186,8 +186,8 @@ def _fallback_summary(observations: list[dict[str, Any]], language: str) -> str:
 
 def _evidence_fallback(seed: Any, outputs: dict[str, dict[str, Any]], records: list[Any], observations: list[dict[str, Any]], language: str) -> str:
     """Prefer the reviewed deterministic research formatter when possible."""
-    required = {"research-brief", "literature-claim-search"}
-    if seed is not None and required.issubset(outputs):
+    has_literature = "literature-understanding" in outputs or "literature-claim-search" in outputs
+    if seed is not None and "research-brief" in outputs and has_literature:
         return synthesize_research_execution(ResearchExecution(seed, outputs, records), language)
     return _fallback_summary(observations, language)
 

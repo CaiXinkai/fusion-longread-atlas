@@ -23,7 +23,7 @@ class ResearchRuntimeTests(unittest.TestCase):
         self.assertEqual(plan.entity_id, "BCR|ABL1")
         self.assertGreaterEqual(len(plan.steps), 2)
         self.assertLessEqual(len(plan.steps), 4)
-        self.assertEqual({step.skill for step in plan.steps}, {"research-brief", "literature-claim-search"})
+        self.assertEqual({step.skill for step in plan.steps}, {"research-brief", "literature-understanding"})
 
     def test_plain_literature_lookup_does_not_trigger_multi_step_plan(self):
         self.assertIsNone(self.planner.plan("BCR-ABL1有哪些文献记录？"))

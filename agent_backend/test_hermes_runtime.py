@@ -110,7 +110,7 @@ class HermesRuntimeTests(unittest.TestCase):
         executor = FakeExecutor(self.registry)
         agent = HermesFusionAgent(self.registry, executor, UnavailablePlanner(self.registry, []))
         turn = agent.handle("综合说明BCR-ABL1目前有哪些研究支持", "zh")
-        self.assertEqual(turn.tools_used, ["research-brief", "literature-claim-search"])
+        self.assertEqual(turn.tools_used, ["research-brief", "literature-understanding"])
         self.assertIn("多来源研究简报", turn.answer)
         self.assertIn("如何解读", turn.answer)
 

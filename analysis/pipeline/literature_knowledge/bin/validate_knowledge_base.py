@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse, json, sqlite3
 from pathlib import Path
 
-REQUIRED = {"article","acquisition","parsed_document","entity","mention","relation","literature_claim","provenance_activity","knowledge_release"}
+REQUIRED = {"article","acquisition","parsed_document","passage","entity","mention","relation","literature_claim","provenance_activity","knowledge_release"}
 
 
 def main() -> int:
@@ -24,10 +24,16 @@ def main() -> int:
         if no_source: errors.append(f"relations without article source: {no_source}")
         claims_without_source=db.execute("SELECT COUNT(*) FROM literature_claim c LEFT JOIN article a USING(article_id) WHERE a.article_id IS NULL").fetchone()[0]
         if claims_without_source: errors.append(f"claims without article source: {claims_without_source}")
+        claims_without_context=db.execute("SELECT COUNT(*) FROM literature_claim WHERE context_quality='SENTENCE_ONLY'").fetchone()[0]
+        paragraph_claims=db.execute("SELECT COUNT(*) FROM literature_claim WHERE passage_id IS NOT NULL AND context_quality='PARAGRAPH_LINKED'").fetchone()[0]
+        weak_functional=db.execute("SELECT COUNT(*) FROM literature_claim WHERE evidence_type='FUNCTIONAL_ASSAY' AND (passage_id IS NULL OR outcome IS NULL OR study_design IS NULL)").fetchone()[0]
+        if claims_without_context: warnings.append(f"claims limited to sentence context: {claims_without_context}")
+        if weak_functional: warnings.append(f"functional candidates missing paragraph/design/outcome context: {weak_functional}")
         unknown_license=db.execute("SELECT COUNT(*) FROM acquisition WHERE status LIKE 'retrieved_open%' AND COALESCE(license,'')='' ").fetchone()[0]
         if unknown_license: warnings.append(f"retrieved full text with unspecified license: {unknown_license}")
     finally: db.close()
-    report={"status":"PASS" if not errors else "FAIL","errors":errors,"warnings":warnings,"counts":counts}
+    report={"status":"PASS" if not errors else "FAIL","errors":errors,"warnings":warnings,"counts":counts,
+            "claim_context":{"paragraph_linked":paragraph_claims,"sentence_only":claims_without_context}}
     args.output.write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8"); print(json.dumps(report))
     return 1 if errors and args.fail_on_error else 0
 if __name__=="__main__": raise SystemExit(main())

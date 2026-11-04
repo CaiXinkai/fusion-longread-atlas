@@ -1,10 +1,10 @@
 # 融合基因/融合 RNA 文献知识管线
 
-该模块用 Nextflow 管理“检索 → 元数据整理 → 合法全文获取 → 文档解析 → 实体/关系抽取 → SQLite 建库 → 来源和许可审计”。它与现有长读长观测数据库分离，避免把文献报道误当成样本证据。
+该模块用 Nextflow 管理“检索 → 元数据整理 → 合法全文获取 → 文档解析 → 段落化 → 实体/关系与 Claim 抽取 → SQLite 建库 → 来源和许可审计”。它与现有长读长观测数据库分离，避免把文献报道误当成样本证据。
 
-主要输出包括 `articles.jsonl`、`acquisition_manifest.jsonl`、`parsed_articles.jsonl`、`entities.jsonl`、`relations.jsonl`、`claims.jsonl`、独立的 `literature_knowledge.sqlite`、兼容现有 Step 16 的 `fusion_annotations.tsv`，以及溯源和验证报告。所有关系和 Claim 都保存文章、证据原句、提取器版本和置信度；结果表示“文中提及/候选主张”，不表示致病性或因果性。
+主要输出还包括 `passages.jsonl`。知识库 schema 0.3.0 将章节/段落保存到 `passage` 表，并把 Claim 连接到 `passage_id`、章节、实验设计、模型系统、比较对象、结局、证据强度和上下文质量。所有结果仍是“文中提及/候选主张”，不自动表示致病性或因果性。
 
-`literature_claim` 在原始 mention 上增加 polarity、certainty、discourse role 和 evidence type。规则输出始终是 `CANDIDATE`；只有人工审核接受后才能导出为核心库 `LITERATURE_CLAIM`。
+`literature_claim` 在原始 mention 上增加 polarity、certainty、discourse role 和 evidence type。功能实验候选必须同时包含干预和可测结果；只出现“增殖/迁移”等结果词不会被升级为功能实验。规则输出始终是 `CANDIDATE`；只有人工审核接受后才能导出为核心库 `LITERATURE_CLAIM`。
 
 ## 环境与离线验收
 
@@ -45,6 +45,12 @@ API 通过 `GET /api/v1/literature/{gene_pair_id}` 返回有界的文献原句�
 许可、来源版本和审核状态。`agent_backend/skills/literature-evidence` 为自然语言
 问题提供对应 Skill，例如“BCR-ABL1 有哪些文献证据？”。自动保留记录必须显示为
 `AUTO_KEEP_MENTION`，不得解释为人工确认、功能验证、致病性或临床证据。
+
+`GET /api/v1/literature-understanding/{gene_pair_id}` 和
+`agent_backend/skills/literature-understanding` 用于综合问题。接口按证据类型分组，
+报告段落上下文覆盖率、人工审核覆盖率、功能解释就绪度和候选方向一致性。
+只有具备段落、实验设计、结果并经人工接受的功能 Claim 才允许进入机制层总结；
+否则 Agent 必须明确说明它只能总结提及、检测或关联候选。
 
 ## Claim 审核
 

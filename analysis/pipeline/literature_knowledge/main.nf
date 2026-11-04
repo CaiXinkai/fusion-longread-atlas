@@ -86,12 +86,29 @@ process EXTRACT_KNOWLEDGE {
     """
 }
 
+process EXTRACT_PASSAGES {
+    publishDir params.outdir, mode: 'copy', overwrite: true
+
+    input:
+    path parsed
+
+    output:
+    path 'passages.jsonl', emit: passages
+
+    script:
+    """
+    python '${projectDir}/bin/extract_passages.py' \\
+      --parsed '${parsed}' --output passages.jsonl
+    """
+}
+
 process EXTRACT_CLAIMS {
     publishDir params.outdir, mode: 'copy', overwrite: true
 
     input:
     path entities
     path mentions
+    path passages
 
     output:
     path 'claims.jsonl', emit: claims
@@ -99,7 +116,8 @@ process EXTRACT_CLAIMS {
     script:
     """
     python '${projectDir}/bin/extract_claims.py' \\
-      --entities '${entities}' --mentions '${mentions}' --output claims.jsonl
+      --entities '${entities}' --mentions '${mentions}' --passages '${passages}' \\
+      --output claims.jsonl
     """
 }
 
@@ -111,6 +129,7 @@ process BUILD_KNOWLEDGE_BASE {
     path events
     path manifest
     path parsed
+    path passages
     path entities
     path mentions
     path relations
@@ -125,7 +144,7 @@ process BUILD_KNOWLEDGE_BASE {
     """
     python '${projectDir}/bin/build_knowledge_base.py' \\
       --articles '${articles}' --events '${events}' --manifest '${manifest}' \\
-      --parsed '${parsed}' --entities '${entities}' --mentions '${mentions}' \\
+      --parsed '${parsed}' --passages '${passages}' --entities '${entities}' --mentions '${mentions}' \\
       --relations '${relations}' --claims '${claims}' --query '${params.query.replace("'", "'\\''")}' \\
       --database literature_knowledge.sqlite --annotations fusion_annotations.tsv \\
       --provenance provenance.json
@@ -156,16 +175,19 @@ workflow {
         ACQUIRE_OPEN_FULLTEXT.out.manifest,
         ACQUIRE_OPEN_FULLTEXT.out.documents
     )
+    EXTRACT_PASSAGES(PARSE_DOCUMENTS.out.parsed)
     EXTRACT_KNOWLEDGE(PARSE_DOCUMENTS.out.parsed)
     EXTRACT_CLAIMS(
         EXTRACT_KNOWLEDGE.out.entities,
-        EXTRACT_KNOWLEDGE.out.mentions
+        EXTRACT_KNOWLEDGE.out.mentions,
+        EXTRACT_PASSAGES.out.passages
     )
     BUILD_KNOWLEDGE_BASE(
         DISCOVER_LITERATURE.out.articles,
         DISCOVER_LITERATURE.out.events,
         ACQUIRE_OPEN_FULLTEXT.out.manifest,
         PARSE_DOCUMENTS.out.parsed,
+        EXTRACT_PASSAGES.out.passages,
         EXTRACT_KNOWLEDGE.out.entities,
         EXTRACT_KNOWLEDGE.out.mentions,
         EXTRACT_KNOWLEDGE.out.relations,
