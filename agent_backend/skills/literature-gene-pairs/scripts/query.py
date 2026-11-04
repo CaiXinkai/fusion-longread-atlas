@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
-from urllib.parse import urlencode
+import argparse
+import sys
+from pathlib import Path
 
-from skill_support import emit, parse_skill_arguments, call_data_api
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from skill_support import call_data_api, emit
 
 
-args = parse_skill_arguments()
-emit(call_data_api("GET", "/api/v1/literature-gene-pairs?" + urlencode({"limit": args.limit})))
+parser = argparse.ArgumentParser()
+parser.add_argument("--limit", type=int, default=100)
+args = parser.parse_args()
+emit(call_data_api("GET", "/api/v1/literature-gene-pairs", query={"limit": args.limit}))
