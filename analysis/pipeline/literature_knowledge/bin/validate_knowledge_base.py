@@ -29,6 +29,15 @@ def main() -> int:
         weak_functional=db.execute("SELECT COUNT(*) FROM literature_claim WHERE evidence_type='FUNCTIONAL_ASSAY' AND (passage_id IS NULL OR outcome IS NULL OR study_design IS NULL)").fetchone()[0]
         if claims_without_context: warnings.append(f"claims limited to sentence context: {claims_without_context}")
         if weak_functional: warnings.append(f"functional candidates missing paragraph/design/outcome context: {weak_functional}")
+        duplicate_claims=db.execute("""
+            SELECT COUNT(*) FROM (
+              SELECT article_id,upper(replace(subject_id,'--','|')),predicate,polarity,certainty,
+                     discourse_role,lower(trim(evidence_sentence)),COUNT(*) n
+              FROM literature_claim
+              GROUP BY 1,2,3,4,5,6,7 HAVING n>1
+            )
+        """).fetchone()[0]
+        if duplicate_claims: errors.append(f"duplicate claim groups: {duplicate_claims}")
         unknown_license=db.execute("SELECT COUNT(*) FROM acquisition WHERE status LIKE 'retrieved_open%' AND COALESCE(license,'')='' ").fetchone()[0]
         if unknown_license: warnings.append(f"retrieved full text with unspecified license: {unknown_license}")
     finally: db.close()

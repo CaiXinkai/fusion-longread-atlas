@@ -27,6 +27,27 @@ BACKGROUND = re.compile(r"\b(known as|is a|has been reported|previous(?:ly)?|wel
 CITATION = re.compile(r"\[(?:\d+|\d+[–,-]\d+)\]|\bet al\.?,?\s*(?:19|20)\d{2}\b", re.I)
 
 
+def claim_dedup_key(claim: dict) -> tuple[str, ...]:
+    sentence = re.sub(r"\s+", " ", str(claim.get("evidence_sentence") or "")).strip().casefold()
+    subject = str(claim.get("subject_id") or "").replace("--", "|").upper()
+    return (
+        str(claim.get("article_id") or ""), subject,
+        str(claim.get("predicate") or ""), str(claim.get("polarity") or ""),
+        str(claim.get("certainty") or ""), str(claim.get("discourse_role") or ""), sentence,
+    )
+
+
+def deduplicate_claims(claims: list[dict]) -> list[dict]:
+    """Keep one source-grounded Claim per article, subject, role and sentence."""
+    unique: dict[tuple[str, ...], dict] = {}
+    for claim in claims:
+        key = claim_dedup_key(claim)
+        existing = unique.get(key)
+        if existing is None or float(claim.get("extractor_confidence") or 0) > float(existing.get("extractor_confidence") or 0):
+            unique[key] = claim
+    return list(unique.values())
+
+
 def classify(sentence: str, section_type: str = "OTHER") -> tuple[str, str, str, str, str]:
     polarity = "NEGATED" if NEGATION.search(sentence) else "AFFIRMED"
     certainty = "UNCERTAIN" if UNCERTAIN.search(sentence) else "HIGH"
@@ -129,13 +150,15 @@ def main() -> int:
             "source_scope": context.get("source_scope") or "SENTENCE_ONLY",
             "context_quality": "PARAGRAPH_LINKED" if context else "SENTENCE_ONLY",
             "extractor_name": "fusion-claim-rules",
-            "extractor_version": "2.0.0",
+            "extractor_version": "2.1.0",
             "extractor_confidence": float(mention.get("confidence", 0.5)),
             "review_status": "CANDIDATE",
             "reviewer_comment": "Rule-derived candidate; verify against source before high-risk reuse.",
         })
+    raw_count = len(claims)
+    claims = deduplicate_claims(claims)
     write_jsonl(args.output, claims)
-    print(f"claims={len(claims)}")
+    print(f"claims={len(claims)} deduplicated={raw_count-len(claims)}")
     return 0
 
 
