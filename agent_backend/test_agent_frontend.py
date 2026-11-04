@@ -16,7 +16,7 @@ class AgentFrontendContractTests(unittest.TestCase):
 
     def test_required_controls_exist_and_progress_is_created_in_message_stream(self):
         for element_id in (
-            "agentClear", "agentDownload", "agentMessages", "agentForm", "agentInput", "agentSend",
+            "agentClear", "agentDownload", "agentMessages", "agentForm", "agentInput", "agentSend", "agentProvider",
         ):
             self.assertIn(f'id="{element_id}"', self.html)
         self.assertIn("agent-thinking", self.javascript)
@@ -38,6 +38,8 @@ class AgentFrontendContractTests(unittest.TestCase):
         self.assertNotIn("innerHTML", self.javascript)
         self.assertIn("textContent", self.javascript)
         self.assertIn("safeHref", self.javascript)
+        self.assertIn("model_provider:$('agentProvider').value", self.javascript)
+        self.assertNotIn("DEEPSEEK_API_KEY", self.html + self.javascript)
 
     def test_bilingual_progress_and_evidence_labels_exist(self):
         for label in (

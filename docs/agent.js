@@ -12,6 +12,7 @@
       connecting:'Connecting…',online:'Atlas assistant connected',local:'Local query mode',offline:'Atlas assistant disconnected',
       error:'The Agent could not complete this request safely. Check the service status and retry.',
       clear:'Clear',download:'Download',you:'You',agent:'Atlas Agent',
+      provider:'Answer model',providerHint:'Skills and evidence sources remain the same.',ollama:'Local Ollama',deepseek:'DeepSeek API',
       request:'Request',skill:'Skill',release:'Data release',route:'Route',query:'Query',rows:'Rows',truncated:'truncated',empty:'No database rows returned',
       stages:['Selecting a reviewed Skill','Loading the selected Skill','Querying the read-only API','Composing an evidence-grounded answer'],
       qs:['How many gene pairs and isoforms are in the database?','What evidence is available for EML4–ALK?','What does reconstructed FFPM mean?']
@@ -27,6 +28,7 @@
       connecting:'正在连接…',online:'图谱助手已连接',local:'本地查询模式',offline:'图谱助手未连接',
       error:'Agent 未能安全完成本次请求，请检查服务状态后重试。',
       clear:'清空',download:'下载',you:'你',agent:'图谱助手',
+      provider:'回答模型',providerHint:'切换模型不会改变 Skill 和证据来源。',ollama:'本地 Ollama',deepseek:'DeepSeek API',
       request:'请求编号',skill:'查询流程',release:'数据版本',route:'执行方式',query:'查询编号',rows:'结果行数',truncated:'已截断',empty:'数据库未返回记录',
       stages:['正在选择已审核的 Skill','正在加载选中的 Skill','正在查询只读 API','正在生成基于证据的回答'],
       qs:['数据库中有多少个 gene pair 和 isoform？','EML4–ALK 有哪些数据库证据？','重建 FFPM 代表什么？']
@@ -53,10 +55,24 @@
     $('exampleHeading').textContent=copy.examples;$('scopeHeading').textContent=copy.scope;$('scopeText').textContent=copy.scopeText;
     $('agentInput').placeholder=copy.placeholder;$('sendLabel').textContent=copy.send;$('agentDisclaimer').textContent=copy.disclaimer;
     $('agentClear').textContent=copy.clear;$('agentDownload').textContent=copy.download;
+    $('providerLabel').textContent=copy.provider;$('providerHint').textContent=copy.providerHint;
     $('agentExamples').replaceChildren(...copy.qs.map(question=>{
       const button=document.createElement('button');button.type='button';button.textContent=question;
       button.addEventListener('click',()=>{$('agentInput').value=question;$('agentInput').focus()});return button;
     }));
+  }
+
+  async function loadProviders(){
+    const select=$('agentProvider');
+    try{
+      const response=await fetch(`${api}/api/model-providers`,{headers:{Accept:'application/json'}});
+      if(!response.ok)throw new Error(response.status);
+      const data=await response.json();const available=Array.isArray(data.available)?data.available:['ollama'];
+      select.replaceChildren(...available.map(provider=>{
+        const option=document.createElement('option');option.value=provider;option.textContent=copy[provider]||provider;return option;
+      }));
+      select.value=available.includes(data.default)?data.default:available[0];
+    }catch(error){select.value='ollama'}
   }
 
   function metadataRows(metadata={}){
@@ -153,7 +169,7 @@
     try{
       const response=await fetch(`${api}/api/chat`,{
         method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},
-        body:JSON.stringify({message,language:lang,history:history.slice(-8)})
+        body:JSON.stringify({message,language:lang,history:history.slice(-8),model_provider:$('agentProvider').value})
       });
       let data={};try{data=await response.json()}catch(parseError){/* generic error below */}
       if(!response.ok)throw new Error(data?.detail||data?.error?.message||`HTTP ${response.status}`);
@@ -177,5 +193,5 @@
   $('agentClear').addEventListener('click',()=>clearConversation(true));
   $('agentDownload').addEventListener('click',downloadConversation);
   $('agentInput').addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();$('agentForm').requestSubmit()}});
-  health();setInterval(health,30000);
+  loadProviders();health();setInterval(health,30000);
 })();
