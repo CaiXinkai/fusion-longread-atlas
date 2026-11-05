@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 from analysis_sandbox import AnalysisSandbox, SandboxViolation
+from hermes_runtime import HermesPlanner
 from research_planner import ResearchPlanner, clarification_for_question
 from skill_executor import SkillRegistry
 
@@ -57,6 +58,29 @@ class ResearchRuntimeTests(unittest.TestCase):
             AnalysisSandbox().run("import os\nresult = os.listdir('.')", [])
         with self.assertRaises(SandboxViolation):
             AnalysisSandbox().run("result = open('secret').read()", [])
+
+    def test_final_synthesis_requires_an_answer_and_preserves_rag_context(self):
+        class Client:
+            def __init__(self):
+                self.messages = None
+
+            def chat(self, messages, schema):
+                self.messages = messages
+                self.assert_schema = schema
+                return '{"answer":"RAG-grounded synthesis"}'
+
+        client = Client()
+        planner = HermesPlanner(self.registry, client)
+        action = planner.final_synthesis(
+            "Explain EML4-ALK resistance", "en", [],
+            [{"skill": "fusion-rag-search", "result": {"passages": [{"doi": "10.1/example", "text": "evidence"}]}}],
+        )
+
+        self.assertEqual(action.action, "final")
+        self.assertEqual(action.answer, "RAG-grounded synthesis")
+        prompt = client.messages[-1]["content"]
+        self.assertIn("fusion-rag-search", prompt)
+        self.assertIn("10.1/example", prompt)
 
 
 if __name__ == "__main__":

@@ -67,6 +67,17 @@ For literature synthesis, count independent DOI/PMID/source studies before Claim
 Lead with the answer, use natural labels instead of schema keys, and state only limitations that affect the conclusion.
 If evidence is insufficient, say exactly what is missing. Do not give treatment advice."""
 
+SYNTHESIS_SYSTEM = """You are the evidence synthesis writer for the PC-FRIA Fusion Atlas.
+Write the final answer now; do not request or name another tool. Use only the supplied observations.
+Give a direct, readable scientific answer to the user's actual question rather than a generic database report.
+Prioritize paragraph-level passages returned by fusion-rag-search, but distinguish original experiments,
+case reports, reviews, background statements and automatically extracted claims. Group repeated passages by
+independent DOI/PMID. Explain what the evidence supports, whether sources agree, and what cannot be inferred.
+Keep Atlas observations separate from literature conclusions. Preserve DOI/PMID citations found in the evidence.
+Never claim that vector similarity, graph proximity or an automatic review label proves causality or clinical utility.
+Use natural headings and labels; do not expose schema keys. Do not give treatment advice.
+Return only the requested JSON object."""
+
 
 class HermesPlanner:
     """Model adapter that exposes bounded actions, not unrestricted code."""
@@ -174,6 +185,52 @@ class HermesPlanner:
             skill = None
         return RuntimeAction(action, skill, arguments, str(data.get("purpose", "")), str(data.get("answer", "")).strip())
 
+    @staticmethod
+    def _synthesis_observations(observations: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Keep the graph-RAG evidence visible while bounding the final model context."""
+        quotas = {
+            "research-brief": 8000,
+            "fusion-rag-search": 24000,
+            "literature-understanding": 14000,
+            "literature-claim-search": 10000,
+            "graph-neighborhood": 6000,
+        }
+        selected = []
+        for item in observations:
+            skill = str(item.get("skill", ""))
+            if "result" not in item:
+                continue
+            encoded = json.dumps(item, ensure_ascii=False, default=str)
+            limit = quotas.get(skill, 5000)
+            if len(encoded) > limit:
+                selected.append({"skill": skill, "result": encoded[:limit], "truncated_for_synthesis": True})
+            else:
+                selected.append(item)
+        return selected
+
+    def final_synthesis(self, question: str, language: str, history: list[dict[str, str]], observations: list[dict[str, Any]]) -> RuntimeAction:
+        schema = {
+            "type": "object",
+            "properties": {"answer": {"type": "string", "maxLength": 16000}},
+            "required": ["answer"],
+            "additionalProperties": False,
+        }
+        messages: list[dict[str, str]] = [{"role": "system", "content": SYNTHESIS_SYSTEM}]
+        for item in history[-4:]:
+            if item.get("role") in {"user", "assistant"}:
+                messages.append({"role": item["role"], "content": str(item.get("content", ""))[:2000]})
+        messages.append({"role": "user", "content": json.dumps({
+            "language": language,
+            "question": question,
+            "observations": self._synthesis_observations(observations),
+            "instruction": "Synthesize the final evidence-grounded answer. Do not call more tools.",
+        }, ensure_ascii=False)})
+        data = json.loads(self.client.chat(messages, schema))
+        answer = str(data.get("answer", "")).strip() if isinstance(data, dict) else ""
+        if not answer:
+            raise ValueError("Synthesis model returned an empty answer")
+        return RuntimeAction("final", answer=answer, purpose="Synthesize retrieved graph and literature evidence.")
+
 
 def _bounded_observation(skill: str, output: dict[str, Any], max_chars: int) -> dict[str, Any]:
     encoded = json.dumps(output, ensure_ascii=False, default=str)
@@ -193,7 +250,20 @@ def _evidence_fallback(seed: Any, outputs: dict[str, dict[str, Any]], records: l
     """Prefer the reviewed deterministic research formatter when possible."""
     has_literature = "literature-understanding" in outputs or "literature-claim-search" in outputs
     if seed is not None and "research-brief" in outputs and has_literature:
-        return synthesize_research_execution(ResearchExecution(seed, outputs, records), language)
+        answer = synthesize_research_execution(ResearchExecution(seed, outputs, records), language)
+        rag = outputs.get("fusion-rag-search", {})
+        rag_data = rag.get("data", rag) if isinstance(rag, dict) else {}
+        passages = rag_data.get("passages", []) if isinstance(rag_data, dict) else []
+        if passages:
+            heading = "\n\nRAG检索到的相关原文段落" if language == "zh" else "\n\nRelevant passages retrieved by RAG"
+            lines = [heading]
+            for index, passage in enumerate(passages[:5], 1):
+                source = passage.get("doi") or passage.get("pmid") or passage.get("article_id") or "unknown source"
+                title = passage.get("title") or "Untitled"
+                text = " ".join(str(passage.get("text", "")).split())[:600]
+                lines.append(f"{index}. {title}（{source}）\n{text}")
+            answer += "\n".join(lines)
+        return answer
     return _fallback_summary(observations, language)
 
 
@@ -250,6 +320,12 @@ class HermesFusionAgent:
                 normalized["gene_pair_id"] = f"{match.group(1).upper()}|{match.group(2).upper()}"
         return normalized
 
+    def _final_model_action(self, question: str, language: str, history: list[dict[str, str]], observations: list[dict[str, Any]]) -> RuntimeAction:
+        synthesizer = getattr(self.planner, "final_synthesis", None)
+        if callable(synthesizer) and hasattr(self.planner, "client"):
+            return synthesizer(question, language, history, observations)
+        return self.planner.next_action(question, language, history, observations, 0)
+
     def handle(self, message: str, language: str, history: list[dict[str, str]] | None = None, request_id: str | None = None) -> HermesTurn:
         request_id, history = request_id or str(uuid.uuid4()), history or []
         question = self._resolve_follow_up(message.strip(), history)
@@ -279,6 +355,18 @@ class HermesFusionAgent:
             if queued:
                 planned = queued.pop(0)
                 action = RuntimeAction("execute", planned.skill, planned.arguments, planned.purpose)
+            elif seed is not None:
+                if model_calls >= self.max_model_calls:
+                    final_answer = _evidence_fallback(seed, outputs_by_skill, execution_records, observations, language)
+                    events.append(RuntimeEvent(step, "model", "limit_reached", error_code="MODEL_CALL_LIMIT"))
+                    break
+                try:
+                    model_calls += 1
+                    action = self._final_model_action(question, language, history, observations)
+                except (OllamaUnavailable, json.JSONDecodeError, ValueError) as exc:
+                    final_answer = _evidence_fallback(seed, outputs_by_skill, execution_records, observations, language)
+                    events.append(RuntimeEvent(step, "model", "unavailable", error_code=type(exc).__name__))
+                    break
             else:
                 if model_calls >= self.max_model_calls:
                     final_answer = _evidence_fallback(seed, outputs_by_skill, execution_records, observations, language)
@@ -323,7 +411,8 @@ class HermesFusionAgent:
         if not final_answer and model_calls < self.max_model_calls and time.monotonic() - turn_started < self.turn_timeout:
             try:
                 model_calls += 1
-                action = self.planner.next_action(question, language, history, observations, 0)
+                action = (self._final_model_action(question, language, history, observations)
+                          if seed is not None else self.planner.next_action(question, language, history, observations, 0))
                 final_answer = action.answer if action.action in {"final", "clarify"} else ""
             except (OllamaUnavailable, json.JSONDecodeError, ValueError):
                 pass
