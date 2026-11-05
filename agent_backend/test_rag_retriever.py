@@ -45,6 +45,8 @@ class Neo4jRAGUnitTests(unittest.TestCase):
         self.assertEqual(result["passages"], [])
         self.assertIn("search_text", calls[1][1])
         self.assertNotIn("query", calls[1][1])
+        self.assertGreater(calls[1][1]["index_limit"], calls[1][1]["limit"])
+        self.assertIn("MAPS_TO_ATLAS", calls[1][0])
 
 
 if __name__ == "__main__":

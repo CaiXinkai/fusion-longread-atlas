@@ -102,25 +102,37 @@ class Neo4jRAGRetriever:
         fulltext_terms = " ".join(fulltext_terms.split()) or query
         top_k = max(1, min(int(top_k), 20))
         candidate_limit = min(top_k * 5, 100)
+        index_limit = min(max(candidate_limit * 20, 200), 2000) if gene_pair_id else candidate_limit
         vector = self.embedder.embed([query])[0]
-        filters = {"gene_pair_id": gene_pair_id or "", "limit": candidate_limit}
+        filters = {"gene_pair_id": gene_pair_id or "", "limit": candidate_limit,
+                   "index_limit": index_limit}
         vector_query = """
-        CALL db.index.vector.queryNodes('passage_embedding', $limit, $embedding)
+        CALL db.index.vector.queryNodes('passage_embedding', $index_limit, $embedding)
         YIELD node, score
         WHERE $gene_pair_id = '' OR EXISTS {
           MATCH (node)<-[:HAS_PASSAGE]-(:Article)-[:MENTIONS]->(e:Entity)
-          WHERE e.normalized_id = $gene_pair_id OR e.label = $gene_pair_id
+          WHERE replace(e.normalized_id, '--', '|') = $gene_pair_id
+             OR replace(e.label, '--', '|') = $gene_pair_id
+             OR EXISTS {
+               MATCH (e)-[:MAPS_TO_ATLAS]->(g:GenePair)
+               WHERE g.gene_pair_id = $gene_pair_id
+             }
         }
-        RETURN node.passage_id AS passage_id, score ORDER BY score DESC
+        RETURN node.passage_id AS passage_id, score ORDER BY score DESC LIMIT $limit
         """
         fulltext_query = """
-        CALL db.index.fulltext.queryNodes('passage_fulltext', $search_text, {limit: $limit})
+        CALL db.index.fulltext.queryNodes('passage_fulltext', $search_text, {limit: $index_limit})
         YIELD node, score
         WHERE $gene_pair_id = '' OR EXISTS {
           MATCH (node)<-[:HAS_PASSAGE]-(:Article)-[:MENTIONS]->(e:Entity)
-          WHERE e.normalized_id = $gene_pair_id OR e.label = $gene_pair_id
+          WHERE replace(e.normalized_id, '--', '|') = $gene_pair_id
+             OR replace(e.label, '--', '|') = $gene_pair_id
+             OR EXISTS {
+               MATCH (e)-[:MAPS_TO_ATLAS]->(g:GenePair)
+               WHERE g.gene_pair_id = $gene_pair_id
+             }
         }
-        RETURN node.passage_id AS passage_id, score ORDER BY score DESC
+        RETURN node.passage_id AS passage_id, score ORDER BY score DESC LIMIT $limit
         """
         with self.driver.session(database=self.database, default_access_mode="READ") as session:
             vector_rows = [record.data() for record in session.run(
@@ -164,4 +176,5 @@ class Neo4jRAGRetriever:
             passages.append(item)
         return {"query": query, "gene_pair_id": gene_pair_id, "passages": passages,
                 "scope": {"top_k": top_k, "candidate_limit_per_retriever": candidate_limit,
+                          "index_scan_limit_per_retriever": index_limit,
                           "fusion_method": "reciprocal_rank_fusion", "graph_expansion": "article_entities_and_claims"}}
