@@ -21,6 +21,7 @@ from analysis_sandbox import AnalysisSandbox, SandboxViolation
 from nl2sql.executor import NL2SQLExecutionError, ReadOnlySQLExecutor
 from nl2sql.validator import SQLValidationError, SQLValidator
 from .repository import METHODOLOGY, QueryTimeoutError, ReadOnlyRepository
+from rag.neo4j_retriever import Neo4jRAGRetriever, RAGConfigurationError
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -59,6 +60,12 @@ class SandboxedAnalysisRequest(BaseModel):
     data: Any
 
 
+class RAGSearchRequest(BaseModel):
+    query: str = Field(min_length=3, max_length=2000)
+    gene_pair_id: str | None = Field(default=None, max_length=120)
+    top_k: int = Field(default=10, ge=1, le=20)
+
+
 def envelope(data: Any, release: dict[str, Any], **metadata: Any) -> dict[str, Any]:
     return {
         "meta": {"api_version": "1.0.0", "data_release": release, **metadata},
@@ -69,6 +76,7 @@ def envelope(data: Any, release: dict[str, Any], **metadata: Any) -> dict[str, A
 def create_app(
     repository: ReadOnlyRepository | None = None,
     internal_token: str | None = None,
+    rag_retriever: Neo4jRAGRetriever | None = None,
 ) -> FastAPI:
     repo = repository or ReadOnlyRepository(
         os.getenv("FUSION_DATABASE", str(DEFAULT_DATABASE)),
@@ -84,6 +92,12 @@ def create_app(
     application.state.repository = repo
     application.state.internal_token = token
     application.state.readiness_cache = None
+    if rag_retriever is None and os.getenv("RAG_ENABLED", "false").lower() == "true":
+        try:
+            rag_retriever = Neo4jRAGRetriever.from_environment()
+        except RAGConfigurationError as exc:
+            LOGGER.error("rag_initialization_failed error=%s", exc)
+    application.state.rag_retriever = rag_retriever
 
     async def authorize(x_internal_token: str | None = Header(default=None)) -> None:
         if token and (not x_internal_token or not secrets.compare_digest(token, x_internal_token)):
@@ -135,7 +149,8 @@ def create_app(
 
     @application.get("/api/health")
     def health() -> dict[str, Any]:
-        return {"status": "ok", "service": "fusion-data-api", "api_version": "1.0.0"}
+        return {"status": "ok", "service": "fusion-data-api", "api_version": "1.0.0",
+                "rag_configured": application.state.rag_retriever is not None}
 
     @application.get("/api/ready")
     def ready(_: None = Depends(authorize)) -> dict[str, Any]:
@@ -440,6 +455,40 @@ def create_app(
                 "The response includes the normalized query plan so the statistical denominator remains auditable.",
             ],
         )
+
+    @application.post("/api/v1/rag/search")
+    def rag_search(body: RAGSearchRequest, _: None = Depends(authorize)) -> dict[str, Any]:
+        retriever = application.state.rag_retriever
+        if retriever is None:
+            raise HTTPException(status_code=503, detail="Neo4j RAG is not configured")
+        try:
+            result = retriever.search(body.query, body.gene_pair_id, body.top_k)
+        except RAGConfigurationError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        except Exception as exc:
+            LOGGER.warning("rag_search_failed error=%s", type(exc).__name__)
+            raise HTTPException(status_code=503, detail="Neo4j RAG retrieval is unavailable") from exc
+        with repo.connect() as db:
+            release = repo.release(db)
+        return envelope(
+            result, release, workflow="neo4j_hybrid_graph_rag",
+            evidence_limits=[
+                "Retrieved passages are ranked evidence candidates, not verified conclusions.",
+                "Vector similarity and graph proximity do not establish causality or clinical actionability.",
+                "Answers must preserve DOI/PMID, passage text, claim review status and release provenance.",
+            ],
+        )
+
+    @application.get("/api/v1/rag/status")
+    def rag_status(_: None = Depends(authorize)) -> dict[str, Any]:
+        retriever = application.state.rag_retriever
+        if retriever is None:
+            return {"configured": False, "ready": False}
+        try:
+            return {"configured": True, **retriever.status()}
+        except Exception as exc:
+            LOGGER.warning("rag_status_failed error=%s", type(exc).__name__)
+            return {"configured": True, "ready": False, "error": type(exc).__name__}
 
     @application.post("/api/v1/internal/analyze")
     def sandboxed_analysis(

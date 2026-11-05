@@ -101,6 +101,8 @@ class HermesPlanner:
             "literature-gene-pairs",
             "graph-neighborhood", "methodology",
         }
+        if os.getenv("RAG_ENABLED", "false").lower() in {"1", "true", "yes", "on"}:
+            selected.add("fusion-rag-search")
         routes = {
             "癌": {"cancer-context", "cancer-landscape"}, "cancer": {"cancer-context", "cancer-landscape"},
             "细胞": {"cell-line-profile", "compare-cell-lines", "cell-line-isoform-ranking"},

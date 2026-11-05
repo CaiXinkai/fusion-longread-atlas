@@ -15,7 +15,7 @@ class ResearchRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.registry = SkillRegistry(SKILLS)
-        cls.planner = ResearchPlanner(cls.registry)
+        cls.planner = ResearchPlanner(cls.registry, rag_enabled=True)
 
     def test_synthesis_question_builds_bounded_multi_skill_plan(self):
         plan = self.planner.plan("综合说明BCR-ABL1目前有哪些研究支持")
@@ -23,10 +23,17 @@ class ResearchRuntimeTests(unittest.TestCase):
         self.assertEqual(plan.entity_id, "BCR|ABL1")
         self.assertGreaterEqual(len(plan.steps), 2)
         self.assertLessEqual(len(plan.steps), 4)
-        self.assertEqual({step.skill for step in plan.steps}, {"research-brief", "literature-understanding"})
+        self.assertEqual(
+            {step.skill for step in plan.steps},
+            {"research-brief", "fusion-rag-search", "literature-understanding"},
+        )
 
     def test_plain_literature_lookup_does_not_trigger_multi_step_plan(self):
         self.assertIsNone(self.planner.plan("BCR-ABL1有哪些文献记录？"))
+
+    def test_rag_step_is_absent_when_feature_is_disabled(self):
+        plan = ResearchPlanner(self.registry, rag_enabled=False).plan("综合说明BCR-ABL1目前有哪些研究支持")
+        self.assertNotIn("fusion-rag-search", {step.skill for step in plan.steps})
 
     def test_corpus_literature_question_does_not_require_one_gene_pair(self):
         plan = self.planner.plan("目前的文献涉及哪些基因对？")

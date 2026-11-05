@@ -12,6 +12,9 @@ params.daily            = false
 params.date_from        = ''
 params.date_to          = ''
 params.screen_provider  = 'rules'
+params.neo4j_export     = false
+params.rag_embedding_model = 'bge-m3'
+params.core_database       = ''
 
 process DISCOVER_LITERATURE {
     tag "${params.query}"
@@ -176,6 +179,27 @@ process VALIDATE_KNOWLEDGE_BASE {
     """
 }
 
+process EXPORT_NEO4J_RAG {
+    publishDir params.outdir, mode: 'copy', overwrite: true
+
+    input:
+    path database
+    path validation_report
+
+    output:
+    path 'neo4j_export_report.json'
+
+    script:
+    def coreArg = params.core_database ? "--core-database '${params.core_database}'" : ''
+    """
+    python '${projectDir}/bin/export_neo4j.py' \\
+      --database '${database}' \\
+      ${coreArg} \\
+      --embedding-model '${params.rag_embedding_model}' \\
+      --report neo4j_export_report.json
+    """
+}
+
 workflow {
     DISCOVER_LITERATURE()
     ACQUIRE_OPEN_FULLTEXT(DISCOVER_LITERATURE.out.articles)
@@ -203,4 +227,10 @@ workflow {
         EXTRACT_CLAIMS.out.claims
     )
     VALIDATE_KNOWLEDGE_BASE(BUILD_KNOWLEDGE_BASE.out.database)
+    if (params.neo4j_export) {
+        EXPORT_NEO4J_RAG(
+            BUILD_KNOWLEDGE_BASE.out.database,
+            VALIDATE_KNOWLEDGE_BASE.out
+        )
+    }
 }

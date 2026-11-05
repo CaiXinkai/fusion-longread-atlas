@@ -120,3 +120,36 @@ systemctl --user list-timers pc-fria-literature-daily.timer
 如需 DeepSeek 初筛，将 `LITERATURE_SCREEN_PROVIDER` 改为 `deepseek`，并确保该服务的
 环境文件能读取 `DEEPSEEK_API_KEY`。定时任务只产生经验证的版本化输出，不直接修改
 生产核心数据库；这是为了避免一次错误筛选覆盖正式图谱。
+
+## Neo4j 混合图 RAG
+
+SQLite 仍是版本化、可审计的发布真源；Neo4j 是可重建的检索投影。投影包含
+`Article`、`Passage`、`Entity`、`Claim` 和 `KnowledgeRelease`，以及文章—段落、
+文章—实体、文章—Claim、Claim—实体和抽取关系。段落同时建立全文索引与向量索引，
+检索时使用 reciprocal-rank fusion 合并两路候选，再扩展文章的实体与 Claim 邻域。
+
+```bash
+cd analysis/pipeline/literature_knowledge/neo4j
+export NEO4J_PASSWORD='replace-with-a-long-random-password'
+docker compose up -d
+
+ollama pull bge-m3
+python -m pip install -r ../requirements-rag.txt
+
+cd ~/fusion-longread-atlas-src
+export NEO4J_URI=bolt://127.0.0.1:7687
+export NEO4J_USERNAME=neo4j
+export NEO4J_PASSWORD='replace-with-a-long-random-password'
+export RAG_EMBEDDING_MODEL=bge-m3
+
+python analysis/pipeline/literature_knowledge/bin/export_neo4j.py \
+  --database results/fusion-literature/literature_knowledge.sqlite \
+  --core-database /data4/cxk/PC-FRIA_database/incoming/fusion_longread_core.sqlite \
+  --report results/fusion-literature/neo4j_export_report.json
+```
+
+也可在 Nextflow 中增加 `--neo4j_export true`，使验证后的文献知识库自动刷新 Neo4j
+投影。启用 Data API 检索需设置 `RAG_ENABLED=true`，重启 Data API 与 Agent，然后由
+`fusion-rag-search` Skill 调用 `POST /api/v1/rag/search`。Neo4j 的 7474/7687 端口在
+Compose 中仅绑定 `127.0.0.1`；浏览器和语言模型均不会获得 Neo4j 密码或任意 Cypher
+权限。

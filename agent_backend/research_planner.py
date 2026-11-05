@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import os
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -31,8 +32,12 @@ class ResearchPlan:
 class ResearchPlanner:
     MAX_STEPS = 4
 
-    def __init__(self, registry: SkillRegistry):
+    def __init__(self, registry: SkillRegistry, rag_enabled: bool | None = None):
         self.available = set(registry.names())
+        self.rag_enabled = (
+            os.getenv("RAG_ENABLED", "false").lower() in {"1", "true", "yes", "on"}
+            if rag_enabled is None else rag_enabled
+        )
 
     def plan(self, question: str) -> ResearchPlan | None:
         lower = question.lower()
@@ -66,6 +71,11 @@ class ResearchPlanner:
             steps.append(ResearchStep(
                 "research-brief", {"gene_pair_id": pair},
                 "Retrieve atlas observations, structure, cancer contexts and normal background.",
+            ))
+        if self.rag_enabled and "fusion-rag-search" in self.available:
+            steps.append(ResearchStep(
+                "fusion-rag-search", {"query": question, "gene_pair_id": pair, "top_k": 10},
+                "Retrieve semantically relevant passages and expand their Neo4j evidence neighborhood.",
             ))
         if "literature-understanding" in self.available:
             steps.append(ResearchStep(
