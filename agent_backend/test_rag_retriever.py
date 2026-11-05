@@ -13,6 +13,39 @@ class Neo4jRAGUnitTests(unittest.TestCase):
         self.assertGreater(scores["p2"]["rrf"], scores["p1"]["rrf"])
         self.assertEqual(scores["p2"]["modes"], {"vector", "fulltext"})
 
+    def test_fulltext_parameter_does_not_collide_with_driver_query_argument(self):
+        calls = []
+
+        class Session:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return None
+
+            def run(self, query, **parameters):
+                calls.append((query, parameters))
+                return []
+
+        class Driver:
+            def session(self, **_):
+                return Session()
+
+        class Embedder:
+            def embed(self, _):
+                return [[0.0, 1.0]]
+
+        retriever = Neo4jRAGRetriever.__new__(Neo4jRAGRetriever)
+        retriever.driver = Driver()
+        retriever.database = "neo4j"
+        retriever.embedder = Embedder()
+
+        result = retriever.search("EML4-ALK resistance", "EML4|ALK", 5)
+
+        self.assertEqual(result["passages"], [])
+        self.assertIn("search_text", calls[1][1])
+        self.assertNotIn("query", calls[1][1])
+
 
 if __name__ == "__main__":
     unittest.main()

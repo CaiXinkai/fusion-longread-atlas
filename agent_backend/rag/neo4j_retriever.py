@@ -114,7 +114,7 @@ class Neo4jRAGRetriever:
         RETURN node.passage_id AS passage_id, score ORDER BY score DESC
         """
         fulltext_query = """
-        CALL db.index.fulltext.queryNodes('passage_fulltext', $query, {limit: $limit})
+        CALL db.index.fulltext.queryNodes('passage_fulltext', $search_text, {limit: $limit})
         YIELD node, score
         WHERE $gene_pair_id = '' OR EXISTS {
           MATCH (node)<-[:HAS_PASSAGE]-(:Article)-[:MENTIONS]->(e:Entity)
@@ -126,7 +126,7 @@ class Neo4jRAGRetriever:
             vector_rows = [record.data() for record in session.run(
                 vector_query, embedding=vector, **filters)]
             text_rows = [record.data() for record in session.run(
-                fulltext_query, query=fulltext_terms, **filters)]
+                fulltext_query, search_text=fulltext_terms, **filters)]
             scores: dict[str, dict[str, Any]] = {}
             self._rrf(vector_rows, "vector", scores); self._rrf(text_rows, "fulltext", scores)
             ordered = sorted(scores, key=lambda key: (-scores[key]["rrf"], key))[:top_k]
