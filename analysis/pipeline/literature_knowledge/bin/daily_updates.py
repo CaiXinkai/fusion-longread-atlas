@@ -18,8 +18,9 @@ from common import request, stable_id, url_with_query, utc_now, validate_contact
 ESEARCH = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi"
 EFETCH = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi"
 TERMS = '("fusion gene"[Title/Abstract] OR "fusion RNA"[Title/Abstract] OR "fusion protein"[Title/Abstract] OR "chimeric RNA"[Title/Abstract] OR "chimeric gene"[Title/Abstract] OR "chimeric protein"[Title/Abstract])'
-POSITIVE = ("fusion gene", "fusion rna", "fusion transcript", "gene fusion", "chimeric rna", "chimeric gene", "oncogenic fusion")
+POSITIVE = ("fusion gene", "fusion rna", "fusion transcript", "fusion protein", "gene fusion", "chimeric rna", "chimeric gene", "chimeric protein", "oncogenic fusion")
 ARTIFICIAL = ("fusion tag", "gfp fusion", "reporter fusion", "recombinant fusion protein", "fc fusion", "antibody fusion", "protein engineering")
+SCOPE = ("cancer", "tumor", "tumour", "carcinoma", "leukemia", "leukaemia", "lymphoma", "sarcoma", "neoplasm", "oncogenic", "review", "sequencing", "detection", "diagnostic", "assay", "bioinformatics", "database")
 
 
 def text(node: ET.Element | None) -> str:
@@ -48,8 +49,8 @@ def search_pmids(query: str, start: str, end: str, email: str, page_size: int, m
     term = f"({query}) AND ({start}[EDAT] : {end}[EDAT])"
     found: list[str] = []
     offset = 0
-    while len(found) < max_results:
-        size = min(page_size, max_results - len(found))
+    while max_results <= 0 or len(found) < max_results:
+        size = page_size if max_results <= 0 else min(page_size, max_results - len(found))
         url = url_with_query(ESEARCH, db="pubmed", term=term, retmode="json", retstart=offset,
                              retmax=size, sort="pub date", email=email)
         body, _ = request(url, email)
@@ -59,7 +60,40 @@ def search_pmids(query: str, start: str, end: str, email: str, page_size: int, m
         offset += len(ids)
         if not ids or offset >= int(result.get("count", 0)):
             break
-    return list(dict.fromkeys(found))[:max_results]
+    unique = list(dict.fromkeys(found))
+    return unique if max_results <= 0 else unique[:max_results]
+
+
+def parse_records(body: str) -> list[dict]:
+    records: list[dict] = []
+    root = ET.fromstring(body)
+    for item in root.findall(".//PubmedArticle"):
+        citation = item.find("MedlineCitation")
+        article = citation.find("Article") if citation is not None else None
+        pmid = text(citation.find("PMID") if citation is not None else None)
+        title = text(article.find("ArticleTitle") if article is not None else None)
+        abstract = " ".join(text(node) for node in item.findall(".//Abstract/AbstractText") if text(node))
+        doi = ""
+        for identifier in item.findall(".//ArticleId"):
+            if identifier.attrib.get("IdType") == "doi":
+                doi = text(identifier).lower()
+        authors = []
+        for author in item.findall(".//Author"):
+            name = " ".join(filter(None, (text(author.find("ForeName")), text(author.find("LastName")))))
+            if name:
+                authors.append(name)
+        pubdate = item.find(".//Article/Journal/JournalIssue/PubDate")
+        publication_date = "-".join(filter(None, (
+            text(pubdate.find("Year") if pubdate is not None else None),
+            text(pubdate.find("Month") if pubdate is not None else None),
+            text(pubdate.find("Day") if pubdate is not None else None),
+        ))) or text(pubdate.find("MedlineDate") if pubdate is not None else None)
+        records.append({
+            "pmid": pmid, "doi": doi or None, "title": title, "abstract": abstract,
+            "journal": text(article.find("Journal/Title") if article is not None else None),
+            "publication_date": publication_date or None, "authors": "; ".join(authors),
+        })
+    return records
 
 
 def fetch_records(pmids: list[str], email: str, batch_size: int = 100) -> list[dict]:
@@ -68,33 +102,32 @@ def fetch_records(pmids: list[str], email: str, batch_size: int = 100) -> list[d
         batch = pmids[offset:offset + batch_size]
         url = url_with_query(EFETCH, db="pubmed", id=",".join(batch), retmode="xml", email=email)
         body, _ = request(url, email, accept="application/xml")
-        root = ET.fromstring(body)
-        for item in root.findall(".//PubmedArticle"):
-            citation = item.find("MedlineCitation")
-            article = citation.find("Article") if citation is not None else None
-            pmid = text(citation.find("PMID") if citation is not None else None)
-            title = text(article.find("ArticleTitle") if article is not None else None)
-            abstract = " ".join(text(node) for node in item.findall(".//Abstract/AbstractText") if text(node))
-            doi = ""
-            for identifier in item.findall(".//ArticleId"):
-                if identifier.attrib.get("IdType") == "doi":
-                    doi = text(identifier).lower()
-            authors = []
-            for author in item.findall(".//Author"):
-                name = " ".join(filter(None, (text(author.find("ForeName")), text(author.find("LastName")))))
-                if name:
-                    authors.append(name)
-            pubdate = item.find(".//Article/Journal/JournalIssue/PubDate")
-            publication_date = "-".join(filter(None, (
-                text(pubdate.find("Year") if pubdate is not None else None),
-                text(pubdate.find("Month") if pubdate is not None else None),
-                text(pubdate.find("Day") if pubdate is not None else None),
-            ))) or text(pubdate.find("MedlineDate") if pubdate is not None else None)
-            records.append({
-                "pmid": pmid, "doi": doi or None, "title": title, "abstract": abstract,
-                "journal": text(article.find("Journal/Title") if article is not None else None),
-                "publication_date": publication_date or None, "authors": "; ".join(authors),
-            })
+        records.extend(parse_records(body))
+    return records
+
+
+def fetch_all_records(query: str, start: str, end: str, email: str, batch_size: int = 100) -> list[dict]:
+    """Use the Entrez history server so PubMed's 9,999 UID display cap is not a corpus cap."""
+    term = f"({query}) AND ({start}[EDAT] : {end}[EDAT])"
+    search_url = url_with_query(
+        ESEARCH, db="pubmed", term=term, retmode="json", retmax=0,
+        usehistory="y", email=email,
+    )
+    body, _ = request(search_url, email)
+    result = json.loads(body)["esearchresult"]
+    count = int(result.get("count", 0))
+    webenv, query_key = result.get("webenv"), result.get("querykey")
+    if count and (not webenv or not query_key):
+        raise RuntimeError("PubMed history token was not returned")
+    records: list[dict] = []
+    for offset in range(0, count, batch_size):
+        url = url_with_query(
+            EFETCH, db="pubmed", query_key=query_key, WebEnv=webenv,
+            retstart=offset, retmax=min(batch_size, count - offset),
+            retmode="xml", email=email,
+        )
+        batch_body, _ = request(url, email, accept="application/xml")
+        records.extend(parse_records(batch_body))
     return records
 
 
@@ -102,11 +135,15 @@ def heuristic_screen(record: dict) -> dict:
     content = f"{record['title']} {record['abstract']}".lower()
     matched = [term for term in POSITIVE if term in content]
     excluded = [term for term in ARTIFICIAL if term in content]
-    relevant = bool(matched) and not (excluded and not any(term in content for term in ("cancer", "tumor", "leukemia", "sarcoma")))
+    relevant = bool(matched) and any(term in content for term in SCOPE) and not (
+        excluded and not any(term in content for term in ("cancer", "tumor", "tumour", "leukemia", "leukaemia", "sarcoma"))
+    )
     return {
         "relevant": relevant,
         "reason": ("matched fusion-event terminology" if relevant else
-                   "likely artificial/recombinant fusion" if excluded else "no target fusion event in title/abstract"),
+                   "likely artificial/recombinant fusion" if excluded else
+                   "outside cancer, review, or fusion-technology scope" if matched else
+                   "no target fusion event in title/abstract"),
         "summary_en": record["abstract"][:700] if relevant else "", "summary_zh": "",
         "provider": "rules", "model": "fusion-relevance-v1",
     }
@@ -120,7 +157,7 @@ def model_screen(record: dict, provider: str) -> dict:
         raise RuntimeError("DEEPSEEK_API_KEY is required for --screen-provider deepseek")
     prompt = {
         "title": record["title"], "abstract": record["abstract"],
-        "criteria": "Include naturally occurring gene/RNA/protein fusion or chimeric transcript research. Exclude artificial constructs, fusion tags, recombinant/antibody fusion proteins, and papers that mention fusion only as background. Return JSON with relevant, reason, summary_en, summary_zh.",
+        "criteria": "Include naturally occurring fusion events studied in cancer, reviews centered on fusion events, and methods/technologies/databases for fusion detection or interpretation. Exclude artificial constructs, fusion tags, recombinant/antibody fusion proteins, and papers where fusion is only incidental background. Return JSON with relevant, reason, summary_en, summary_zh. Summaries must describe the paper, not add outside facts.",
     }
     payload = json.dumps({
         "model": os.getenv("DEEPSEEK_MODEL", "deepseek-chat"),
@@ -145,14 +182,18 @@ def main() -> int:
     yesterday = date.today() - timedelta(days=1)
     ap.add_argument("--date-from", default=yesterday.isoformat()); ap.add_argument("--date-to", default=date.today().isoformat())
     ap.add_argument("--query", default=TERMS); ap.add_argument("--email", required=True)
-    ap.add_argument("--max-results", type=int, default=1000); ap.add_argument("--page-size", type=int, default=200)
+    ap.add_argument("--max-results", type=int, default=0, help="0 means fetch every PubMed result in the date window")
+    ap.add_argument("--page-size", type=int, default=200)
     ap.add_argument("--screen-provider", choices=("rules", "deepseek"), default="rules")
     ap.add_argument("--database", type=Path, required=True); ap.add_argument("--articles", type=Path, required=True)
     ap.add_argument("--events", type=Path, required=True)
     args = ap.parse_args(); validate_contact_email(args.email)
     started = utc_now(); run_id = stable_id("daily-run", args.date_from, args.date_to, args.query, started)
-    pmids = search_pmids(args.query, args.date_from, args.date_to, args.email, args.page_size, args.max_results)
-    records = fetch_records(pmids, args.email)
+    if args.max_results <= 0:
+        records = fetch_all_records(args.query, args.date_from, args.date_to, args.email, args.page_size)
+    else:
+        pmids = search_pmids(args.query, args.date_from, args.date_to, args.email, args.page_size, args.max_results)
+        records = fetch_records(pmids, args.email)
     args.database.parent.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(args.database); initialize(db)
     accepted: list[dict] = []

@@ -88,7 +88,12 @@ class ResearchPlanner:
                 {"gene_pair_id": pair, "evidence_types": "", "polarity": None, "limit": 50},
                 "Retrieve typed, source-grounded literature claim candidates.",
             ))
-        if any(token in lower for token in ("图谱", "关系", "graph", "neighborhood")) and "graph-neighborhood" in self.available:
+        # fusion-rag-search already expands the bounded Neo4j neighborhood.  Running the
+        # legacy SQLite graph-neighborhood skill as well duplicates that work and can
+        # exceed the request deadline on the full atlas.
+        if (not self.rag_enabled and
+                any(token in lower for token in ("图谱", "关系", "graph", "neighborhood")) and
+                "graph-neighborhood" in self.available):
             steps.append(ResearchStep(
                 "graph-neighborhood",
                 {"entity_type": "gene_pair", "entity_id": pair, "limit": 50},

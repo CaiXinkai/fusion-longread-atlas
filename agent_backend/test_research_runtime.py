@@ -36,6 +36,16 @@ class ResearchRuntimeTests(unittest.TestCase):
         plan = ResearchPlanner(self.registry, rag_enabled=False).plan("综合说明BCR-ABL1目前有哪些研究支持")
         self.assertNotIn("fusion-rag-search", {step.skill for step in plan.steps})
 
+    def test_graph_neighborhood_is_not_duplicated_when_rag_is_enabled(self):
+        plan = self.planner.plan("请综合说明 EML4-ALK 的图谱关系和研究支持")
+        self.assertNotIn("graph-neighborhood", {step.skill for step in plan.steps})
+
+    def test_legacy_graph_neighborhood_remains_available_without_rag(self):
+        plan = ResearchPlanner(self.registry, rag_enabled=False).plan(
+            "请综合说明 EML4-ALK 的图谱关系和研究支持"
+        )
+        self.assertIn("graph-neighborhood", {step.skill for step in plan.steps})
+
     def test_corpus_literature_question_does_not_require_one_gene_pair(self):
         plan = self.planner.plan("目前的文献涉及哪些基因对？")
         self.assertIsNotNone(plan)

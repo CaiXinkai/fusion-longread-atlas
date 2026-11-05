@@ -83,16 +83,16 @@ nextflow run analysis/pipeline/literature_knowledge/main.nf \
   --date_from 2026-11-03 \
   --date_to 2026-11-04 \
   --query '("fusion gene"[Title/Abstract] OR "fusion RNA"[Title/Abstract] OR "fusion protein"[Title/Abstract] OR "chimeric RNA"[Title/Abstract] OR "chimeric gene"[Title/Abstract] OR "chimeric protein"[Title/Abstract])' \
-  --max_results 1000 \
+  --max_results 0 \
   --screen_provider rules \
   --email 'name@example.edu' \
   --outdir results/fusion-literature-daily-20261104
 ```
 
-生产环境建议由 systemd timer 或调度平台每天调用上述命令，并使用日期命名的输出
-目录。`daily_updates.sqlite` 是发现/筛选审计库；本次生成的
-`literature_knowledge.sqlite` 仍需通过既有验证和版本化导入步骤合并到正式核心库，
-不应由定时任务直接覆盖生产数据库。
+`--max_results 0` 表示不设置数量上限，程序会按 PubMed 返回总数持续分页；正整数仅
+用于测试或受控抽样。生产脚本会把每次筛选结果幂等合并到长期
+`results/literature-daily/daily_updates.sqlite`，同时把本批经过验证的知识投影增量
+MERGE 到 Neo4j。SQLite 核心发布库仍不会被定时任务覆盖。
 
 语料级问题可调用 `GET /api/v1/literature-gene-pairs?limit=100`，或使用
 `literature-gene-pairs` Skill 回答“目前的文献涉及哪些基因对”。返回计数代表导入
@@ -105,17 +105,31 @@ mkdir -p ~/.config/pc-fria ~/.config/systemd/user
 cat > ~/.config/pc-fria/literature-daily.env <<'EOF'
 NCBI_CONTACT_EMAIL=your-real-email@example.edu
 LITERATURE_SCREEN_PROVIDER=rules
-LITERATURE_DAILY_MAX_RESULTS=1000
+LITERATURE_DAILY_MAX_RESULTS=0
+LITERATURE_NEO4J_EXPORT=true
+LITERATURE_DAILY_DATABASE=/home/cxk/fusion-longread-atlas-src/results/literature-daily/daily_updates.sqlite
 PC_FRIA_PROJECT_ROOT=/home/cxk/fusion-longread-atlas-src
+NEO4J_URI=bolt://127.0.0.1:7687
+NEO4J_USERNAME=neo4j
+NEO4J_PASSWORD=replace-with-your-existing-password
+RAG_EMBEDDING_MODEL=bge-m3
+FUSION_DATABASE=/data4/cxk/PC-FRIA_database/incoming/fusion_longread_core.sqlite
 EOF
 chmod 600 ~/.config/pc-fria/literature-daily.env
 
-cp analysis/pipeline/literature_knowledge/deployment/pc-fria-literature-daily.{service,timer} \
+cp analysis/pipeline/literature_knowledge/deployment/pc-fria-neo4j.service \
+  analysis/pipeline/literature_knowledge/deployment/pc-fria-literature-daily.{service,timer} \
   ~/.config/systemd/user/
 systemctl --user daemon-reload
+systemctl --user enable --now pc-fria-neo4j.service
 systemctl --user enable --now pc-fria-literature-daily.timer
 systemctl --user list-timers pc-fria-literature-daily.timer
 ```
+
+Agent 服务需设置 `LITERATURE_DAILY_DATABASE` 指向上述长期索引；首页通过只读
+`GET /api/daily-literature` 展示相关记录，并可独立切换中英文摘要。首次建立完整语料
+可把 `--date_from` 设为 `1900-01-01`、`--date_to` 设为当天并保持
+`--max_results 0`，完成后每日 timer 只处理 EDAT 增量窗口。
 
 如需 DeepSeek 初筛，将 `LITERATURE_SCREEN_PROVIDER` 改为 `deepseek`，并确保该服务的
 环境文件能读取 `DEEPSEEK_API_KEY`。定时任务只产生经验证的版本化输出，不直接修改

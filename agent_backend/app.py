@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import sqlite3
 from pathlib import Path
 from typing import Any, Literal
 from urllib.error import HTTPError, URLError
@@ -527,4 +528,37 @@ def chat(request: ChatRequest) -> ChatResponse:
 def model_providers() -> dict[str, Any]:
     """Expose provider availability without returning models, URLs or credentials."""
     return available_model_providers()
+
+
+@app.get("/api/daily-literature")
+def daily_literature(limit: int = 12, offset: int = 0) -> dict[str, Any]:
+    """Return screened PubMed updates; abstracts and excluded records stay private."""
+    limit = max(1, min(limit, 50))
+    offset = max(0, offset)
+    database = Path(os.getenv(
+        "LITERATURE_DAILY_DATABASE",
+        ROOT / "results/literature-daily/daily_updates.sqlite",
+    ))
+    if not database.is_file():
+        return {"papers": [], "total": 0, "last_updated": None}
+    connection = sqlite3.connect(f"file:{database.as_posix()}?mode=ro", uri=True)
+    connection.row_factory = sqlite3.Row
+    try:
+        total = connection.execute(
+            "SELECT COUNT(*) FROM daily_paper WHERE relevance_status LIKE '%RELEVANT'"
+        ).fetchone()[0]
+        records = connection.execute("""
+            SELECT pmid,doi,title,journal,publication_date,retrieved_at,
+                   relevance_reason,summary_en,summary_zh
+            FROM daily_paper
+            WHERE relevance_status LIKE '%RELEVANT'
+            ORDER BY COALESCE(publication_date,retrieved_at) DESC, pmid DESC
+            LIMIT ? OFFSET ?
+        """, (limit, offset)).fetchall()
+        updated = connection.execute(
+            "SELECT MAX(ended_at) FROM daily_run WHERE status='COMPLETED'"
+        ).fetchone()[0]
+    finally:
+        connection.close()
+    return {"papers": [dict(row) for row in records], "total": total, "last_updated": updated}
 

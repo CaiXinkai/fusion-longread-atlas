@@ -1,0 +1,21 @@
+[Unit]
+Description=PC-FRIA user-local Neo4j graph database
+After=network.target
+
+[Service]
+Type=forking
+Environment=JAVA_HOME=%h/miniconda3/envs/neo4j-env/lib/jvm
+Environment=PATH=%h/miniconda3/envs/neo4j-env/lib/jvm/bin:%h/miniconda3/envs/neo4j-env/bin:/usr/local/bin:/usr/bin:/bin
+Environment=NEO4J_HOME=%h/neo4j-pc-fria
+ExecStart=%h/neo4j-pc-fria/bin/neo4j start
+ExecStop=%h/neo4j-pc-fria/bin/neo4j stop
+ExecReload=%h/neo4j-pc-fria/bin/neo4j restart
+PIDFile=%h/neo4j-pc-fria-run/neo4j.pid
+TimeoutStartSec=180
+TimeoutStopSec=120
+Restart=on-failure
+RestartSec=10
+LimitNOFILE=60000
+
+[Install]
+WantedBy=default.target
