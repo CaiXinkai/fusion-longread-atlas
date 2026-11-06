@@ -68,9 +68,14 @@
 
   function renderSafeMarkdown(value){
     const root=document.createElement('div');root.className='agent-message-text';
-    const normalized=String(value??'').replace(/\r\n?/g,'\n').replace(/\\\|/g,'|')
-      .replace(/(\|[^\n]*\|)\n\s*\n(?=\s*\|)/g,'$1\n');
-    const lines=normalized.split('\n');
+    const rawLines=String(value??'').replace(/\r\n?/g,'\n').split('\n');
+    const isPipeLine=line=>/^\s*\\?\|/.test(String(line||''));
+    const lines=rawLines.filter((line,index,all)=>{
+      if(line.trim())return true;
+      let previous=index-1;while(previous>=0&&!all[previous].trim())previous-=1;
+      let next=index+1;while(next<all.length&&!all[next].trim())next+=1;
+      return !(previous>=0&&next<all.length&&isPipeLine(all[previous])&&isPipeLine(all[next]));
+    }).map(line=>line.replace(/\\\|/g,'|').replace(/^\s*\\---+\s*$/,'---'));
     let list=null;
     const closeList=()=>{list=null};
     const tableCells=line=>line.trim().replace(/^\||\|$/g,'').split('|').map(cell=>cell.trim());
@@ -82,12 +87,12 @@
       if(/^\s*---+\s*$/.test(line)){
         closeList();const divider=document.createElement('hr');divider.className='agent-section-divider';root.append(divider);continue;
       }
-      if(line.trim().startsWith('|')&&index+1<lines.length&&tableDivider(lines[index+1])){
+      if(isPipeLine(line)&&index+1<lines.length&&tableDivider(lines[index+1])){
         closeList();const wrap=document.createElement('div');wrap.className='agent-table-wrap';
         const table=document.createElement('table');const thead=document.createElement('thead');const headRow=document.createElement('tr');
         tableCells(line).forEach(value=>{const th=document.createElement('th');appendInlineMarkdown(th,value);headRow.append(th)});
         thead.append(headRow);table.append(thead);const tbody=document.createElement('tbody');index+=2;
-        while(index<lines.length&&lines[index].trim().startsWith('|')){
+        while(index<lines.length&&isPipeLine(lines[index])){
           if(!tableDivider(lines[index])){const row=document.createElement('tr');tableCells(lines[index]).forEach(value=>{const td=document.createElement('td');appendInlineMarkdown(td,value);row.append(td)});tbody.append(row)}
           index+=1;
         }
