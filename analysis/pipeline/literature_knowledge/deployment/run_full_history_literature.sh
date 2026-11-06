@@ -14,9 +14,28 @@ if [[ -f "$ENV_FILE" ]]; then
   set +a
 fi
 
-export PATH="$HOME/bin:$HOME/fusion-agent-env/bin:$HOME/miniconda3/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+USER_JAVA_HOME="${PC_FRIA_JAVA_HOME:-$HOME/miniconda3/envs/neo4j-env/lib/jvm}"
+if [[ -x "$USER_JAVA_HOME/bin/java" ]]; then
+  export JAVA_HOME="$USER_JAVA_HOME"
+  export JAVA_CMD="$USER_JAVA_HOME/bin/java"
+elif command -v java >/dev/null 2>&1; then
+  export JAVA_CMD="$(command -v java)"
+  export JAVA_HOME="$(cd "$(dirname "$JAVA_CMD")/.." && pwd)"
+else
+  echo "ERROR: Java 17 or later is required; set PC_FRIA_JAVA_HOME in $ENV_FILE" >&2
+  exit 1
+fi
+
+export PATH="$HOME/bin:$HOME/fusion-agent-env/bin:$JAVA_HOME/bin:$HOME/miniconda3/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
 export LITERATURE_DAILY_MAX_RESULTS=0
 export LITERATURE_RESUME=true
+
+java_major="$($JAVA_CMD -version 2>&1 | awk -F'[\".]' '/version/ {print $2; exit}')"
+if [[ ! "$java_major" =~ ^[0-9]+$ ]] || (( java_major < 17 || java_major > 26 )); then
+  echo "ERROR: Java 17 through 26 is required; selected $JAVA_CMD reports major version ${java_major:-unknown}" >&2
+  exit 1
+fi
+echo "Using Java $java_major from $JAVA_CMD"
 
 mkdir -p "$(dirname "$LOCK_FILE")" "$PROJECT_ROOT/results/literature-full-history/logs"
 exec 9>"$LOCK_FILE"
@@ -38,3 +57,4 @@ for year in $(seq "$START_YEAR" "$END_YEAR"); do
 done
 
 echo "[$(date -u +%FT%TZ)] Full-history literature import completed."
+
