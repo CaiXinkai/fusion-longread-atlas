@@ -28,7 +28,8 @@ process DISCOVER_LITERATURE {
     script:
     def fixture = params.mode == 'fixture' ? "--fixture-dir '${params.fixture_dir}'" : ''
     def dateArgs = (params.date_from ? "--date-from '${params.date_from}'" : '') + (params.date_to ? " --date-to '${params.date_to}'" : '')
-    def discovery = params.daily ? """python '${projectDir}/bin/daily_updates.py' \\
+    def dailyMode = params.daily instanceof Boolean ? params.daily : params.daily.toString().toBoolean()
+    def discovery = dailyMode ? """python '${projectDir}/bin/daily_updates.py' \\
       --query '${params.query.replace("'", "'\\''")}' --max-results ${params.max_results} \\
       --email '${params.email}' ${dateArgs} \\
       --screen-provider '${params.screen_provider}' --database daily_updates.sqlite \\
@@ -173,7 +174,8 @@ process VALIDATE_KNOWLEDGE_BASE {
     path 'validation_report.json'
 
     script:
-    def emptyArg = params.daily ? '--allow-empty' : ''
+    def dailyMode = params.daily instanceof Boolean ? params.daily : params.daily.toString().toBoolean()
+    def emptyArg = dailyMode ? '--allow-empty' : ''
     """
     python '${projectDir}/bin/validate_knowledge_base.py' \\
       --database '${database}' --output validation_report.json --fail-on-error ${emptyArg}
@@ -202,6 +204,7 @@ process EXPORT_NEO4J_RAG {
 }
 
 workflow {
+    def neo4jEnabled = params.neo4j_export instanceof Boolean ? params.neo4j_export : params.neo4j_export.toString().toBoolean()
     DISCOVER_LITERATURE()
     ACQUIRE_OPEN_FULLTEXT(DISCOVER_LITERATURE.out.articles)
     PARSE_DOCUMENTS(
@@ -228,7 +231,7 @@ workflow {
         EXTRACT_CLAIMS.out.claims
     )
     VALIDATE_KNOWLEDGE_BASE(BUILD_KNOWLEDGE_BASE.out.database)
-    if (params.neo4j_export) {
+    if (neo4jEnabled) {
         EXPORT_NEO4J_RAG(
             BUILD_KNOWLEDGE_BASE.out.database,
             VALIDATE_KNOWLEDGE_BASE.out
