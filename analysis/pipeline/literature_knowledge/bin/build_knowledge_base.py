@@ -56,6 +56,18 @@ CREATE VIEW v_claim_context AS SELECT c.*,a.doi,a.pmid,a.title,p.text AS source_
 """
 
 
+def unique_by(rows: list[dict], key: str) -> list[dict]:
+    """Return one deterministic row per primary key, preserving first-seen order."""
+    unique: dict[str, dict] = {}
+    for row in rows:
+        value = row.get(key)
+        if value is None:
+            raise ValueError(f"Missing required identifier {key!r} in row: {row!r}")
+        # Later copies may contain more complete acquisition/parser metadata.
+        unique[value] = row
+    return list(unique.values())
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     for name in ("articles","events","manifest","parsed","passages","entities","mentions","relations","claims"):
@@ -63,10 +75,14 @@ def main() -> int:
     ap.add_argument("--query", required=True); ap.add_argument("--database", type=Path, required=True)
     ap.add_argument("--annotations", type=Path, required=True); ap.add_argument("--provenance", type=Path, required=True); args = ap.parse_args()
     if args.database.exists(): args.database.unlink()
-    articles = read_jsonl(args.articles); manifests = read_jsonl(args.manifest); parsed = read_jsonl(args.parsed)
-    passages = read_jsonl(args.passages)
-    entities = read_jsonl(args.entities); mentions = read_jsonl(args.mentions); relations = read_jsonl(args.relations)
-    claims = read_jsonl(args.claims)
+    articles = unique_by(read_jsonl(args.articles), "article_id")
+    manifests = unique_by(read_jsonl(args.manifest), "article_id")
+    parsed = unique_by(read_jsonl(args.parsed), "article_id")
+    passages = unique_by(read_jsonl(args.passages), "passage_id")
+    entities = unique_by(read_jsonl(args.entities), "entity_id")
+    mentions = unique_by(read_jsonl(args.mentions), "mention_id")
+    relations = unique_by(read_jsonl(args.relations), "relation_id")
+    claims = unique_by(read_jsonl(args.claims), "claim_id")
     db = sqlite3.connect(args.database)
     try:
         db.executescript(SCHEMA)
@@ -95,7 +111,7 @@ def main() -> int:
             for x in claims:
                 sql = "INSERT INTO literature_claim (" + ",".join(claim_columns) + ") VALUES (" + ",".join("?" for _ in claim_columns) + ")"
                 db.execute(sql, tuple(x.get(c) for c in claim_columns))
-            for x in read_jsonl(args.events):
+            for x in unique_by(read_jsonl(args.events), "activity_id"):
                 db.execute("INSERT INTO provenance_activity VALUES (?,?,?,?,?,?,?,?)", (x["activity_id"],x["activity_type"],x.get("started_at"),x.get("ended_at"),x.get("agent","unknown"),json.dumps({"query":x.get("query")},ensure_ascii=False),x.get("source_url"),x.get("record_count")))
             fingerprints = {p.name: sha256_file(p) for p in (args.articles,args.manifest,args.parsed,args.passages,args.entities,args.mentions,args.relations,args.claims)}
             db.execute("INSERT INTO knowledge_release VALUES (?,?,?,?,?)", (stable_id("release",args.query,*fingerprints.values()),utc_now(),args.query,"0.3.0",json.dumps(fingerprints,sort_keys=True)))

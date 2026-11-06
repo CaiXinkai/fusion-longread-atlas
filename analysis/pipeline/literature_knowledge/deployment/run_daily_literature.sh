@@ -19,6 +19,11 @@ fi
 mkdir -p "$OUTDIR"
 cd "$PROJECT_ROOT"
 
+RESUME_ARGS=()
+if [[ "${LITERATURE_RESUME:-true}" == "true" ]]; then
+  RESUME_ARGS=(-resume)
+fi
+
 nextflow run analysis/pipeline/literature_knowledge/main.nf \
   -c analysis/pipeline/literature_knowledge/nextflow.config \
   --daily true \
@@ -33,7 +38,7 @@ nextflow run analysis/pipeline/literature_knowledge/main.nf \
   --rag_embedding_model "${RAG_EMBEDDING_MODEL:-bge-m3}" \
   --core_database "${FUSION_DATABASE:-}" \
   --outdir "$OUTDIR" \
-  -resume
+  "${RESUME_ARGS[@]}"
 
 python analysis/pipeline/literature_knowledge/bin/merge_daily_index.py \
   --input "$OUTDIR/daily_updates.sqlite" \

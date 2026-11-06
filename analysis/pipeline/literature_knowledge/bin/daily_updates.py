@@ -199,7 +199,17 @@ def main() -> int:
         records = fetch_records(pmids, args.email)
     args.database.parent.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(args.database); initialize(db)
-    accepted: list[dict] = []
+    # PubMed history pages can occasionally overlap while the remote result set
+    # is changing.  Keep one screened record per stable article identifier so a
+    # duplicate page entry cannot propagate through every downstream stage.
+    records_by_id: dict[str, dict] = {}
+    for record in records:
+        record_key = record.get("pmid") or record.get("doi") or stable_id(
+            "pubmed-record", record.get("title", ""), record.get("publication_date", "")
+        )
+        records_by_id[record_key] = record
+    records = list(records_by_id.values())
+    accepted_by_id: dict[str, dict] = {}
     for record in records:
         try:
             decision = model_screen(record, args.screen_provider)
@@ -215,13 +225,15 @@ def main() -> int:
         ))
         if decision["relevant"]:
             source_id = f"doi:{record['doi']}" if record["doi"] else f"MED:{record['pmid']}"
-            accepted.append({
+            article = {
                 "article_id": stable_id("article", source_id), "source_id": source_id,
                 **record, "pmcid": None, "is_open_access": False, "license": None,
                 "cited_by_count": None, "discovery_source": "PubMed daily update",
                 "record_url": f"https://pubmed.ncbi.nlm.nih.gov/{record['pmid']}/",
                 "screening": decision,
-            })
+            }
+            accepted_by_id[article["article_id"]] = article
+    accepted = list(accepted_by_id.values())
     ended = utc_now()
     db.execute("INSERT INTO daily_run VALUES (?,?,?,?,?,?,?,?,?)",
                (run_id, started, ended, args.date_from, args.date_to, args.query, len(records), len(accepted), "COMPLETED"))
