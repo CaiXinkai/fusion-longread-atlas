@@ -27,12 +27,21 @@ class DailyLiteratureFrontendTests(unittest.TestCase):
         self.assertIn("limit=20&offset=", self.javascript)
         self.assertIn("dailyLiteratureSentinel", self.javascript)
 
+    def test_groups_papers_under_date_headings(self):
+        self.assertIn('class="daily-date-group"', self.javascript)
+        self.assertIn('class="daily-date-heading"', self.javascript)
+        self.assertNotIn('class="daily-paper-date"', self.javascript)
+
     def test_chinese_dates_and_titles_are_supported(self):
         self.assertIn("toLocaleDateString", self.javascript)
         self.assertIn("p.title_zh", self.javascript)
 
     def test_literature_panel_has_green_contrast(self):
-        self.assertIn("var(--teal) 19%", self.css)
+        self.assertIn("var(--teal) 20%", self.css)
+
+    def test_paper_cards_are_near_white_and_bordered(self):
+        self.assertIn("background:color-mix(in srgb,#fff 94%,var(--panel))", self.css)
+        self.assertIn("border:1px solid", self.css)
 
 
 if __name__ == "__main__":
