@@ -68,16 +68,35 @@
 
   function renderSafeMarkdown(value){
     const root=document.createElement('div');root.className='agent-message-text';
-    const lines=String(value??'').replace(/\r\n?/g,'\n').split('\n');
+    const normalized=String(value??'').replace(/\r\n?/g,'\n').replace(/\\\|/g,'|')
+      .replace(/(\|[^\n]*\|)\n\s*\n(?=\s*\|)/g,'$1\n');
+    const lines=normalized.split('\n');
     let list=null;
     const closeList=()=>{list=null};
-    lines.forEach(raw=>{
+    const tableCells=line=>line.trim().replace(/^\||\|$/g,'').split('|').map(cell=>cell.trim());
+    const tableDivider=line=>/^\s*\|?(?:\s*:?-{3,}:?\s*\|)+(?:\s*:?-{3,}:?\s*)\|?\s*$/.test(line);
+    for(let index=0;index<lines.length;index+=1){
+      const raw=lines[index];
       const line=raw.trimEnd();
-      if(!line.trim()){closeList();return}
+      if(!line.trim()){closeList();continue}
+      if(/^\s*---+\s*$/.test(line)){
+        closeList();const divider=document.createElement('hr');divider.className='agent-section-divider';root.append(divider);continue;
+      }
+      if(line.trim().startsWith('|')&&index+1<lines.length&&tableDivider(lines[index+1])){
+        closeList();const wrap=document.createElement('div');wrap.className='agent-table-wrap';
+        const table=document.createElement('table');const thead=document.createElement('thead');const headRow=document.createElement('tr');
+        tableCells(line).forEach(value=>{const th=document.createElement('th');appendInlineMarkdown(th,value);headRow.append(th)});
+        thead.append(headRow);table.append(thead);const tbody=document.createElement('tbody');index+=2;
+        while(index<lines.length&&lines[index].trim().startsWith('|')){
+          if(!tableDivider(lines[index])){const row=document.createElement('tr');tableCells(lines[index]).forEach(value=>{const td=document.createElement('td');appendInlineMarkdown(td,value);row.append(td)});tbody.append(row)}
+          index+=1;
+        }
+        index-=1;table.append(tbody);wrap.append(table);root.append(wrap);continue;
+      }
       const bullet=line.match(/^\s*(?:[-*•]|\d+[.)])\s+(.+)$/);
       if(bullet){
         if(!list){list=document.createElement('ul');root.append(list)}
-        const item=document.createElement('li');appendInlineMarkdown(item,bullet[1]);list.append(item);return;
+        const item=document.createElement('li');appendInlineMarkdown(item,bullet[1]);list.append(item);continue;
       }
       closeList();
       const heading=line.match(/^\s*#{1,4}\s+(.+)$/);
@@ -85,7 +104,7 @@
       const node=document.createElement(heading||plainHeading?'strong':'p');
       if(heading||plainHeading)node.className='agent-markdown-heading';
       appendInlineMarkdown(node,heading?heading[1]:line.trim());root.append(node);
-    });
+    }
     return root;
   }
 
@@ -234,3 +253,4 @@
   $('agentInput').addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();$('agentForm').requestSubmit()}});
   loadProviders();health();setInterval(health,30000);
 })();
+
