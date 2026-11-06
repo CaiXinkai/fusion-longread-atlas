@@ -49,6 +49,14 @@ class AgentFrontendContractTests(unittest.TestCase):
         self.assertIn("model_provider:$('agentProvider').value", self.javascript)
         self.assertNotIn("DEEPSEEK_API_KEY", self.html + self.javascript)
 
+    def test_safe_markdown_supports_tables_and_section_dividers(self):
+        self.assertIn("agent-table-wrap", self.javascript)
+        self.assertIn("document.createElement('table')", self.javascript)
+        self.assertIn("document.createElement('th')", self.javascript)
+        self.assertIn("agent-section-divider", self.javascript)
+        self.assertIn(".agent-message-text .agent-table-wrap th", self.css)
+        self.assertIn("font-weight:800", self.css)
+
     def test_bilingual_progress_and_evidence_labels_exist(self):
         for label in (
             "Selecting a reviewed Skill", "正在选择已审核的 Skill",
@@ -70,3 +78,4 @@ class AgentFrontendContractTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
