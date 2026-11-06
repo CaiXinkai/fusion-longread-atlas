@@ -59,7 +59,8 @@ class ResearchPlanner:
             return None
         synthesis = any(token in lower for token in (
             "研究支持", "综合证据", "文献综合", "研究全貌", "深入分析", "证据是否一致",
-            "证据一致", "研究简报", "综合说明",
+            "证据一致", "研究简报", "综合说明", "总结", "原文段落", "区分",
+            "claim", "neo4j", "rag",
             "synthesize", "research support", "overall evidence", "consistent evidence",
             "mechanistic evidence", "functional evidence", "research brief",
         ))

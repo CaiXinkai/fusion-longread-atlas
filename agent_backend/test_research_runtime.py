@@ -29,6 +29,18 @@ class ResearchRuntimeTests(unittest.TestCase):
             {"research-brief", "fusion-rag-search", "literature-understanding"},
         )
 
+    def test_claim_paragraph_summary_uses_deterministic_research_plan(self):
+        plan = self.planner.plan(
+            "请基于 Neo4j 图谱和原文段落，总结 EML4-ALK 的文献 Claim，"
+            "并区分样本检测、临床关联与功能实验。"
+        )
+        self.assertIsNotNone(plan)
+        self.assertEqual(plan.entity_id, "EML4|ALK")
+        self.assertEqual(
+            {step.skill for step in plan.steps},
+            {"research-brief", "fusion-rag-search", "literature-understanding"},
+        )
+
     def test_plain_literature_lookup_does_not_trigger_multi_step_plan(self):
         self.assertIsNone(self.planner.plan("BCR-ABL1有哪些文献记录？"))
 
