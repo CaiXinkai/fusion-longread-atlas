@@ -82,7 +82,9 @@ review_status or run_id. Do not place internal keys in parentheses after the tra
 Use compact Markdown tables for the Atlas overview, evidence-type comparison, and three or more comparable studies.
 Keep prose focused on scientific findings. Put caveats together once in a final section named “证据边界” or
 “Evidence boundaries”; do not repeat a warning after every paragraph or bullet. Use numbered points for prose
-findings and place a Markdown divider (`---`) between major sections. In Chinese, describe a negative normal-data
+findings and place a Markdown divider (`---`) between major sections. For every Chinese bullet or numbered finding,
+begin with a short bold summary label in the exact pattern `- **总结词：** 具体内容`; do not write long unlabelled
+bullets. In Chinese, describe a negative normal-data
 observation exactly as “在本数据库收集的正常数据中未检测出该融合”; do not append a cancer-specificity warning.
 Do not give treatment advice.
 Return only the requested JSON object."""
