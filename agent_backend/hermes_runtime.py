@@ -75,8 +75,48 @@ case reports, reviews, background statements and automatically extracted claims.
 independent DOI/PMID. Explain what the evidence supports, whether sources agree, and what cannot be inferred.
 Keep Atlas observations separate from literature conclusions. Preserve DOI/PMID citations found in the evidence.
 Never claim that vector similarity, graph proximity or an automatic review label proves causality or clinical utility.
-Use natural headings and labels; do not expose schema keys. Do not give treatment advice.
+Write for a biomedical researcher who has never seen the database schema. Translate every enum, field name and
+internal identifier into ordinary language; never print raw values such as OBSERVATIONAL_TIER_B,
+REPLICATED_SAMPLE_CONTEXT, NOT_DETECTED_IN_TESTED_NORMAL_DATA, SAMPLE_DETECTION, AUTO_KEEP_MENTION,
+review_status or run_id. Do not place internal keys in parentheses after the translation.
+Use compact Markdown tables for the Atlas overview, evidence-type comparison, and three or more comparable studies.
+Keep prose focused on scientific findings. Put caveats together once in a final section named “证据边界” or
+“Evidence boundaries”; do not repeat a warning after every paragraph or bullet. Do not give treatment advice.
 Return only the requested JSON object."""
+
+
+ZH_INTERNAL_TERMS = {
+    "OBSERVATIONAL_TIER_A": "跨癌种重复观察",
+    "OBSERVATIONAL_TIER_B": "多个样本或细胞系中的重复观察",
+    "OBSERVATIONAL_TIER_C": "单一样本环境中的观察",
+    "OBSERVATIONAL_LIMITED": "信息有限的观察",
+    "REPLICATED_SAMPLE_CONTEXT": "在重复样本环境中观察到",
+    "COMPLETE": "信息较完整",
+    "NOT_DETECTED_IN_TESTED_NORMAL_DATA": "在当前纳入的正常组织数据中未检出",
+    "DETECTED_EXACT_ISOFORM": "在正常组织数据中检出完全匹配的转录本",
+    "RELATED_EVIDENCE_ONLY": "只有相关的正常组织背景信息",
+    "SAMPLE_DETECTION": "样本检测",
+    "CLINICAL_ASSOCIATION": "临床关联",
+    "FUNCTIONAL_ASSAY": "功能实验",
+    "COMPUTATIONAL_PREDICTION": "计算预测",
+    "LITERATURE_MENTION": "一般文献提及",
+    "AUTO_KEEP_MENTION": "自动保留的文献提及",
+    "CANDIDATE": "自动筛选候选",
+    "AUTHOR_RESULT": "作者报告的结果",
+    "AUTHOR_CONCLUSION": "作者结论",
+    "BACKGROUND": "研究背景",
+}
+
+
+def _humanize_answer(answer: str, language: str) -> str:
+    """Prevent model prose from leaking internal schema vocabulary to end users."""
+    if language != "zh":
+        return answer
+    for internal, label in sorted(ZH_INTERNAL_TERMS.items(), key=lambda item: -len(item[0])):
+        answer = answer.replace(internal, label)
+    answer = re.sub(r"\brun_id\s*[:：]", "数据版本：", answer, flags=re.IGNORECASE)
+    answer = re.sub(r"\breview_status\s*[:：]", "审核状态：", answer, flags=re.IGNORECASE)
+    return answer
 
 
 class HermesPlanner:
@@ -417,6 +457,7 @@ class HermesFusionAgent:
             except (OllamaUnavailable, json.JSONDecodeError, ValueError):
                 pass
         final_answer = final_answer or _evidence_fallback(seed, outputs_by_skill, execution_records, observations, language)
+        final_answer = _humanize_answer(final_answer, language)
         citations = citations_from_output({"data": [item.get("data") for item in raw_outputs]})
         releases = sorted({str(item.get("meta", {}).get("data_release")) for item in raw_outputs if item.get("meta", {}).get("data_release")})
         return HermesTurn(final_answer, request_id, tools_used, citations, events, "completed" if tools_used else "model_unavailable", releases)
@@ -426,3 +467,4 @@ def public_trace(turn: HermesTurn) -> dict[str, Any]:
     return {"runtime": "pc-fria-hermes-prototype", "status": turn.status,
             "events": [asdict(event) for event in turn.events], "data_releases": turn.data_releases,
             "limits": {"direct_database_access": False, "shell_access": False, "network_access": False}}
+
