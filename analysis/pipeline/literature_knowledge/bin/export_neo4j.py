@@ -31,10 +31,10 @@ def execute_batches(session: Any, cypher: str, values: list[dict[str, Any]], siz
 
 
 def article_key(article: dict[str, Any]) -> str:
-    if article.get("doi"):
-        return "doi:" + str(article["doi"]).strip().lower()
     if article.get("pmid"):
         return "pmid:" + str(article["pmid"]).strip()
+    if article.get("doi"):
+        return "doi:" + str(article["doi"]).strip().lower()
     if article.get("pmcid"):
         return "pmcid:" + str(article["pmcid"]).strip().upper()
     return "article:" + str(article["article_id"])
@@ -45,8 +45,8 @@ def migrate_article_identity(session: Any) -> None:
     session.run("""
       MATCH (a:Article)
       SET a.canonical_id = CASE
-        WHEN a.doi IS NOT NULL AND trim(a.doi) <> '' THEN 'doi:' + toLower(trim(a.doi))
         WHEN a.pmid IS NOT NULL AND trim(toString(a.pmid)) <> '' THEN 'pmid:' + trim(toString(a.pmid))
+        WHEN a.doi IS NOT NULL AND trim(a.doi) <> '' THEN 'doi:' + toLower(trim(a.doi))
         WHEN a.pmcid IS NOT NULL AND trim(a.pmcid) <> '' THEN 'pmcid:' + toUpper(trim(a.pmcid))
         ELSE 'article:' + a.article_id END
     """).consume()
