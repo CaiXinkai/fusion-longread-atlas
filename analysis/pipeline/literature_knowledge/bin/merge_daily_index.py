@@ -21,8 +21,15 @@ def main() -> int:
         target.execute("ATTACH DATABASE ? AS incoming", (str(args.input.resolve()),))
         with target:
             target.execute("""
-                INSERT OR REPLACE INTO daily_paper
-                SELECT * FROM incoming.daily_paper
+                INSERT OR REPLACE INTO daily_paper (
+                    pmid,doi,title,abstract,journal,publication_date,authors,edat_from,edat_to,retrieved_at,
+                    relevance_status,relevance_reason,summary_en,summary_zh,screening_provider,screening_model,
+                    screening_version,title_zh
+                )
+                SELECT pmid,doi,title,abstract,journal,publication_date,authors,edat_from,edat_to,retrieved_at,
+                       relevance_status,relevance_reason,summary_en,summary_zh,screening_provider,screening_model,
+                       screening_version,title_zh
+                FROM incoming.daily_paper
             """)
             target.execute("""
                 INSERT OR REPLACE INTO daily_run

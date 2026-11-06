@@ -37,7 +37,7 @@ def initialize(db: sqlite3.Connection) -> None:
       journal TEXT, publication_date TEXT, authors TEXT, edat_from TEXT NOT NULL,
       edat_to TEXT NOT NULL, retrieved_at TEXT NOT NULL, relevance_status TEXT NOT NULL,
       relevance_reason TEXT, summary_en TEXT, summary_zh TEXT, screening_provider TEXT,
-      screening_model TEXT, screening_version TEXT NOT NULL
+      screening_model TEXT, screening_version TEXT NOT NULL, title_zh TEXT
     );
     CREATE TABLE IF NOT EXISTS daily_run(
       run_id TEXT PRIMARY KEY, started_at TEXT NOT NULL, ended_at TEXT,
@@ -46,6 +46,9 @@ def initialize(db: sqlite3.Connection) -> None:
       status TEXT NOT NULL
     );
     """)
+    columns = {row[1] for row in db.execute("PRAGMA table_info(daily_paper)")}
+    if "title_zh" not in columns:
+        db.execute("ALTER TABLE daily_paper ADD COLUMN title_zh TEXT")
 
 
 def search_pmids(query: str, start: str, end: str, email: str, page_size: int, max_results: int) -> list[str]:
@@ -147,7 +150,7 @@ def heuristic_screen(record: dict) -> dict:
                    "likely artificial/recombinant fusion" if excluded else
                    "outside cancer, review, or fusion-technology scope" if matched else
                    "no target fusion event in title/abstract"),
-        "summary_en": record["abstract"][:700] if relevant else "", "summary_zh": "",
+        "summary_en": record["abstract"][:700] if relevant else "", "summary_zh": "", "title_zh": "",
         "provider": "rules", "model": "fusion-relevance-v1",
     }
 
@@ -160,7 +163,7 @@ def model_screen(record: dict, provider: str) -> dict:
         raise RuntimeError("DEEPSEEK_API_KEY is required for --screen-provider deepseek")
     prompt = {
         "title": record["title"], "abstract": record["abstract"],
-        "criteria": "Include naturally occurring fusion events studied in cancer, reviews centered on fusion events, and methods/technologies/databases for fusion detection or interpretation. Exclude artificial constructs, fusion tags, recombinant/antibody fusion proteins, and papers where fusion is only incidental background. Return JSON with relevant, reason, summary_en, summary_zh. Summaries must describe the paper, not add outside facts.",
+        "criteria": "Include naturally occurring fusion events studied in cancer, reviews centered on fusion events, and methods/technologies/databases for fusion detection or interpretation. Exclude artificial constructs, fusion tags, recombinant/antibody fusion proteins, and papers where fusion is only incidental background. Return JSON with relevant, reason, summary_en, summary_zh, title_zh. Translate the paper title faithfully into Chinese in title_zh when relevant. Summaries must describe the paper, not add outside facts.",
     }
     payload = json.dumps({
         "model": os.getenv("DEEPSEEK_MODEL", "deepseek-chat"),
@@ -177,6 +180,7 @@ def model_screen(record: dict, provider: str) -> dict:
     screened = json.loads(result["choices"][0]["message"]["content"])
     return {"relevant": bool(screened.get("relevant")), "reason": str(screened.get("reason", "")),
             "summary_en": str(screened.get("summary_en", "")), "summary_zh": str(screened.get("summary_zh", "")),
+            "title_zh": str(screened.get("title_zh", "")),
             "provider": "deepseek", "model": os.getenv("DEEPSEEK_MODEL", "deepseek-chat")}
 
 
@@ -217,11 +221,15 @@ def main() -> int:
         except Exception as exc:
             decision = heuristic_screen(record); status = "SCREEN_ERROR_FALLBACK_" + ("RELEVANT" if decision["relevant"] else "EXCLUDED")
             decision["reason"] = f"{type(exc).__name__}: {exc}; {decision['reason']}"
-        db.execute("""INSERT OR REPLACE INTO daily_paper VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", (
+        db.execute("""INSERT OR REPLACE INTO daily_paper (
+            pmid,doi,title,abstract,journal,publication_date,authors,edat_from,edat_to,retrieved_at,
+            relevance_status,relevance_reason,summary_en,summary_zh,screening_provider,screening_model,
+            screening_version,title_zh
+        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", (
             record["pmid"], record["doi"], record["title"], record["abstract"], record["journal"],
             record["publication_date"], record["authors"], args.date_from, args.date_to, utc_now(), status,
             decision["reason"], decision["summary_en"], decision["summary_zh"], decision["provider"],
-            decision["model"], "fusion-daily-screen-v1",
+            decision["model"], "fusion-daily-screen-v1", decision.get("title_zh", ""),
         ))
         if decision["relevant"]:
             source_id = f"doi:{record['doi']}" if record["doi"] else f"MED:{record['pmid']}"

@@ -83,7 +83,8 @@ Use compact Markdown tables for the Atlas overview, evidence-type comparison, an
 Keep prose focused on scientific findings. Put caveats together once in a final section named “证据边界” or
 “Evidence boundaries”; do not repeat a warning after every paragraph or bullet. Use numbered points for prose
 findings and place a Markdown divider (`---`) between major sections. For every Chinese bullet or numbered finding,
-begin with a short bold summary label in the exact pattern `- **总结词：** 具体内容`; do not write long unlabelled
+begin with a short, content-specific bold label such as `- **检测范围：** 具体内容`; never print the generic words
+“总结词” and do not write long unlabelled
 bullets. In Chinese, describe a negative normal-data
 observation exactly as “在本数据库收集的正常数据中未检测出该融合”; do not append a cancer-specificity warning.
 Do not give treatment advice.
@@ -117,6 +118,12 @@ def _humanize_answer(answer: str, language: str) -> str:
     """Prevent model prose from leaking internal schema vocabulary to end users."""
     if language != "zh":
         return answer
+    answer = re.sub(
+        r"\*\*总结词[：:]\s*([^*]+)\*\*",
+        lambda match: f"**{match.group(1).strip()}**",
+        answer,
+    )
+    answer = re.sub(r"\*\*总结词[：:]\*\*\s*", "", answer)
     for internal, label in sorted(ZH_INTERNAL_TERMS.items(), key=lambda item: -len(item[0])):
         answer = answer.replace(internal, label)
     answer = re.sub(r"\brun_id\s*[:：]", "数据版本：", answer, flags=re.IGNORECASE)

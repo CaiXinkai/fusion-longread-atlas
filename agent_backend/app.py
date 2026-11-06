@@ -547,8 +547,10 @@ def daily_literature(limit: int = 12, offset: int = 0) -> dict[str, Any]:
         total = connection.execute(
             "SELECT COUNT(*) FROM daily_paper WHERE relevance_status LIKE '%RELEVANT'"
         ).fetchone()[0]
-        records = connection.execute("""
-            SELECT pmid,doi,title,journal,publication_date,retrieved_at,
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(daily_paper)")}
+        title_zh_select = "title_zh" if "title_zh" in columns else "'' AS title_zh"
+        records = connection.execute(f"""
+            SELECT pmid,doi,title,{title_zh_select},journal,publication_date,retrieved_at,
                    relevance_reason,summary_en,summary_zh
             FROM daily_paper
             WHERE relevance_status LIKE '%RELEVANT'

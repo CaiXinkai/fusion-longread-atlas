@@ -48,6 +48,7 @@ class AgentFrontendContractTests(unittest.TestCase):
         self.assertIn("Atlas\\s*观察", self.javascript)
         self.assertIn("model_provider:$('agentProvider').value", self.javascript)
         self.assertNotIn("DEEPSEEK_API_KEY", self.html + self.javascript)
+        self.assertIn("可以进行查询和分析PC-FRIA数据", self.javascript)
 
     def test_safe_markdown_supports_tables_and_section_dividers(self):
         self.assertIn("agent-table-wrap", self.javascript)
@@ -59,6 +60,8 @@ class AgentFrontendContractTests(unittest.TestCase):
         self.assertIn(".agent-message-text .agent-table-wrap th", self.css)
         self.assertIn("font-weight:800", self.css)
         self.assertIn("20261106-agent-tables-v2", self.html)
+        self.assertIn("min-height:650px", self.css)
+        self.assertIn("background:#fff", self.css)
 
     def test_bilingual_progress_and_evidence_labels_exist(self):
         for label in (

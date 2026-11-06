@@ -172,6 +172,10 @@ class HermesRuntimeTests(unittest.TestCase):
         )
         self.assertEqual(answer, "在本数据库收集的正常数据中未检测出该融合")
 
+    def test_generic_summary_word_is_removed_from_bold_labels(self):
+        answer = _humanize_answer("- **总结词：检出范围较广。** 具体内容。", "zh")
+        self.assertEqual(answer, "- **检出范围较广。** 具体内容。")
+
 
 if __name__ == "__main__":
     unittest.main()

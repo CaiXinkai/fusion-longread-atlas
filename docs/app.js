@@ -32,8 +32,8 @@ Object.assign(I18N.en,{navStatistics:'Statistics',statisticsEyebrow:'SAMPLE QUAL
 Object.assign(I18N.zh,{navStatistics:'统计',statisticsEyebrow:'样本质控与融合鉴定',statisticsTitle:'癌症与正常样本统计',statisticsLead:'展示癌症与正常样本的融合鉴定结果。',retainedSamples:'样本',cancerSamples:'癌症样本',normalSamples:'正常样本',cohortBurden:'按队列统计融合负荷',cohortBurdenLead:'除非特别说明，均为每个样本的中位数。',medianPerSample:'每样本中位数',perMillionMapped:'每百万 mapped reads',sampleBreakdown:'样本明细',sampleBreakdownLead:'同时展示癌症与正常样本；可在下方检索或筛选样本层面结果。',filterCohort:'队列',allCohorts:'全部队列',searchStatistics:'检索样本统计',statisticsPlaceholder:'搜索样本、细胞/组织、癌种、项目或平台…',cohort:'队列',identifiedGenePairs:'鉴定融合基因对',identifiedBreakpoints:'鉴定断点',identifiedIsoforms:'鉴定异构体',mappingRate:'比对率',showing:'显示',ofSamples:'个样本，共'});
 Object.assign(I18N.en,{navAgent:'Ask Agent'});
 Object.assign(I18N.zh,{navAgent:'智能问答'});
-Object.assign(I18N.en,{dailyEyebrow:'DAILY PUBMED UPDATE',dailyTitle:'New fusion literature',dailyLoading:'Loading screened PubMed records…',dailyEmpty:'No relevant new records are available.',dailyUpdated:'Screened records · last update {date}',readPubMed:'PubMed record ↗'});
-Object.assign(I18N.zh,{dailyEyebrow:'每日 PubMed 更新',dailyTitle:'最新融合研究文献',dailyLoading:'正在载入筛选后的 PubMed 文献…',dailyEmpty:'当前没有新的相关文献。',dailyUpdated:'已筛选文献 · 最近更新 {date}',readPubMed:'查看 PubMed ↗'});
+Object.assign(I18N.en,{dailyEyebrow:'DAILY PUBMED UPDATE',dailyTitle:'New fusion literature',dailyLoading:'Loading screened PubMed records…',dailyEmpty:'No relevant new records are available.',dailyUpdated:'Screened records · last update ',readPubMed:'PubMed record ↗',dailyExpand:'Open paper details'});
+Object.assign(I18N.zh,{dailyEyebrow:'每日 PubMed 更新',dailyTitle:'最新融合研究文献',dailyLoading:'正在载入筛选后的 PubMed 文献…',dailyEmpty:'当前没有新的相关文献。',dailyUpdated:'已筛选文献 · 最近更新 ',readPubMed:'查看 PubMed ↗',dailyExpand:'展开文献详情'});
 
 function applyLanguage(){
   document.documentElement.lang=state.lang==='zh'?'zh-Hans':'en';
@@ -58,17 +58,17 @@ function renderOverview(){const {counts,samples}=state.data;const cancers=new Se
 let dailyLanguage=state.lang;
 async function loadDailyLiterature(){
   const list=$('dailyLiteratureList'),status=$('dailyLiteratureStatus');if(!list||!status)return;
-  try{const response=await fetch('/api/daily-literature?limit=12',{cache:'no-store'});if(!response.ok)throw new Error(`HTTP ${response.status}`);state.dailyLiterature=await response.json();renderDailyLiterature()}
+  try{let offset=0,total=1,papers=[],lastUpdated=null;while(offset<total){const response=await fetch(`/api/daily-literature?limit=50&offset=${offset}`,{cache:'no-store'});if(!response.ok)throw new Error(`HTTP ${response.status}`);const page=await response.json();papers.push(...(page.papers||[]));total=page.total||0;lastUpdated=page.last_updated||lastUpdated;offset=papers.length;if(!page.papers?.length)break}state.dailyLiterature={papers,total,last_updated:lastUpdated};renderDailyLiterature()}
   catch(error){status.textContent=t('dailyEmpty');list.innerHTML='';console.error(error)}
 }
 function renderDailyLiterature(){
   const data=state.dailyLiterature||{},papers=data.papers||[],list=$('dailyLiteratureList'),status=$('dailyLiteratureStatus');
   document.querySelectorAll('[data-daily-lang]').forEach(button=>button.classList.toggle('active',button.dataset.dailyLang===dailyLanguage));
   if(!papers.length){status.textContent=t('dailyEmpty');list.innerHTML='';return}
-  const date=data.last_updated?new Date(data.last_updated).toLocaleString(dailyLanguage==='zh'?'zh-CN':'en-US'):'—';status.textContent=t('dailyUpdated',{date});
-  list.innerHTML=papers.map(p=>{const summary=(dailyLanguage==='zh'?p.summary_zh:p.summary_en)||p.relevance_reason||'';const url=p.doi?`https://doi.org/${encodeURIComponent(p.doi)}`:`https://pubmed.ncbi.nlm.nih.gov/${encodeURIComponent(p.pmid)}/`;return `<article><div class="daily-paper-meta"><span>${escapeHtml(p.publication_date||'')}</span><span>${escapeHtml(p.journal||'PubMed')}</span></div><h3>${escapeHtml(p.title)}</h3><p>${escapeHtml(summary)}</p><a href="${url}" target="_blank" rel="noopener noreferrer">${t('readPubMed')}</a></article>`}).join('');
+  const date=data.last_updated?new Date(data.last_updated).toLocaleString(dailyLanguage==='zh'?'zh-CN':'en-US'):'—';const updated=document.createElement('strong');updated.textContent=date;status.replaceChildren(document.createTextNode(t('dailyUpdated')),updated);
+  list.innerHTML=papers.map(p=>{const summary=(dailyLanguage==='zh'?p.summary_zh:p.summary_en)||p.relevance_reason||'';const title=(dailyLanguage==='zh'?p.title_zh:p.title)||p.title;const url=p.doi?`https://doi.org/${encodeURIComponent(p.doi)}`:`https://pubmed.ncbi.nlm.nih.gov/${encodeURIComponent(p.pmid)}/`;return `<details class="daily-paper"><summary><span class="daily-paper-date">${escapeHtml(p.publication_date||'—')}</span><strong>${escapeHtml(title)}</strong><span class="daily-paper-journal">${escapeHtml(p.journal||'PubMed')}</span></summary><div class="daily-paper-body"><p>${escapeHtml(summary)}</p><a href="${url}" target="_blank" rel="noopener noreferrer">${t('readPubMed')}</a></div></details>`}).join('');
 }
-function initDailyLiterature(){document.querySelectorAll('[data-daily-lang]').forEach(button=>button.onclick=()=>{dailyLanguage=button.dataset.dailyLang;renderDailyLiterature()});loadDailyLiterature()}
+function initDailyLiterature(){dailyLanguage=state.lang;document.querySelectorAll('[data-daily-lang]').forEach(button=>button.onclick=()=>{const next=button.dataset.dailyLang;if(next===state.lang)return;localStorage.setItem('fusion-language',next);location.reload()});loadDailyLiterature()}
 
 const ORGANS=[
   {id:'neural',name:['Neural / adrenal','神经/肾上腺'],codes:['NB'],x:603,y:603},
