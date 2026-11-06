@@ -51,11 +51,14 @@ class AgentFrontendContractTests(unittest.TestCase):
 
     def test_safe_markdown_supports_tables_and_section_dividers(self):
         self.assertIn("agent-table-wrap", self.javascript)
+        self.assertIn("isPipeLine", self.javascript)
+        self.assertIn("previous>=0&&next<all.length", self.javascript)
         self.assertIn("document.createElement('table')", self.javascript)
         self.assertIn("document.createElement('th')", self.javascript)
         self.assertIn("agent-section-divider", self.javascript)
         self.assertIn(".agent-message-text .agent-table-wrap th", self.css)
         self.assertIn("font-weight:800", self.css)
+        self.assertIn("20261106-agent-tables-v2", self.html)
 
     def test_bilingual_progress_and_evidence_labels_exist(self):
         for label in (
