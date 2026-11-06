@@ -30,6 +30,61 @@ def execute_batches(session: Any, cypher: str, values: list[dict[str, Any]], siz
         session.run(cypher, rows=batch).consume()
 
 
+def article_key(article: dict[str, Any]) -> str:
+    if article.get("doi"):
+        return "doi:" + str(article["doi"]).strip().lower()
+    if article.get("pmid"):
+        return "pmid:" + str(article["pmid"]).strip()
+    if article.get("pmcid"):
+        return "pmcid:" + str(article["pmcid"]).strip().upper()
+    return "article:" + str(article["article_id"])
+
+
+def migrate_article_identity(session: Any) -> None:
+    """Collapse legacy Article duplicates before enforcing canonical identifiers."""
+    session.run("""
+      MATCH (a:Article)
+      SET a.canonical_id = CASE
+        WHEN a.doi IS NOT NULL AND trim(a.doi) <> '' THEN 'doi:' + toLower(trim(a.doi))
+        WHEN a.pmid IS NOT NULL AND trim(toString(a.pmid)) <> '' THEN 'pmid:' + trim(toString(a.pmid))
+        WHEN a.pmcid IS NOT NULL AND trim(a.pmcid) <> '' THEN 'pmcid:' + toUpper(trim(a.pmcid))
+        ELSE 'article:' + a.article_id END
+    """).consume()
+    duplicate_groups = session.run("""
+      MATCH (a:Article)
+      WITH a.canonical_id AS key, collect(elementId(a)) AS ids
+      WHERE key IS NOT NULL AND size(ids) > 1
+      RETURN key, ids
+    """).data()
+    outgoing = ("HAS_PASSAGE", "MENTIONS", "REPORTS_RELATION", "ASSERTS")
+    for group in duplicate_groups:
+        keeper, *duplicates = group["ids"]
+        for duplicate in duplicates:
+            session.run("""
+              MATCH (keep:Article),(dup:Article)
+              WHERE elementId(keep)=$keeper AND elementId(dup)=$duplicate
+              SET keep.doi=coalesce(keep.doi,dup.doi),keep.pmid=coalesce(keep.pmid,dup.pmid),
+                  keep.pmcid=coalesce(keep.pmcid,dup.pmcid),keep.title=coalesce(keep.title,dup.title),
+                  keep.journal=coalesce(keep.journal,dup.journal),
+                  keep.publication_date=coalesce(keep.publication_date,dup.publication_date),
+                  keep.license=coalesce(keep.license,dup.license),keep.record_url=coalesce(keep.record_url,dup.record_url)
+            """, keeper=keeper, duplicate=duplicate).consume()
+            for relationship in outgoing:
+                session.run(f"""
+                  MATCH (keep:Article),(dup:Article)-[:{relationship}]->(target)
+                  WHERE elementId(keep)=$keeper AND elementId(dup)=$duplicate
+                  MERGE (keep)-[:{relationship}]->(target)
+                """, keeper=keeper, duplicate=duplicate).consume()
+            session.run("""
+              MATCH (release:KnowledgeRelease)-[:CONTAINS]->(dup:Article),(keep:Article)
+              WHERE elementId(keep)=$keeper AND elementId(dup)=$duplicate
+              MERGE (release)-[:CONTAINS]->(keep)
+            """, keeper=keeper, duplicate=duplicate).consume()
+            session.run("""
+              MATCH (dup:Article) WHERE elementId(dup)=$duplicate DETACH DELETE dup
+            """, duplicate=duplicate).consume()
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--database", type=Path, required=True)
@@ -60,6 +115,12 @@ def main() -> int:
     claims = rows(db, "SELECT * FROM literature_claim")
     release = dict(db.execute("SELECT * FROM knowledge_release ORDER BY created_at DESC LIMIT 1").fetchone())
     db.close()
+    article_keys = {row["article_id"]: article_key(row) for row in articles}
+    for row in articles:
+        row["canonical_id"] = article_keys[row["article_id"]]
+    for collection in (passages, mentions, relations, claims):
+        for row in collection:
+            row["article_canonical_id"] = article_keys[row["article_id"]]
     core: dict[str, list[dict[str, Any]]] = {}
     if args.core_database:
         core_db = sqlite3.connect(f"file:{args.core_database.resolve().as_posix()}?mode=ro", uri=True)
@@ -86,8 +147,10 @@ def main() -> int:
 
     driver = GraphDatabase.driver(args.neo4j_uri, auth=(args.neo4j_username, args.neo4j_password))
     with driver.session(database=args.neo4j_database) as session:
+        migrate_article_identity(session)
         for statement in (
             "CREATE CONSTRAINT article_id IF NOT EXISTS FOR (n:Article) REQUIRE n.article_id IS UNIQUE",
+            "CREATE CONSTRAINT article_canonical_id IF NOT EXISTS FOR (n:Article) REQUIRE n.canonical_id IS UNIQUE",
             "CREATE CONSTRAINT passage_id IF NOT EXISTS FOR (n:Passage) REQUIRE n.passage_id IS UNIQUE",
             "CREATE CONSTRAINT entity_id IF NOT EXISTS FOR (n:Entity) REQUIRE n.entity_id IS UNIQUE",
             "CREATE CONSTRAINT claim_id IF NOT EXISTS FOR (n:Claim) REQUIRE n.claim_id IS UNIQUE",
@@ -109,10 +172,10 @@ def main() -> int:
                 f"OPTIONS {{indexConfig: {{`vector.dimensions`: {int(dimensions)}, `vector.similarity_function`: 'cosine'}}}}"
             ).consume()
         execute_batches(session, """
-          UNWIND $rows AS row MERGE (n:Article {article_id:row.article_id}) SET n += row
+          UNWIND $rows AS row MERGE (n:Article {canonical_id:row.canonical_id}) SET n += row
         """, articles)
         execute_batches(session, """
-          UNWIND $rows AS row MATCH (a:Article {article_id:row.article_id})
+          UNWIND $rows AS row MATCH (a:Article {canonical_id:row.article_canonical_id})
           MERGE (p:Passage {passage_id:row.passage_id}) SET p += row
           MERGE (a)-[:HAS_PASSAGE]->(p)
         """, passages)
@@ -121,11 +184,11 @@ def main() -> int:
           SET e.entity_type=row.entity_type,e.label=row.label,e.normalized_id=row.normalized_id,e.attributes_json=row.attributes_json
         """, entities)
         execute_batches(session, """
-          UNWIND $rows AS row MATCH (a:Article {article_id:row.article_id}),(e:Entity {entity_id:row.entity_id})
+          UNWIND $rows AS row MATCH (a:Article {canonical_id:row.article_canonical_id}),(e:Entity {entity_id:row.entity_id})
           MERGE (a)-[:MENTIONS]->(e)
         """, mentions)
         execute_batches(session, """
-          UNWIND $rows AS row MATCH (a:Article {article_id:row.article_id}),
+          UNWIND $rows AS row MATCH (a:Article {canonical_id:row.article_canonical_id}),
           (s:Entity {entity_id:row.subject_id}),(o:Entity {entity_id:row.object_id})
           MERGE (r:ExtractedRelation {relation_id:row.relation_id}) SET r += row
           MERGE (a)-[:REPORTS_RELATION]->(r)
@@ -133,7 +196,7 @@ def main() -> int:
           MERGE (r)-[:OBJECT]->(o)
         """, relations)
         execute_batches(session, """
-          UNWIND $rows AS row MATCH (a:Article {article_id:row.article_id})
+          UNWIND $rows AS row MATCH (a:Article {canonical_id:row.article_canonical_id})
           MERGE (c:Claim {claim_id:row.claim_id}) SET c += row
           MERGE (a)-[:ASSERTS]->(c)
           WITH row,c OPTIONAL MATCH (e:Entity {entity_id:row.subject_id})
@@ -146,8 +209,8 @@ def main() -> int:
         """, release_id=release["release_id"], properties=release).consume()
         execute_batches(session, """
           UNWIND $rows AS row MATCH (r:KnowledgeRelease {release_id:row.release_id}),
-          (a:Article {article_id:row.article_id}) MERGE (r)-[:CONTAINS]->(a)
-        """, [{"release_id": release["release_id"], "article_id": row["article_id"]} for row in articles])
+          (a:Article {canonical_id:row.canonical_id}) MERGE (r)-[:CONTAINS]->(a)
+        """, [{"release_id": release["release_id"], "canonical_id": row["canonical_id"]} for row in articles])
         if core:
             execute_batches(session, """
               UNWIND $rows AS row MERGE (n:GenePair {gene_pair_id:row.gene_pair_id}) SET n += row
