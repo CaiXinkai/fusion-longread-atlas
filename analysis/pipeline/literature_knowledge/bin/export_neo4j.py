@@ -40,6 +40,26 @@ def article_key(article: dict[str, Any]) -> str:
     return "article:" + str(article["article_id"])
 
 
+def entity_lookup_key(value: Any) -> str:
+    """Normalize the public identifiers used by claims and extracted entities."""
+    return str(value or "").strip().upper().replace("--", "|").replace("::", "|")
+
+
+def attach_claim_entity_ids(claims: list[dict[str, Any]], entities: list[dict[str, Any]]) -> int:
+    """Resolve claim subject identifiers to internal Entity primary keys."""
+    lookup: dict[str, str] = {}
+    for entity in entities:
+        for value in (entity.get("entity_id"), entity.get("normalized_id"), entity.get("label")):
+            key = entity_lookup_key(value)
+            if key:
+                lookup.setdefault(key, entity["entity_id"])
+    unresolved = 0
+    for claim in claims:
+        claim["subject_entity_id"] = lookup.get(entity_lookup_key(claim.get("subject_id")))
+        unresolved += int(claim["subject_entity_id"] is None)
+    return unresolved
+
+
 def migrate_article_identity(session: Any) -> None:
     """Collapse legacy Article duplicates before enforcing canonical identifiers."""
     session.run("""
@@ -121,6 +141,7 @@ def main() -> int:
     for collection in (passages, mentions, relations, claims):
         for row in collection:
             row["article_canonical_id"] = article_keys[row["article_id"]]
+    unresolved_claim_entities = attach_claim_entity_ids(claims, entities)
     core: dict[str, list[dict[str, Any]]] = {}
     if args.core_database:
         core_db = sqlite3.connect(f"file:{args.core_database.resolve().as_posix()}?mode=ro", uri=True)
@@ -199,7 +220,7 @@ def main() -> int:
           UNWIND $rows AS row MATCH (a:Article {canonical_id:row.article_canonical_id})
           MERGE (c:Claim {claim_id:row.claim_id}) SET c += row
           MERGE (a)-[:ASSERTS]->(c)
-          WITH row,c OPTIONAL MATCH (e:Entity {entity_id:row.subject_id})
+          WITH row,c OPTIONAL MATCH (e:Entity {entity_id:row.subject_entity_id})
           FOREACH (_ IN CASE WHEN e IS NULL THEN [] ELSE [1] END | MERGE (c)-[:ABOUT]->(e))
           WITH row,c OPTIONAL MATCH (p:Passage {passage_id:row.passage_id})
           FOREACH (_ IN CASE WHEN p IS NULL THEN [] ELSE [1] END | MERGE (c)-[:SUPPORTED_BY]->(p))
@@ -255,6 +276,7 @@ def main() -> int:
     report = {"release_id": release["release_id"], "embedding_model": None if args.skip_embeddings else args.embedding_model,
               "embedding_dimensions": dimensions, "counts": {"articles": len(articles), "passages": len(passages),
               "entities": len(entities), "mentions": len(mentions), "relations": len(relations), "claims": len(claims),
+              "claims_without_entity_match": unresolved_claim_entities,
               **{name: len(values) for name, values in core.items()}},
               "source_fingerprints": {"literature_database": sha256_file(args.database),
                   **({"core_database": sha256_file(args.core_database)} if args.core_database else {})}}
@@ -265,3 +287,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
