@@ -68,6 +68,21 @@ def unique_by(rows: list[dict], key: str) -> list[dict]:
     return list(unique.values())
 
 
+def normalize_passages(rows: list[dict]) -> tuple[list[dict], dict[str, str]]:
+    """Deduplicate passages by the schema key and return old-to-canonical IDs."""
+    canonical_by_location: dict[tuple[str, int], dict] = {}
+    aliases: dict[str, str] = {}
+    for row in unique_by(rows, "passage_id"):
+        location = (row["article_id"], int(row["ordinal"]))
+        canonical = canonical_by_location.get(location)
+        if canonical is None:
+            canonical_by_location[location] = row
+            aliases[row["passage_id"]] = row["passage_id"]
+        else:
+            aliases[row["passage_id"]] = canonical["passage_id"]
+    return list(canonical_by_location.values()), aliases
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     for name in ("articles","events","manifest","parsed","passages","entities","mentions","relations","claims"):
@@ -78,11 +93,15 @@ def main() -> int:
     articles = unique_by(read_jsonl(args.articles), "article_id")
     manifests = unique_by(read_jsonl(args.manifest), "article_id")
     parsed = unique_by(read_jsonl(args.parsed), "article_id")
-    passages = unique_by(read_jsonl(args.passages), "passage_id")
+    passages, passage_aliases = normalize_passages(read_jsonl(args.passages))
     entities = unique_by(read_jsonl(args.entities), "entity_id")
     mentions = unique_by(read_jsonl(args.mentions), "mention_id")
     relations = unique_by(read_jsonl(args.relations), "relation_id")
     claims = unique_by(read_jsonl(args.claims), "claim_id")
+    for claim in claims:
+        passage_id = claim.get("passage_id")
+        if passage_id in passage_aliases:
+            claim["passage_id"] = passage_aliases[passage_id]
     db = sqlite3.connect(args.database)
     try:
         db.executescript(SCHEMA)
