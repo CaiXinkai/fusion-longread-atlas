@@ -55,20 +55,23 @@ async function loadDetail(id){if(state.detailCache.has(id))return state.detailCa
 
 function renderOverview(){const {counts,samples}=state.data;const cancers=new Set(samples.map(s=>s.cancer).filter(Boolean)),lines=new Set(samples.map(s=>s.cellLine).filter(Boolean));$('cancerTypeCount').textContent=fmt(cancers.size);$('cellLineCount').textContent=fmt(lines.size);$('pairCount').textContent=fmt(counts.genePairs);$('breakpointCount').textContent=fmt(counts.breakpoints);$('isoformCount').textContent=fmt(counts.isoforms)}
 
-let dailyLanguage=state.lang;
+let dailyLoading=false,dailyObserver=null;
+function dailyDate(value){if(!value)return '—';const parsed=new Date(/^\d{4}-\d{2}-\d{2}$/.test(value)?`${value}T00:00:00Z`:value);if(Number.isNaN(parsed.valueOf()))return value;return parsed.toLocaleDateString(state.lang==='zh'?'zh-CN':'en-US',{year:'numeric',month:'long',day:'numeric',timeZone:'UTC'})}
 async function loadDailyLiterature(){
   const list=$('dailyLiteratureList'),status=$('dailyLiteratureStatus');if(!list||!status)return;
-  try{let offset=0,total=1,papers=[],lastUpdated=null;while(offset<total){const response=await fetch(`/api/daily-literature?limit=50&offset=${offset}`,{cache:'no-store'});if(!response.ok)throw new Error(`HTTP ${response.status}`);const page=await response.json();papers.push(...(page.papers||[]));total=page.total||0;lastUpdated=page.last_updated||lastUpdated;offset=papers.length;if(!page.papers?.length)break}state.dailyLiterature={papers,total,last_updated:lastUpdated};renderDailyLiterature()}
+  if(dailyLoading)return;const current=state.dailyLiterature||{papers:[],total:null,last_updated:null};if(current.total!==null&&current.papers.length>=current.total)return;dailyLoading=true;
+  try{const response=await fetch(`/api/daily-literature?limit=20&offset=${current.papers.length}`,{cache:'no-store'});if(!response.ok)throw new Error(`HTTP ${response.status}`);const page=await response.json();state.dailyLiterature={papers:[...current.papers,...(page.papers||[])],total:page.total||0,last_updated:page.last_updated||current.last_updated};renderDailyLiterature()}
   catch(error){status.textContent=t('dailyEmpty');list.innerHTML='';console.error(error)}
+  finally{dailyLoading=false}
 }
 function renderDailyLiterature(){
   const data=state.dailyLiterature||{},papers=data.papers||[],list=$('dailyLiteratureList'),status=$('dailyLiteratureStatus');
-  document.querySelectorAll('[data-daily-lang]').forEach(button=>button.classList.toggle('active',button.dataset.dailyLang===dailyLanguage));
   if(!papers.length){status.textContent=t('dailyEmpty');list.innerHTML='';return}
-  const date=data.last_updated?new Date(data.last_updated).toLocaleString(dailyLanguage==='zh'?'zh-CN':'en-US'):'—';const updated=document.createElement('strong');updated.textContent=date;status.replaceChildren(document.createTextNode(t('dailyUpdated')),updated);
-  list.innerHTML=papers.map(p=>{const summary=(dailyLanguage==='zh'?p.summary_zh:p.summary_en)||p.relevance_reason||'';const title=(dailyLanguage==='zh'?p.title_zh:p.title)||p.title;const url=p.doi?`https://doi.org/${encodeURIComponent(p.doi)}`:`https://pubmed.ncbi.nlm.nih.gov/${encodeURIComponent(p.pmid)}/`;return `<details class="daily-paper"><summary><span class="daily-paper-date">${escapeHtml(p.publication_date||'—')}</span><strong>${escapeHtml(title)}</strong><span class="daily-paper-journal">${escapeHtml(p.journal||'PubMed')}</span></summary><div class="daily-paper-body"><p>${escapeHtml(summary)}</p><a href="${url}" target="_blank" rel="noopener noreferrer">${t('readPubMed')}</a></div></details>`}).join('');
+  const updated=document.createElement('strong');updated.textContent=data.last_updated?new Date(data.last_updated).toLocaleString(state.lang==='zh'?'zh-CN':'en-US'):'—';status.replaceChildren(document.createTextNode(t('dailyUpdated')),updated);
+  list.innerHTML=papers.map(p=>{const summary=(state.lang==='zh'?p.summary_zh:p.summary_en)||p.relevance_reason||'';const title=(state.lang==='zh'?p.title_zh:p.title)||p.title;const url=p.doi?`https://doi.org/${encodeURIComponent(p.doi)}`:`https://pubmed.ncbi.nlm.nih.gov/${encodeURIComponent(p.pmid)}/`;return `<article class="daily-paper"><div class="daily-paper-head"><time class="daily-paper-date">${escapeHtml(dailyDate(p.publication_date))}</time><strong>${escapeHtml(title)}</strong><span class="daily-paper-journal">${escapeHtml(p.journal||'PubMed')}</span></div><p>${escapeHtml(summary)}</p><a href="${url}" target="_blank" rel="noopener noreferrer">${t('readPubMed')}</a></article>`}).join('')+(papers.length<(data.total||0)?'<div id="dailyLiteratureSentinel" class="daily-literature-sentinel" aria-hidden="true"></div>':'');
+  dailyObserver?.disconnect();const sentinel=$('dailyLiteratureSentinel');if(sentinel){dailyObserver=new IntersectionObserver(entries=>{if(entries.some(entry=>entry.isIntersecting))loadDailyLiterature()},{root:list,rootMargin:'180px'});dailyObserver.observe(sentinel)}
 }
-function initDailyLiterature(){dailyLanguage=state.lang;document.querySelectorAll('[data-daily-lang]').forEach(button=>button.onclick=()=>{const next=button.dataset.dailyLang;if(next===state.lang)return;localStorage.setItem('fusion-language',next);location.reload()});loadDailyLiterature()}
+function initDailyLiterature(){state.dailyLiterature={papers:[],total:null,last_updated:null};loadDailyLiterature()}
 
 const ORGANS=[
   {id:'neural',name:['Neural / adrenal','神经/肾上腺'],codes:['NB'],x:603,y:603},
@@ -144,3 +147,4 @@ async function initDetail(){const id=new URLSearchParams(location.search).get('i
 function toast(message){const node=$('toast');if(!node)return;node.textContent=message;node.classList.add('show');setTimeout(()=>node.classList.remove('show'),1800)}
 async function boot(){applyLanguage();document.documentElement.dataset.theme=localStorage.getItem('fusion-theme')||'dark';$('themeButton').onclick=()=>{const next=document.documentElement.dataset.theme==='light'?'dark':'light';document.documentElement.dataset.theme=next;localStorage.setItem('fusion-theme',next);toast(t(next))};$('langButton').onclick=()=>{state.lang=state.lang==='en'?'zh':'en';localStorage.setItem('fusion-language',state.lang);location.reload()};try{const page=document.body.dataset.page;if(page==='agent')return;if(page==='statistics'){await loadStatistics();initStatistics();return}await loadData();if(page==='home')initHome();if(page==='explorer')initExplorer();if(page==='detail')await initDetail();if(page==='expression')await initExpression()}catch(e){if($('runStatus'))$('runStatus').textContent=t('loadFailed');if($('expressionContent'))$('expressionContent').innerHTML=`<p class="empty">${t('expressionUnavailable')}</p>`;console.error(e)}}
 boot();
+
