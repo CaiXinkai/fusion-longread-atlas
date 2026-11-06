@@ -82,7 +82,7 @@ nextflow run analysis/pipeline/literature_knowledge/main.nf \
   --daily true \
   --date_from 2026-11-03 \
   --date_to 2026-11-04 \
-  --query '("fusion gene"[Title/Abstract] OR "fusion RNA"[Title/Abstract] OR "fusion protein"[Title/Abstract] OR "chimeric RNA"[Title/Abstract] OR "chimeric gene"[Title/Abstract] OR "chimeric protein"[Title/Abstract])' \
+  --query '(cancer[Title/Abstract] OR tumor*[Title/Abstract] OR tumour*[Title/Abstract] OR neoplasm*[Title/Abstract]) AND ("fusion gene*"[Title/Abstract] OR "fusion RNA*"[Title/Abstract] OR "fusion transcript*"[Title/Abstract] OR "chimeric gene*"[Title/Abstract] OR "chimeric RNA*"[Title/Abstract] OR "chimeric transcript*"[Title/Abstract])' \
   --max_results 0 \
   --screen_provider rules \
   --email 'name@example.edu' \
@@ -108,6 +108,7 @@ LITERATURE_SCREEN_PROVIDER=rules
 LITERATURE_DAILY_MAX_RESULTS=0
 LITERATURE_NEO4J_EXPORT=true
 LITERATURE_DAILY_DATABASE=/home/cxk/fusion-longread-atlas-src/results/literature-daily/daily_updates.sqlite
+LITERATURE_GENE_DICTIONARY=/home/cxk/Fusion_longread/resources/hgnc-20261103/hgnc_gene_dictionary.tsv
 PC_FRIA_PROJECT_ROOT=/home/cxk/fusion-longread-atlas-src
 NEO4J_URI=bolt://127.0.0.1:7687
 NEO4J_USERNAME=neo4j
