@@ -3,7 +3,7 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
-from hermes_runtime import HermesFusionAgent, HermesPlanner, RuntimeAction, public_trace
+from hermes_runtime import HermesFusionAgent, HermesPlanner, RuntimeAction, _humanize_answer, public_trace
 from skill_executor import SkillExecutor, SkillRegistry
 from local_service_url import validate_loopback_http_url
 from skill_llm import OllamaUnavailable
@@ -118,7 +118,7 @@ class HermesRuntimeTests(unittest.TestCase):
         turn = agent.handle("综合说明BCR-ABL1目前有哪些研究支持", "zh")
         self.assertEqual(turn.tools_used, ["research-brief", "literature-understanding"])
         self.assertIn("多来源研究简报", turn.answer)
-        self.assertIn("如何解读", turn.answer)
+        self.assertIn("证据边界", turn.answer)
 
     def test_chinese_brief_hides_internal_keys_and_answers_consistency(self):
         plan = ResearchPlan("synthesize_evidence", "gene_pair", "BCR|ABL1")
@@ -148,9 +148,24 @@ class HermesRuntimeTests(unittest.TestCase):
         self.assertIn("2 篇独立文献", answer)
         self.assertIn("共匹配 2 条", answer)
         self.assertIn("取前 2 条进行综合", answer)
+        self.assertIn("| 证据类别 | 候选记录数 |", answer)
+        self.assertIn("4. 证据边界", answer)
         self.assertNotIn("OBSERVATIONAL_TIER_B", answer)
         self.assertNotIn("{'SAMPLE_DETECTION'", answer)
+
+    def test_final_answer_humanizes_internal_schema_terms(self):
+        answer = _humanize_answer(
+            "run_id: x; OBSERVATIONAL_TIER_B; SAMPLE_DETECTION; "
+            "review_status: AUTO_KEEP_MENTION",
+            "zh",
+        )
+        self.assertNotIn("run_id", answer)
+        self.assertNotIn("OBSERVATIONAL_TIER_B", answer)
+        self.assertNotIn("SAMPLE_DETECTION", answer)
+        self.assertNotIn("review_status", answer)
+        self.assertIn("样本检测", answer)
 
 
 if __name__ == "__main__":
     unittest.main()
+
