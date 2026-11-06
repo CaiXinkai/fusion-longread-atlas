@@ -165,6 +165,13 @@ class HermesRuntimeTests(unittest.TestCase):
         self.assertNotIn("review_status", answer)
         self.assertIn("样本检测", answer)
 
+    def test_normal_background_uses_database_scoped_wording(self):
+        answer = _humanize_answer(
+            "在已检测的正常数据中未检出该融合，但这不能证明肿瘤特异性。",
+            "zh",
+        )
+        self.assertEqual(answer, "在本数据库收集的正常数据中未检测出该融合")
+
 
 if __name__ == "__main__":
     unittest.main()
