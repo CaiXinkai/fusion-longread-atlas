@@ -17,7 +17,10 @@ from common import request, stable_id, url_with_query, utc_now, validate_contact
 
 ESEARCH = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi"
 EFETCH = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi"
-TERMS = '("fusion gene"[Title/Abstract] OR "fusion RNA"[Title/Abstract] OR "fusion protein"[Title/Abstract] OR "chimeric RNA"[Title/Abstract] OR "chimeric gene"[Title/Abstract] OR "chimeric protein"[Title/Abstract])'
+TERMS = '''(cancer[Title/Abstract] OR tumor*[Title/Abstract] OR tumour*[Title/Abstract] OR neoplasm*[Title/Abstract])
+AND
+("fusion gene*"[Title/Abstract] OR "fusion RNA*"[Title/Abstract] OR "fusion transcript*"[Title/Abstract]
+ OR "chimeric gene*"[Title/Abstract] OR "chimeric RNA*"[Title/Abstract] OR "chimeric transcript*"[Title/Abstract])'''
 POSITIVE = ("fusion gene", "fusion rna", "fusion transcript", "fusion protein", "gene fusion", "chimeric rna", "chimeric gene", "chimeric protein", "oncogenic fusion")
 ARTIFICIAL = ("fusion tag", "gfp fusion", "reporter fusion", "recombinant fusion protein", "fc fusion", "antibody fusion", "protein engineering")
 SCOPE = ("cancer", "tumor", "tumour", "carcinoma", "leukemia", "leukaemia", "lymphoma", "sarcoma", "neoplasm", "oncogenic", "review", "sequencing", "detection", "diagnostic", "assay", "bioinformatics", "database")
