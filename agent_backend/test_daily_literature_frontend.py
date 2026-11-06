@@ -1,0 +1,40 @@
+from __future__ import annotations
+
+import unittest
+from pathlib import Path
+
+
+DOCS = Path(__file__).resolve().parents[1] / "docs"
+
+
+class DailyLiteratureFrontendTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.html = (DOCS / "index.html").read_text(encoding="utf-8")
+        cls.javascript = (DOCS / "app.js").read_text(encoding="utf-8")
+        cls.css = (DOCS / "styles.css").read_text(encoding="utf-8")
+
+    def test_uses_only_global_language_switch(self):
+        self.assertNotIn("data-daily-lang", self.html)
+        self.assertNotIn("daily-language", self.html)
+
+    def test_summaries_are_visible_without_expanding_details(self):
+        self.assertIn('<article class="daily-paper">', self.javascript)
+        self.assertNotIn('<details class="daily-paper">', self.javascript)
+
+    def test_fetches_more_only_at_scroll_sentinel(self):
+        self.assertIn("IntersectionObserver", self.javascript)
+        self.assertIn("limit=20&offset=", self.javascript)
+        self.assertIn("dailyLiteratureSentinel", self.javascript)
+
+    def test_chinese_dates_and_titles_are_supported(self):
+        self.assertIn("toLocaleDateString", self.javascript)
+        self.assertIn("p.title_zh", self.javascript)
+
+    def test_literature_panel_has_green_contrast(self):
+        self.assertIn("var(--teal) 19%", self.css)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
