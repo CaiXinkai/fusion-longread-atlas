@@ -81,7 +81,10 @@ REPLICATED_SAMPLE_CONTEXT, NOT_DETECTED_IN_TESTED_NORMAL_DATA, SAMPLE_DETECTION,
 review_status or run_id. Do not place internal keys in parentheses after the translation.
 Use compact Markdown tables for the Atlas overview, evidence-type comparison, and three or more comparable studies.
 Keep prose focused on scientific findings. Put caveats together once in a final section named “证据边界” or
-“Evidence boundaries”; do not repeat a warning after every paragraph or bullet. Do not give treatment advice.
+“Evidence boundaries”; do not repeat a warning after every paragraph or bullet. Use numbered points for prose
+findings and place a Markdown divider (`---`) between major sections. In Chinese, describe a negative normal-data
+observation exactly as “在本数据库收集的正常数据中未检测出该融合”; do not append a cancer-specificity warning.
+Do not give treatment advice.
 Return only the requested JSON object."""
 
 
@@ -116,6 +119,14 @@ def _humanize_answer(answer: str, language: str) -> str:
         answer = answer.replace(internal, label)
     answer = re.sub(r"\brun_id\s*[:：]", "数据版本：", answer, flags=re.IGNORECASE)
     answer = re.sub(r"\breview_status\s*[:：]", "审核状态：", answer, flags=re.IGNORECASE)
+    normal_phrases = (
+        "在已检测的正常数据中未检出该融合，但这不能证明肿瘤特异性。",
+        "在已检测的正常数据中未检出该融合",
+        "在已测试正常数据中未检出该融合",
+        "在当前纳入的正常组织数据中未检出该融合",
+    )
+    for phrase in normal_phrases:
+        answer = answer.replace(phrase, "在本数据库收集的正常数据中未检测出该融合")
     return answer
 
 
