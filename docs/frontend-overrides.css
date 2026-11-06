@@ -459,3 +459,11 @@ body[data-page="home"] main#top > :not(.home-hero) { max-width: 1240px; margin-i
 .agent-message-text li{margin:.25rem 0}
 .agent-message-text strong{font-weight:700;color:inherit}
 .agent-message-text .agent-markdown-heading{display:block;margin:.8rem 0 .3rem;font-size:1.02em}
+.agent-table-wrap{width:100%;margin:.8rem 0 1rem;overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+.agent-message-text .agent-table-wrap table{width:100%;min-width:560px;border-collapse:collapse}
+.agent-message-text .agent-table-wrap th,.agent-message-text .agent-table-wrap td{padding:10px 12px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);text-align:left;vertical-align:top;white-space:normal}
+.agent-message-text .agent-table-wrap th{position:static;color:var(--ink);background:var(--panel2);font-size:.82rem;font-weight:800;text-transform:none}
+.agent-message-text .agent-table-wrap tr:last-child td{border-bottom:0}
+.agent-message-text .agent-table-wrap th:last-child,.agent-message-text .agent-table-wrap td:last-child{border-right:0}
+.agent-message-text .agent-section-divider{height:1px;margin:1rem 0;border:0;background:var(--line)}
+
