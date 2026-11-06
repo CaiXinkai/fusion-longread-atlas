@@ -173,9 +173,10 @@ process VALIDATE_KNOWLEDGE_BASE {
     path 'validation_report.json'
 
     script:
+    def emptyArg = params.daily ? '--allow-empty' : ''
     """
     python '${projectDir}/bin/validate_knowledge_base.py' \\
-      --database '${database}' --output validation_report.json --fail-on-error
+      --database '${database}' --output validation_report.json --fail-on-error ${emptyArg}
     """
 }
 
