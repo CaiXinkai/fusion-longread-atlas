@@ -60,6 +60,53 @@ def attach_claim_entity_ids(claims: list[dict[str, Any]], entities: list[dict[st
     return unresolved
 
 
+def merge_article_nodes(session: Any, keeper: str, duplicate: str) -> None:
+    """Move supported relationships to one Article node before deleting its duplicate."""
+    session.run("""
+      MATCH (keep:Article),(dup:Article)
+      WHERE elementId(keep)=$keeper AND elementId(dup)=$duplicate
+      SET keep.doi=coalesce(keep.doi,dup.doi),keep.pmid=coalesce(keep.pmid,dup.pmid),
+          keep.pmcid=coalesce(keep.pmcid,dup.pmcid),keep.title=coalesce(keep.title,dup.title),
+          keep.journal=coalesce(keep.journal,dup.journal),
+          keep.publication_date=coalesce(keep.publication_date,dup.publication_date),
+          keep.license=coalesce(keep.license,dup.license),keep.record_url=coalesce(keep.record_url,dup.record_url)
+    """, keeper=keeper, duplicate=duplicate).consume()
+    for relationship in ("HAS_PASSAGE", "MENTIONS", "REPORTS_RELATION", "ASSERTS"):
+        session.run(f"""
+          MATCH (keep:Article),(dup:Article)-[:{relationship}]->(target)
+          WHERE elementId(keep)=$keeper AND elementId(dup)=$duplicate
+          MERGE (keep)-[:{relationship}]->(target)
+        """, keeper=keeper, duplicate=duplicate).consume()
+    session.run("""
+      MATCH (release:KnowledgeRelease)-[:CONTAINS]->(dup:Article),(keep:Article)
+      WHERE elementId(keep)=$keeper AND elementId(dup)=$duplicate
+      MERGE (release)-[:CONTAINS]->(keep)
+    """, keeper=keeper, duplicate=duplicate).consume()
+    session.run("""
+      MATCH (dup:Article) WHERE elementId(dup)=$duplicate DETACH DELETE dup
+    """, duplicate=duplicate).consume()
+
+
+def upsert_articles(session: Any, articles: list[dict[str, Any]]) -> None:
+    """Upsert articles across releases even when DOI/PMID availability changes identity priority."""
+    for row in articles:
+        matches = session.run("""
+          MATCH (a:Article)
+          WHERE a.canonical_id=$canonical_id OR a.article_id=$article_id
+          RETURN elementId(a) AS id
+          ORDER BY CASE WHEN a.canonical_id=$canonical_id THEN 0 ELSE 1 END, id
+        """, canonical_id=row["canonical_id"], article_id=row["article_id"]).data()
+        if matches:
+            keeper = matches[0]["id"]
+            for duplicate in (item["id"] for item in matches[1:]):
+                merge_article_nodes(session, keeper, duplicate)
+            session.run("""
+              MATCH (a:Article) WHERE elementId(a)=$keeper SET a += $properties
+            """, keeper=keeper, properties=row).consume()
+        else:
+            session.run("CREATE (a:Article) SET a = $properties", properties=row).consume()
+
+
 def migrate_article_identity(session: Any) -> None:
     """Collapse legacy Article duplicates before enforcing canonical identifiers."""
     session.run("""
@@ -76,33 +123,10 @@ def migrate_article_identity(session: Any) -> None:
       WHERE key IS NOT NULL AND size(ids) > 1
       RETURN key, ids
     """).data()
-    outgoing = ("HAS_PASSAGE", "MENTIONS", "REPORTS_RELATION", "ASSERTS")
     for group in duplicate_groups:
         keeper, *duplicates = group["ids"]
         for duplicate in duplicates:
-            session.run("""
-              MATCH (keep:Article),(dup:Article)
-              WHERE elementId(keep)=$keeper AND elementId(dup)=$duplicate
-              SET keep.doi=coalesce(keep.doi,dup.doi),keep.pmid=coalesce(keep.pmid,dup.pmid),
-                  keep.pmcid=coalesce(keep.pmcid,dup.pmcid),keep.title=coalesce(keep.title,dup.title),
-                  keep.journal=coalesce(keep.journal,dup.journal),
-                  keep.publication_date=coalesce(keep.publication_date,dup.publication_date),
-                  keep.license=coalesce(keep.license,dup.license),keep.record_url=coalesce(keep.record_url,dup.record_url)
-            """, keeper=keeper, duplicate=duplicate).consume()
-            for relationship in outgoing:
-                session.run(f"""
-                  MATCH (keep:Article),(dup:Article)-[:{relationship}]->(target)
-                  WHERE elementId(keep)=$keeper AND elementId(dup)=$duplicate
-                  MERGE (keep)-[:{relationship}]->(target)
-                """, keeper=keeper, duplicate=duplicate).consume()
-            session.run("""
-              MATCH (release:KnowledgeRelease)-[:CONTAINS]->(dup:Article),(keep:Article)
-              WHERE elementId(keep)=$keeper AND elementId(dup)=$duplicate
-              MERGE (release)-[:CONTAINS]->(keep)
-            """, keeper=keeper, duplicate=duplicate).consume()
-            session.run("""
-              MATCH (dup:Article) WHERE elementId(dup)=$duplicate DETACH DELETE dup
-            """, duplicate=duplicate).consume()
+            merge_article_nodes(session, keeper, duplicate)
 
 
 def main() -> int:
@@ -193,9 +217,7 @@ def main() -> int:
                 "CREATE VECTOR INDEX passage_embedding IF NOT EXISTS FOR (n:Passage) ON n.embedding "
                 f"OPTIONS {{indexConfig: {{`vector.dimensions`: {int(dimensions)}, `vector.similarity_function`: 'cosine'}}}}"
             ).consume()
-        execute_batches(session, """
-          UNWIND $rows AS row MERGE (n:Article {canonical_id:row.canonical_id}) SET n += row
-        """, articles)
+        upsert_articles(session, articles)
         execute_batches(session, """
           UNWIND $rows AS row MATCH (a:Article {canonical_id:row.article_canonical_id})
           MERGE (p:Passage {passage_id:row.passage_id}) SET p += row
