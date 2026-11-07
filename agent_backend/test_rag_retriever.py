@@ -1,11 +1,38 @@
 from __future__ import annotations
 
 import unittest
+from unittest.mock import patch
 
-from rag.neo4j_retriever import Neo4jRAGRetriever
+from rag import neo4j_retriever
+from rag.neo4j_retriever import Neo4jRAGRetriever, OllamaEmbedder
 
 
 class Neo4jRAGUnitTests(unittest.TestCase):
+    def test_embedder_retries_temporary_timeout(self):
+        class Response:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return None
+
+        responses = [TimeoutError(), Response()]
+
+        def fake_urlopen(*_, **__):
+            value = responses.pop(0)
+            if isinstance(value, Exception):
+                raise value
+            return value
+
+        with patch.dict("os.environ", {
+            "RAG_EMBEDDING_RETRIES": "2",
+            "RAG_EMBEDDING_RETRY_BACKOFF": "0",
+        }), patch.object(neo4j_retriever, "urlopen", side_effect=fake_urlopen), \
+                patch.object(neo4j_retriever.json, "load", return_value={"embeddings": [[1.0, 2.0]]}):
+            vectors = OllamaEmbedder().embed(["fusion passage"])
+
+        self.assertEqual(vectors, [[1.0, 2.0]])
+
     def test_reciprocal_rank_fusion_rewards_cross_retriever_matches(self):
         scores = {}
         Neo4jRAGRetriever._rrf([{"passage_id": "p1"}, {"passage_id": "p2"}], "vector", scores)
@@ -51,3 +78,4 @@ class Neo4jRAGUnitTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
