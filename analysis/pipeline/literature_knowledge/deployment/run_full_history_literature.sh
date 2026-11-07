@@ -29,6 +29,10 @@ fi
 export PATH="$HOME/bin:$HOME/fusion-agent-env/bin:$JAVA_HOME/bin:$HOME/miniconda3/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
 export LITERATURE_DAILY_MAX_RESULTS=0
 export LITERATURE_RESUME=true
+export RAG_EMBEDDING_BATCH_SIZE="${RAG_EMBEDDING_BATCH_SIZE:-8}"
+export RAG_EMBEDDING_TIMEOUT="${RAG_EMBEDDING_TIMEOUT:-600}"
+export RAG_EMBEDDING_RETRIES="${RAG_EMBEDDING_RETRIES:-3}"
+export RAG_EMBEDDING_RETRY_BACKOFF="${RAG_EMBEDDING_RETRY_BACKOFF:-5}"
 
 java_major="$($JAVA_CMD -version 2>&1 | awk -F'[\".]' '/version/ {print $2; exit}')"
 if [[ ! "$java_major" =~ ^[0-9]+$ ]] || (( java_major < 17 || java_major > 26 )); then
@@ -36,6 +40,7 @@ if [[ ! "$java_major" =~ ^[0-9]+$ ]] || (( java_major < 17 || java_major > 26 ))
   exit 1
 fi
 echo "Using Java $java_major from $JAVA_CMD"
+echo "Embedding settings: batch=$RAG_EMBEDDING_BATCH_SIZE timeout=${RAG_EMBEDDING_TIMEOUT}s retries=$RAG_EMBEDDING_RETRIES"
 
 mkdir -p "$(dirname "$LOCK_FILE")" "$PROJECT_ROOT/results/literature-full-history/logs"
 exec 9>"$LOCK_FILE"
