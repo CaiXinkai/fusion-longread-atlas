@@ -114,7 +114,8 @@ def main() -> int:
     ap.add_argument("--neo4j-password", default=os.getenv("NEO4J_PASSWORD", ""))
     ap.add_argument("--neo4j-database", default=os.getenv("NEO4J_DATABASE", "neo4j"))
     ap.add_argument("--embedding-model", default=os.getenv("RAG_EMBEDDING_MODEL", "bge-m3"))
-    ap.add_argument("--embedding-batch-size", type=int, default=32)
+    ap.add_argument("--embedding-batch-size", type=int,
+                    default=int(os.getenv("RAG_EMBEDDING_BATCH_SIZE", "8")))
     ap.add_argument("--skip-embeddings", action="store_true")
     ap.add_argument("--report", type=Path, required=True)
     args = ap.parse_args()
@@ -287,4 +288,5 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
 
