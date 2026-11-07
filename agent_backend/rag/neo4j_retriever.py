@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
 from dataclasses import dataclass
 from typing import Any
 from urllib.error import HTTPError, URLError
@@ -36,16 +37,30 @@ class OllamaEmbedder:
             raise RAGConfigurationError("Embedding endpoint must be loopback-only")
         self.model = model or os.getenv("RAG_EMBEDDING_MODEL", "bge-m3")
         self.timeout = timeout or float(os.getenv("RAG_EMBEDDING_TIMEOUT", "120"))
+        self.retries = max(1, int(os.getenv("RAG_EMBEDDING_RETRIES", "3")))
+        self.retry_backoff = max(0.0, float(os.getenv("RAG_EMBEDDING_RETRY_BACKOFF", "5")))
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         payload = json.dumps({"model": self.model, "input": texts}, ensure_ascii=False).encode("utf-8")
         request = Request(f"{self.base_url}/api/embed", data=payload,
                           headers={"Content-Type": "application/json"}, method="POST")
-        try:
-            with urlopen(request, timeout=self.timeout) as response:
-                result = json.load(response)
-        except (HTTPError, URLError, TimeoutError) as exc:
-            raise RAGConfigurationError(f"Embedding service unavailable: {type(exc).__name__}") from exc
+        result: dict[str, Any] | None = None
+        last_error: Exception | None = None
+        for attempt in range(1, self.retries + 1):
+            try:
+                with urlopen(request, timeout=self.timeout) as response:
+                    result = json.load(response)
+                break
+            except (HTTPError, URLError, TimeoutError) as exc:
+                last_error = exc
+                retryable = not isinstance(exc, HTTPError) or exc.code == 429 or exc.code >= 500
+                if attempt >= self.retries or not retryable:
+                    raise RAGConfigurationError(
+                        f"Embedding service unavailable after {attempt} attempt(s): {type(exc).__name__}"
+                    ) from exc
+                time.sleep(self.retry_backoff * attempt)
+        if result is None:
+            raise RAGConfigurationError("Embedding service returned no response") from last_error
         vectors = result.get("embeddings")
         if not isinstance(vectors, list) or len(vectors) != len(texts):
             raise RAGConfigurationError("Embedding service returned an invalid response")
@@ -178,3 +193,4 @@ class Neo4jRAGRetriever:
                 "scope": {"top_k": top_k, "candidate_limit_per_retriever": candidate_limit,
                           "index_scan_limit_per_retriever": index_limit,
                           "fusion_method": "reciprocal_rank_fusion", "graph_expansion": "article_entities_and_claims"}}
+
