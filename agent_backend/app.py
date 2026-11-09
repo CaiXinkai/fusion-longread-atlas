@@ -551,10 +551,11 @@ def daily_literature(limit: int = 12, offset: int = 0) -> dict[str, Any]:
         title_zh_select = "title_zh" if "title_zh" in columns else "'' AS title_zh"
         records = connection.execute(f"""
             SELECT pmid,doi,title,{title_zh_select},journal,publication_date,retrieved_at,
+                   substr(retrieved_at, 1, 10) AS display_date,
                    relevance_reason,summary_en,summary_zh
             FROM daily_paper
             WHERE relevance_status LIKE '%RELEVANT'
-            ORDER BY COALESCE(publication_date,retrieved_at) DESC, pmid DESC
+            ORDER BY retrieved_at DESC, pmid DESC
             LIMIT ? OFFSET ?
         """, (limit, offset)).fetchall()
         updated = connection.execute(

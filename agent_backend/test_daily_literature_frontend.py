@@ -32,6 +32,9 @@ class DailyLiteratureFrontendTests(unittest.TestCase):
         self.assertIn('class="daily-date-heading"', self.javascript)
         self.assertNotIn('class="daily-paper-date"', self.javascript)
 
+    def test_groups_by_import_date_not_publication_date(self):
+        self.assertIn("paper.display_date||paper.retrieved_at", self.javascript)
+
     def test_chinese_dates_and_titles_are_supported(self):
         self.assertIn("toLocaleDateString", self.javascript)
         self.assertIn("p.title_zh", self.javascript)
