@@ -41,6 +41,7 @@ with sqlite3.connect(uri, uri=True) as db:
 required = {
     "annotation_source", "entity_annotation", "v_evidence_graph_node",
     "v_evidence_graph_edge", "v_gene_pair_evidence_summary",
+    "gene_function_annotation",
 }
 if integrity != "ok" or tuple(map(int, version.split("."))) < (1, 4, 0) or required - objects:
     raise SystemExit("Incoming database failed schema 1.4 integrity validation")

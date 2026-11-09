@@ -258,6 +258,17 @@ def main():
         GROUP BY g.gene_pair_id ORDER BY cancerSamples DESC, normalSamples ASC, g.gene_pair_id
     """, (run_id,))
 
+    gene_types = defaultdict(list)
+    if connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='gene_function_annotation'").fetchone():
+        for annotation in rows(connection, """
+            SELECT gene_symbol, function_type, source_id, evidence_detail
+            FROM gene_function_annotation ORDER BY gene_symbol, function_type
+        """):
+            gene_types[annotation.pop("gene_symbol")].append(annotation)
+    for pair in pair_rows:
+        pair["leftGeneTypes"] = gene_types.get(pair["leftGene"], [])
+        pair["rightGeneTypes"] = gene_types.get(pair["rightGene"], [])
+
     observations = defaultdict(list)
     for row in rows(connection, """
         SELECT c.gene_pair_id, c.sample_id AS sampleId, s.cohort,
@@ -433,6 +444,11 @@ def main():
         "counts": counts, "samples": samples, "cellLineBurden": cell_line_burden,
         "cancerSummary": cancer_summary,
         "genePairs": pair_rows, "hotspots": hotspots,
+        "geneFunctionTypes": {
+            "KINASE": "Kinase", "TRANSCRIPTION_FACTOR": "Transcription factor",
+            "LNCRNA": "lncRNA", "TUMOR_SUPPRESSOR": "Tumor suppressor",
+            "ONCOGENE": "Oncogene", "EPIGENETIC_MODIFIER": "Epigenetic modifier",
+        },
     }
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
