@@ -13,6 +13,7 @@ class DailyLiteratureFrontendTests(unittest.TestCase):
         cls.html = (DOCS / "index.html").read_text(encoding="utf-8")
         cls.javascript = (DOCS / "app.js").read_text(encoding="utf-8")
         cls.css = (DOCS / "styles.css").read_text(encoding="utf-8")
+        cls.api = (DOCS.parent / "agent_backend" / "app.py").read_text(encoding="utf-8")
 
     def test_uses_only_global_language_switch(self):
         self.assertNotIn("data-daily-lang", self.html)
@@ -32,8 +33,9 @@ class DailyLiteratureFrontendTests(unittest.TestCase):
         self.assertIn('class="daily-date-heading"', self.javascript)
         self.assertNotIn('class="daily-paper-date"', self.javascript)
 
-    def test_groups_by_import_date_not_publication_date(self):
-        self.assertIn("paper.display_date||paper.retrieved_at", self.javascript)
+    def test_groups_and_sorts_by_normalized_publication_date(self):
+        self.assertIn("paper.display_date||paper.publication_date", self.javascript)
+        self.assertIn("ORDER BY normalized_publication_date(publication_date) DESC", self.api)
 
     def test_chinese_dates_and_titles_are_supported(self):
         self.assertIn("toLocaleDateString", self.javascript)
