@@ -387,6 +387,11 @@ def create_app(
         limit: int = Query(default=25, ge=1, le=100),
         _: None = Depends(authorize),
     ) -> dict[str, Any]:
+        # This legacy parameterized route is registered before the later static
+        # daily-literature route. Delegate explicitly so FastAPI does not treat
+        # ``latest-fusion-event`` as a literal gene-pair identifier.
+        if gene_pair_id == "latest-fusion-event":
+            return latest_literature_fusion_event()
         result, release = repo.literature_mentions(gene_pair_id, limit)
         if result is None:
             raise HTTPException(status_code=404, detail="Gene pair not found")
