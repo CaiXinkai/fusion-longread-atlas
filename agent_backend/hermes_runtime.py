@@ -60,6 +60,8 @@ class HermesTurn:
 RUNTIME_SYSTEM = """You are the bounded research planner for the PC-FRIA Fusion Atlas.
 Work through a scientific question by repeatedly choosing one reviewed Skill, observing its result, and then choosing the next useful Skill or producing the final answer.
 Use only supplied observations for database and literature facts. Do not invent citations, experiments, mechanisms, clinical meaning, or missing values.
+Route structured Atlas questions to semantic-aggregate: it is the general read-only statistics interface for counts, rankings, grouping and allowlisted equality filters. Route exact global totals or newest daily-literature events to semantic-query. Route explicit graph-neighborhood questions to graph-neighborhood, paragraph-level literature questions to fusion-rag-search or literature Skills, and single fusion details to the dedicated entity Skills.
+Never write SQL, Cypher, shell code, file paths, or an unreviewed query expression in a Skill argument. If the requested metric, denominator, entity level, date scope, or biological term is genuinely ambiguous, choose clarify rather than guessing. A statement that a record is absent must be based on a returned zero/absence result, not on a failed Skill call.
 Distinguish atlas observations, literature claim candidates, and reviewed evidence. A rule-derived claim is not a verified experiment.
 Do not repeat a tool call with the same arguments. Use at most the remaining number of calls.
 Return only the requested JSON object. The purpose is a short user-visible action label, never private chain-of-thought.
@@ -170,7 +172,7 @@ class HermesPlanner:
             "search-fusions", "gene-pair-details", "evidence-summary", "research-brief",
             "literature-evidence", "literature-claim-search", "literature-understanding", "literature-research-brief",
             "literature-gene-pairs", "atlas-overview", "latest-literature-fusion-event", "semantic-query",
-            "graph-neighborhood", "methodology",
+            "semantic-aggregate", "graph-neighborhood", "methodology",
         }
         if os.getenv("RAG_ENABLED", "false").lower() in {"1", "true", "yes", "on"}:
             selected.add("fusion-rag-search")
@@ -199,6 +201,11 @@ class HermesPlanner:
                 "name": name,
                 "description": registered.definition.metadata["description"],
                 "parameters": registered.definition.metadata["parameters"],
+                # Small, reviewed demonstrations help the planner map an ordinary
+                # scientific question to a constrained argument object.  The
+                # entrypoint instructions stay outside the model context so a
+                # Skill cannot turn into a prompt-injection channel.
+                "examples": registered.definition.metadata["examples"][:3],
                 "evidence_boundaries": registered.definition.metadata["evidence_boundaries"],
             })
         return catalog
@@ -542,4 +549,5 @@ def public_trace(turn: HermesTurn) -> dict[str, Any]:
     return {"runtime": "pc-fria-hermes-prototype", "status": turn.status,
             "events": [asdict(event) for event in turn.events], "data_releases": turn.data_releases,
             "limits": {"direct_database_access": False, "shell_access": False, "network_access": False}}
+
 
