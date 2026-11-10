@@ -94,8 +94,11 @@ class HermesRuntimeTests(unittest.TestCase):
         planner = FakePlanner(self.registry, [])
         names = {item["name"] for item in planner._catalog("BCR-ABL1在不同癌种中的文献证据")}
         self.assertIn("literature-claim-search", names)
+        self.assertIn("semantic-aggregate", names)
         self.assertIn("cancer-context", names)
         self.assertNotIn("compare-cell-lines", names)
+        aggregate = next(item for item in planner._catalog("按癌种统计 gene pair 数量") if item["name"] == "semantic-aggregate")
+        self.assertEqual(aggregate["examples"][0]["arguments"]["entity_level"], "gene_pair")
         bounded = planner._context_observations([{"skill": "x", "result": "a" * 1000}], limit=100)
         self.assertTrue(bounded[0]["truncated_for_context"])
 
@@ -195,7 +198,13 @@ class HermesRuntimeTests(unittest.TestCase):
         answer = _humanize_answer("- **总结词：检出范围较广。** 具体内容。", "zh")
         self.assertEqual(answer, "- **检出范围较广。** 具体内容。")
 
+    def test_ambiguous_frequency_requests_a_denominator(self):
+        from research_planner import clarification_for_question
+        clarification = clarification_for_question("数据库中最常见的融合是什么？", "zh")
+        self.assertIn("统计口径", clarification)
+
 
 if __name__ == "__main__":
     unittest.main()
+
 
