@@ -82,7 +82,7 @@ class ReadOnlyDataApiTests(unittest.TestCase):
                     "INSERT INTO daily_paper VALUES (?,?,?,?,?,?,?)",
                     [
                         ("1", "10.1/old", "Older", "EML4--ALK was detected.", "Journal", "2026-Dec", "RELEVANT"),
-                        ("2", "10.1/new", "Newest", "EWSR1::FLI1 was detected.", "Journal", "2027", "RELEVANT"),
+                        ("2", "10.1/new", "Newest RT-PCR protocol", "EWSR1::FLI1 was detected.", "Journal", "2027", "RELEVANT"),
                     ],
                 )
             client = TestClient(create_app(
