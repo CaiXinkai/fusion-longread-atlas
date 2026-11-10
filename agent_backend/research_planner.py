@@ -157,4 +157,16 @@ def clarification_for_question(question: str, language: str = "zh") -> str | Non
         if language == "zh":
             return "这里的“表达”需要明确口径：按 pooled、mean 或 max RECONSTRUCTED_FFPM，还是按 supporting reads？这些指标不是 TPM/FPKM。"
         return "Please define expression as pooled, mean, or max RECONSTRUCTED_FFPM, or supporting reads; these are not TPM/FPKM."
+    ambiguous_frequency = (
+        any(token in lower for token in ("最常见", "最多", "最高频", "most common", "most frequent"))
+        and not any(token in lower for token in (
+            "样本", "细胞系", "supporting reads", "支持 reads", "读段", "count_entities",
+            "count_samples", "count_cell_lines",
+        ))
+    )
+    if ambiguous_frequency:
+        if language == "zh":
+            return "这里的“最常见”需要明确统计口径：按基因对/断点/异构体的记录数、样本数、细胞系数，还是支持 reads？"
+        return "Please define “most common” by entity records, samples, cell lines, or supporting reads."
     return None
+
