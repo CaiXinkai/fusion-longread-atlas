@@ -48,6 +48,10 @@ _FUSION_EVENT = re.compile(
     r"(?<![A-Za-z0-9])(?P<left>[A-Z][A-Z0-9]{1,15})\s*(?:::|--|[-–])\s*"
     r"(?P<right>[A-Z][A-Z0-9]{1,15})(?![A-Za-z0-9])"
 )
+_NON_GENE_FUSION_TERMS = {
+    "RT", "PCR", "QPCR", "RNA", "DNA", "MRNA", "CDNA", "NGS", "FISH", "FFPE",
+    "CFDNA", "CFRNA", "CTDNA", "CTRNA", "WGS", "WES", "RTPCR", "DDPCR",
+}
 
 
 def normalize_publication_date(value: Any) -> str:
@@ -72,9 +76,10 @@ def normalize_publication_date(value: Any) -> str:
 def first_fusion_event(*texts: Any) -> tuple[str, str] | None:
     """Return the first explicit directional gene pair mentioned in supplied text."""
     for text in texts:
-        match = _FUSION_EVENT.search(str(text or ""))
-        if match:
-            return match.group("left"), match.group("right")
+        for match in _FUSION_EVENT.finditer(str(text or "")):
+            left, right = match.group("left"), match.group("right")
+            if left not in _NON_GENE_FUSION_TERMS and right not in _NON_GENE_FUSION_TERMS:
+                return left, right
     return None
 
 
