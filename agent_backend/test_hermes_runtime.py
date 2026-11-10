@@ -120,6 +120,25 @@ class HermesRuntimeTests(unittest.TestCase):
         self.assertIn("多来源研究简报", turn.answer)
         self.assertIn("证据边界", turn.answer)
 
+    def test_global_count_and_latest_event_do_not_call_the_model_for_synthesis(self):
+        class CountingUnavailablePlanner(UnavailablePlanner):
+            def __init__(self, registry):
+                super().__init__(registry, [])
+                self.calls = 0
+
+            def next_action(self, *args, **kwargs):
+                self.calls += 1
+                return super().next_action(*args, **kwargs)
+
+        planner = CountingUnavailablePlanner(self.registry)
+        executor = FakeExecutor(self.registry)
+        turn = HermesFusionAgent(self.registry, executor, planner).handle(
+            "数据库中有多少个 gene pair 和 isoform？目前文献最新的融合事件是哪一个融合？数据库是否收录了", "zh"
+        )
+        self.assertEqual(turn.tools_used, ["atlas-overview", "latest-literature-fusion-event"])
+        self.assertEqual(planner.calls, 0)
+        self.assertIn("数据库规模", turn.answer)
+
     def test_chinese_brief_hides_internal_keys_and_answers_consistency(self):
         plan = ResearchPlan("synthesize_evidence", "gene_pair", "BCR|ABL1")
         execution = ResearchExecution(plan, {

@@ -169,7 +169,7 @@ class HermesPlanner:
         selected = {
             "search-fusions", "gene-pair-details", "evidence-summary", "research-brief",
             "literature-evidence", "literature-claim-search", "literature-understanding", "literature-research-brief",
-            "literature-gene-pairs",
+            "literature-gene-pairs", "atlas-overview", "latest-literature-fusion-event",
             "graph-neighborhood", "methodology",
         }
         if os.getenv("RAG_ENABLED", "false").lower() in {"1", "true", "yes", "on"}:
@@ -308,6 +308,56 @@ def _fallback_summary(observations: list[dict[str, Any]], language: str) -> str:
 
 def _evidence_fallback(seed: Any, outputs: dict[str, dict[str, Any]], records: list[Any], observations: list[dict[str, Any]], language: str) -> str:
     """Prefer the reviewed deterministic research formatter when possible."""
+    if seed is not None and getattr(seed, "output", "") == "deterministic_atlas_latest_summary":
+        overview = outputs.get("atlas-overview", {}).get("data", {})
+        latest = outputs.get("latest-literature-fusion-event", {}).get("data", {})
+        counts = overview.get("counts", {}) if isinstance(overview, dict) else {}
+        article = latest.get("article", {}) if isinstance(latest, dict) else {}
+        event = latest.get("fusion_event", {}) if isinstance(latest, dict) else {}
+        collection = latest.get("atlas_collection", {}) if isinstance(latest, dict) else {}
+        if language == "zh":
+            lines = ["## 数据库规模"]
+            if counts:
+                lines.extend([
+                    f"- **基因对：** 当前数据库收录 {counts.get('gene_pair', '未知')} 个。",
+                    f"- **转录本异构体：** 当前数据库收录 {counts.get('isoform', '未知')} 个。",
+                ])
+            else:
+                lines.append("- **数据库总量：** 本次未能读取当前数据库统计。")
+            lines.extend(["", "---", "", "## 最新文献中的明确融合事件"])
+            if event and article:
+                identifier = "；".join(part for part in (
+                    f"PMID {article.get('pmid')}" if article.get("pmid") else "",
+                    f"DOI {article.get('doi')}" if article.get("doi") else "",
+                ) if part)
+                lines.extend([
+                    f"- **融合事件：** {event.get('fusion_name', '未知')}。",
+                    f"- **文献：** {article.get('title') or '未提供题名'}{f'（{identifier}）' if identifier else ''}。",
+                    f"- **发表日期：** {article.get('normalized_publication_date') or article.get('publication_date') or '未提供'}。",
+                    "- **数据库收录：** " + (
+                        f"已收录为 {collection.get('fusion_name') or event.get('fusion_name')}。"
+                        if collection.get("is_collected") else "当前核心数据库未收录该方向性基因对。"
+                    ),
+                ])
+            else:
+                lines.append("- **最新事件：** 本次未能从每日文献索引读取含明确融合基因对的记录。")
+            lines.extend(["", "---", "", "## 说明", "- **检索口径：** 最新记录按 PubMed 发表日期标准化后排序；融合事件来自题名或摘要中的明确基因对写法。"])
+            return "\n".join(lines)
+        lines = ["## Database scope"]
+        if counts:
+            lines.extend([
+                f"- **Gene pairs:** {counts.get('gene_pair', 'unknown')}",
+                f"- **Isoforms:** {counts.get('isoform', 'unknown')}",
+            ])
+        lines.extend(["", "---", "", "## Newest explicit fusion event in daily literature"])
+        if event and article:
+            lines.extend([
+                f"- **Fusion event:** {event.get('fusion_name', 'unknown')}",
+                f"- **Article:** {article.get('title') or 'Untitled'}",
+                f"- **Publication date:** {article.get('normalized_publication_date') or article.get('publication_date') or 'unknown'}",
+                "- **Atlas collection:** " + ("Collected." if collection.get("is_collected") else "Not represented in the current core atlas."),
+            ])
+        return "\n".join(lines)
     has_literature = "literature-understanding" in outputs or "literature-claim-search" in outputs
     if seed is not None and "research-brief" in outputs and has_literature:
         answer = synthesize_research_execution(ResearchExecution(seed, outputs, records), language)
@@ -416,6 +466,10 @@ class HermesFusionAgent:
                 planned = queued.pop(0)
                 action = RuntimeAction("execute", planned.skill, planned.arguments, planned.purpose)
             elif seed is not None:
+                if seed.output == "deterministic_atlas_latest_summary":
+                    final_answer = _evidence_fallback(seed, outputs_by_skill, execution_records, observations, language)
+                    events.append(RuntimeEvent(step, "final", "completed", purpose="Render deterministic atlas and daily-literature summary."))
+                    break
                 if model_calls >= self.max_model_calls:
                     final_answer = _evidence_fallback(seed, outputs_by_skill, execution_records, observations, language)
                     events.append(RuntimeEvent(step, "model", "limit_reached", error_code="MODEL_CALL_LIMIT"))

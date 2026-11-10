@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import json
 import logging
+import re
 import secrets
 import sqlite3
 import subprocess
@@ -26,12 +27,55 @@ from rag.neo4j_retriever import Neo4jRAGRetriever, RAGConfigurationError
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_DATABASE = ROOT / "analysis" / "database" / "fusion_longread_core.sqlite"
+DEFAULT_DAILY_LITERATURE_DATABASE = ROOT / "results" / "literature-daily" / "daily_updates.sqlite"
 NORMAL_STATES = {
     "DETECTED_EXACT_ISOFORM", "RELATED_EVIDENCE_ONLY",
     "NOT_DETECTED_IN_TESTED_NORMAL_DATA", "UNTESTED",
 }
 LOGGER = logging.getLogger("fusion_data_api")
 LOGGER.setLevel(logging.INFO)
+
+_PUBLICATION_DATE = re.compile(
+    r"^(?P<year>\d{4})(?:[-/ ](?P<month>\d{1,2}|[A-Za-z]{3,9})(?:[-/ ](?P<day>\d{1,2}))?)?$"
+)
+_MONTHS = {
+    "jan": 1, "january": 1, "feb": 2, "february": 2, "mar": 3, "march": 3,
+    "apr": 4, "april": 4, "may": 5, "jun": 6, "june": 6, "jul": 7, "july": 7,
+    "aug": 8, "august": 8, "sep": 9, "sept": 9, "september": 9,
+    "oct": 10, "october": 10, "nov": 11, "november": 11, "dec": 12, "december": 12,
+}
+_FUSION_EVENT = re.compile(
+    r"(?<![A-Za-z0-9])(?P<left>[A-Z][A-Z0-9]{1,15})\s*(?:::|--|[-–])\s*"
+    r"(?P<right>[A-Z][A-Z0-9]{1,15})(?![A-Za-z0-9])"
+)
+
+
+def normalize_publication_date(value: Any) -> str:
+    """Normalize partial PubMed publication dates for a stable chronological ordering."""
+    match = _PUBLICATION_DATE.fullmatch(str(value or "").strip())
+    if not match:
+        return "0000-00-00"
+    year = int(match.group("year"))
+    month_value = match.group("month")
+    if month_value is None:
+        month = 1
+    elif month_value.isdigit():
+        month = int(month_value)
+    else:
+        month = _MONTHS.get(month_value.lower(), 0)
+    day = int(match.group("day") or 1)
+    if not 1 <= month <= 12 or not 1 <= day <= 31:
+        return "0000-00-00"
+    return f"{year:04d}-{month:02d}-{day:02d}"
+
+
+def first_fusion_event(*texts: Any) -> tuple[str, str] | None:
+    """Return the first explicit directional gene pair mentioned in supplied text."""
+    for text in texts:
+        match = _FUSION_EVENT.search(str(text or ""))
+        if match:
+            return match.group("left"), match.group("right")
+    return None
 
 
 class CompareRequest(BaseModel):
@@ -77,6 +121,7 @@ def create_app(
     repository: ReadOnlyRepository | None = None,
     internal_token: str | None = None,
     rag_retriever: Neo4jRAGRetriever | None = None,
+    daily_literature_database: str | Path | None = None,
 ) -> FastAPI:
     repo = repository or ReadOnlyRepository(
         os.getenv("FUSION_DATABASE", str(DEFAULT_DATABASE)),
@@ -91,6 +136,9 @@ def create_app(
     )
     application.state.repository = repo
     application.state.internal_token = token
+    application.state.daily_literature_database = Path(
+        daily_literature_database or os.getenv("LITERATURE_DAILY_DATABASE", str(DEFAULT_DAILY_LITERATURE_DATABASE))
+    ).expanduser()
     application.state.readiness_cache = None
     if rag_retriever is None and os.getenv("RAG_ENABLED", "false").lower() == "true":
         try:
@@ -363,6 +411,79 @@ def create_app(
             evidence_limits=[
                 "Counts describe imported literature annotations, not independent experiments.",
                 "A gene pair absent from this list may still exist in literature outside the imported corpus.",
+            ],
+        )
+
+    @application.get("/api/v1/literature/latest-fusion-event")
+    def latest_literature_fusion_event(_: None = Depends(authorize)) -> dict[str, Any]:
+        """Return the newest relevant daily record containing an explicit fusion gene pair.
+
+        The daily index is intentionally read separately from the core atlas.  This
+        lets the response distinguish a literal literature mention from a pair that
+        is already represented by a directional core-atlas observation.
+        """
+        daily_database = application.state.daily_literature_database
+        if not daily_database.is_file():
+            raise HTTPException(status_code=503, detail="Daily literature database is unavailable")
+        uri = f"file:{daily_database.resolve().as_posix()}?mode=ro"
+        with sqlite3.connect(uri, uri=True, timeout=2.0) as daily:
+            daily.row_factory = sqlite3.Row
+            daily.execute("PRAGMA query_only=ON")
+            rows = daily.execute(
+                "SELECT pmid,doi,title,abstract,journal,publication_date,relevance_status "
+                "FROM daily_paper WHERE relevance_status LIKE '%RELEVANT' "
+                "ORDER BY COALESCE(publication_date,'' ) DESC, COALESCE(pmid,'') DESC LIMIT 20000"
+            ).fetchall()
+        candidates: list[dict[str, Any]] = []
+        for row in rows:
+            event = first_fusion_event(row["title"], row["abstract"])
+            if event is None:
+                continue
+            normalized = normalize_publication_date(row["publication_date"])
+            if normalized == "0000-00-00":
+                continue
+            candidate = dict(row)
+            candidate["normalized_publication_date"] = normalized
+            candidate["left_gene"], candidate["right_gene"] = event
+            candidates.append(candidate)
+        if not candidates:
+            raise HTTPException(status_code=404, detail="No explicit fusion event found in the relevant daily literature index")
+        selected = max(
+            candidates,
+            key=lambda candidate: (candidate["normalized_publication_date"], str(candidate.get("pmid") or "")),
+        )
+        gene_pair_id = f"{selected['left_gene']}|{selected['right_gene']}"
+        with repo.connect() as db:
+            atlas_pair = db.execute(
+                "SELECT gene_pair_id,fusion_name FROM gene_pair WHERE gene_pair_id=? LIMIT 1",
+                (gene_pair_id,),
+            ).fetchone()
+            release = repo.release(db)
+        return envelope(
+            {
+                "article": {
+                    key: selected[key] for key in (
+                        "pmid", "doi", "title", "journal", "publication_date",
+                        "normalized_publication_date", "relevance_status",
+                    )
+                },
+                "fusion_event": {
+                    "left_gene": selected["left_gene"], "right_gene": selected["right_gene"],
+                    "gene_pair_id": gene_pair_id,
+                    "fusion_name": f"{selected['left_gene']}--{selected['right_gene']}",
+                },
+                "atlas_collection": {
+                    "is_collected": atlas_pair is not None,
+                    "gene_pair_id": atlas_pair["gene_pair_id"] if atlas_pair else None,
+                    "fusion_name": atlas_pair["fusion_name"] if atlas_pair else None,
+                },
+            },
+            release,
+            entity_level="daily_literature_explicit_fusion_event",
+            evidence_limits=[
+                "The event is an explicit gene-pair string extracted from the title or abstract of the newest relevant daily-index record.",
+                "Daily-index relevance is an automated screening status, not human curation or a biological claim.",
+                "Atlas collection indicates only whether the same directional gene pair is represented in the current core database release.",
             ],
         )
 

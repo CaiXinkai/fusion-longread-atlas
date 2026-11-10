@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import os
+import sqlite3
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -67,6 +69,32 @@ class ReadOnlyDataApiTests(unittest.TestCase):
         self.assertEqual(payload["meta"]["data_release"]["schema_version"], "1.4.0")
         self.assertNotIn("source_directory", response.text)
         self.assertNotIn("metadata_path", response.text)
+
+    def test_latest_daily_literature_event_uses_normalized_publication_date(self):
+        with tempfile.TemporaryDirectory() as directory:
+            daily_database = Path(directory) / "daily.sqlite"
+            with sqlite3.connect(daily_database) as database:
+                database.execute(
+                    "CREATE TABLE daily_paper (pmid TEXT, doi TEXT, title TEXT, abstract TEXT, "
+                    "journal TEXT, publication_date TEXT, relevance_status TEXT)"
+                )
+                database.executemany(
+                    "INSERT INTO daily_paper VALUES (?,?,?,?,?,?,?)",
+                    [
+                        ("1", "10.1/old", "Older", "EML4--ALK was detected.", "Journal", "2026-Dec", "RELEVANT"),
+                        ("2", "10.1/new", "Newest", "EWSR1::FLI1 was detected.", "Journal", "2027", "RELEVANT"),
+                    ],
+                )
+            client = TestClient(create_app(
+                self.repository, internal_token="test-secret", daily_literature_database=daily_database,
+            ))
+            response = client.get("/api/v1/literature/latest-fusion-event", headers=self.headers())
+        self.assertEqual(response.status_code, 200)
+        result = response.json()["data"]
+        self.assertEqual(result["article"]["pmid"], "2")
+        self.assertEqual(result["article"]["normalized_publication_date"], "2027-01-01")
+        self.assertEqual(result["fusion_event"]["gene_pair_id"], "EWSR1|FLI1")
+        self.assertIsInstance(result["atlas_collection"]["is_collected"], bool)
 
     def test_readiness_is_lightweight_and_defers_full_integrity_audit(self):
         response = self.client.get("/api/ready", headers=self.headers())

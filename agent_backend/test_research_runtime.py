@@ -64,6 +64,17 @@ class ResearchRuntimeTests(unittest.TestCase):
         self.assertEqual(plan.intent, "list_literature_gene_pairs")
         self.assertEqual([step.skill for step in plan.steps], ["literature-gene-pairs"])
 
+    def test_counts_and_latest_literature_event_use_a_deterministic_plan(self):
+        plan = self.planner.plan(
+            "1、数据库中有多少个 gene pair 和 isoform？2、目前文献最新的融合事件是哪一个融合？数据库是否收录了"
+        )
+        self.assertIsNotNone(plan)
+        self.assertEqual(plan.output, "deterministic_atlas_latest_summary")
+        self.assertEqual(
+            [step.skill for step in plan.steps],
+            ["atlas-overview", "latest-literature-fusion-event"],
+        )
+
     def test_ambiguous_scope_requests_clarification(self):
         prompt = clarification_for_question("目前知识图谱有哪些基因对？", "zh")
         self.assertIn("口径", prompt)
