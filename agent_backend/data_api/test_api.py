@@ -96,6 +96,41 @@ class ReadOnlyDataApiTests(unittest.TestCase):
         self.assertEqual(result["fusion_event"]["gene_pair_id"], "EWSR1|FLI1")
         self.assertIsInstance(result["atlas_collection"]["is_collected"], bool)
 
+    def test_semantic_query_composes_counts_and_latest_event(self):
+        with tempfile.TemporaryDirectory() as directory:
+            daily_database = Path(directory) / "daily.sqlite"
+            with sqlite3.connect(daily_database) as database:
+                database.execute(
+                    "CREATE TABLE daily_paper (pmid TEXT, doi TEXT, title TEXT, abstract TEXT, "
+                    "journal TEXT, publication_date TEXT, relevance_status TEXT)"
+                )
+                database.execute(
+                    "INSERT INTO daily_paper VALUES (?,?,?,?,?,?,?)",
+                    ("2", "10.1/new", "Newest", "EWSR1::FLI1 was detected.",
+                     "Journal", "2027", "RELEVANT"),
+                )
+            client = TestClient(create_app(
+                self.repository, internal_token="test-secret", daily_literature_database=daily_database,
+            ))
+            response = client.post(
+                "/api/v1/semantic-query", headers=self.headers(),
+                json={"operations": ["atlas_counts", "latest_literature_fusion_event"]},
+            )
+        self.assertEqual(response.status_code, 200)
+        result = response.json()["data"]
+        self.assertGreater(result["atlas_counts"]["counts"]["gene_pair"], 0)
+        self.assertEqual(
+            result["latest_literature_fusion_event"]["fusion_event"]["gene_pair_id"],
+            "EWSR1|FLI1",
+        )
+
+    def test_semantic_query_rejects_unreviewed_operation(self):
+        response = self.client.post(
+            "/api/v1/semantic-query", headers=self.headers(),
+            json={"operations": ["write_graph"]},
+        )
+        self.assertEqual(response.status_code, 422)
+
     def test_readiness_is_lightweight_and_defers_full_integrity_audit(self):
         response = self.client.get("/api/ready", headers=self.headers())
         self.assertEqual(response.status_code, 200)

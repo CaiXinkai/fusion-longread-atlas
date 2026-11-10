@@ -77,7 +77,7 @@ class ReadOnlyRepository:
             "release": release,
         }
 
-    def metadata(self) -> dict[str, Any]:
+    def metadata(self, include_normal_evidence: bool = False) -> dict[str, Any]:
         with self.connect() as db:
             counts = {
                 table: db.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]
@@ -91,23 +91,25 @@ class ReadOnlyRepository:
                 "SELECT COUNT(DISTINCT cell_line) FROM sample "
                 "WHERE cohort='Cancer' AND COALESCE(cell_line,'')<>''"
             ).fetchone()[0]
-            # Do not aggregate the normal-evidence view here.  The view expands
-            # every isoform through a LEFT JOIN, which is disproportionately
-            # expensive when the database lives on shared/network storage.
-            # isoform_normal_annotation is one row per annotated isoform, so the
-            # missing rows can be derived from the two table counts directly.
-            annotated_states = dict(db.execute(
-                "SELECT CASE "
-                "WHEN normal_detected=1 THEN 'DETECTED_EXACT_ISOFORM' "
-                "WHEN normal_match_level<>'NOT_DETECTED' THEN 'RELATED_EVIDENCE_ONLY' "
-                "ELSE 'NOT_DETECTED_IN_TESTED_NORMAL_DATA' END evidence_status, "
-                "COUNT(*) FROM isoform_normal_annotation GROUP BY evidence_status"
-            ).fetchall())
-            annotated_total = sum(annotated_states.values())
-            normal_states = dict(annotated_states)
-            untested = counts["isoform"] - annotated_total
-            if untested:
-                normal_states["UNTESTED"] = untested
+            normal_states: dict[str, int] = {}
+            if include_normal_evidence:
+                # Do not aggregate the normal-evidence view here.  The view expands
+                # every isoform through a LEFT JOIN, which is disproportionately
+                # expensive when the database lives on shared/network storage.
+                # isoform_normal_annotation is one row per annotated isoform, so the
+                # missing rows can be derived from the two table counts directly.
+                annotated_states = dict(db.execute(
+                    "SELECT CASE "
+                    "WHEN normal_detected=1 THEN 'DETECTED_EXACT_ISOFORM' "
+                    "WHEN normal_match_level<>'NOT_DETECTED' THEN 'RELATED_EVIDENCE_ONLY' "
+                    "ELSE 'NOT_DETECTED_IN_TESTED_NORMAL_DATA' END evidence_status, "
+                    "COUNT(*) FROM isoform_normal_annotation GROUP BY evidence_status"
+                ).fetchall())
+                annotated_total = sum(annotated_states.values())
+                normal_states = dict(annotated_states)
+                untested = counts["isoform"] - annotated_total
+                if untested:
+                    normal_states["UNTESTED"] = untested
             release = self.release(db)
         return {
             "release": release,

@@ -72,7 +72,11 @@ class ResearchRuntimeTests(unittest.TestCase):
         self.assertEqual(plan.output, "deterministic_atlas_latest_summary")
         self.assertEqual(
             [step.skill for step in plan.steps],
-            ["atlas-overview", "latest-literature-fusion-event"],
+            ["semantic-query"],
+        )
+        self.assertEqual(
+            plan.steps[0].arguments["operations"],
+            ["atlas_counts", "latest_literature_fusion_event"],
         )
 
     def test_ambiguous_scope_requests_clarification(self):

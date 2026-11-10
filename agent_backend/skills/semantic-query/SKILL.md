@@ -1,0 +1,6 @@
+---
+{"name":"semantic-query","version":"1.0.0","description":"Compose reviewed read-only atlas statistics and chronological literature operations without model-written SQL or Cypher.","entrypoint":"scripts/query.py","api_method":"POST","api_path":"/api/v1/semantic-query","timeout_seconds":30,"max_output_bytes":300000,"parameters":{"type":"object","properties":{"operations":{"type":"array","minItems":1,"maxItems":3,"uniqueItems":true,"items":{"type":"string","enum":["atlas_counts","latest_literature_fusion_event","literature_gene_pairs"]}}},"required":["operations"],"additionalProperties":false},"examples":[{"question":"数据库中有多少 gene pair 和 isoform？最新文献中的融合是否收录？","arguments":{"operations":["atlas_counts","latest_literature_fusion_event"]}}],"evidence_boundaries":["Each operation maps to a fixed read-only query rather than model-written SQL or Cypher.","Daily literature relevance is automatically screened, and core-atlas collection only indicates representation in the current release."]}
+---
+# Composable semantic query
+
+Use this Skill when a question combines global Atlas statistics, chronological daily-literature facts, or imported-corpus coverage. Select one or more reviewed operations and report their scopes separately.

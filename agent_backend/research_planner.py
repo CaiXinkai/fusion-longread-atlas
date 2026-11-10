@@ -42,8 +42,7 @@ class ResearchPlanner:
     def plan(self, question: str) -> ResearchPlan | None:
         lower = question.lower()
         asks_for_counts = (
-            ("gene pair" in lower or "基因对" in lower)
-            and ("isoform" in lower or "异构体" in lower)
+            any(token in lower for token in ("gene pair", "基因对", "isoform", "异构体"))
             and any(token in lower for token in ("多少", "几个", "数量", "count", "how many"))
         )
         asks_for_latest_literature_event = (
@@ -51,21 +50,27 @@ class ResearchPlanner:
             and any(token in lower for token in ("文献", "论文", "literature", "paper", "pubmed"))
             and any(token in lower for token in ("融合", "fusion", "gene pair", "基因对"))
         )
-        overview_steps: list[ResearchStep] = []
-        if asks_for_counts and "atlas-overview" in self.available:
-            overview_steps.append(ResearchStep(
-                "atlas-overview", {}, "Read the current atlas gene-pair and isoform totals.",
-            ))
-        if asks_for_latest_literature_event and "latest-literature-fusion-event" in self.available:
-            overview_steps.append(ResearchStep(
-                "latest-literature-fusion-event", {},
-                "Read the newest relevant daily literature record with an explicit fusion event and check core-atlas collection.",
-            ))
-        if overview_steps:
+        semantic_operations: list[str] = []
+        if asks_for_counts:
+            semantic_operations.append("atlas_counts")
+        if asks_for_latest_literature_event:
+            semantic_operations.append("latest_literature_fusion_event")
+        if semantic_operations and "semantic-query" in self.available:
             return ResearchPlan(
                 "atlas_overview_and_latest_literature_event", "corpus", "current_release",
-                overview_steps, output="deterministic_atlas_latest_summary",
+                [ResearchStep(
+                    "semantic-query", {"operations": semantic_operations},
+                    "Execute the requested bounded atlas statistics and chronological literature operations.",
+                )],
+                output="deterministic_atlas_latest_summary",
             )
+        overview_steps: list[ResearchStep] = []
+        if asks_for_counts and "atlas-overview" in self.available:
+            overview_steps.append(ResearchStep("atlas-overview", {}, "Read the current atlas totals."))
+        if asks_for_latest_literature_event and "latest-literature-fusion-event" in self.available:
+            overview_steps.append(ResearchStep("latest-literature-fusion-event", {}, "Read the newest explicit fusion event."))
+        if overview_steps:
+            return ResearchPlan("atlas_overview_and_latest_literature_event", "corpus", "current_release", overview_steps, output="deterministic_atlas_latest_summary")
         global_literature_pairs = any(token in lower for token in (
             "文献涉及哪些基因对", "文献中有哪些基因对", "文献覆盖哪些融合",
             "literature gene pairs", "fusions in the literature",

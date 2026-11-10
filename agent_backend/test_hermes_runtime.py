@@ -135,7 +135,7 @@ class HermesRuntimeTests(unittest.TestCase):
         turn = HermesFusionAgent(self.registry, executor, planner).handle(
             "数据库中有多少个 gene pair 和 isoform？目前文献最新的融合事件是哪一个融合？数据库是否收录了", "zh"
         )
-        self.assertEqual(turn.tools_used, ["atlas-overview", "latest-literature-fusion-event"])
+        self.assertEqual(turn.tools_used, ["semantic-query"])
         self.assertEqual(planner.calls, 0)
         self.assertIn("数据库规模", turn.answer)
 

@@ -104,6 +104,10 @@ class SemanticAggregateRequest(BaseModel):
     limit: int = Field(default=20, ge=1, le=100)
 
 
+class SemanticQueryRequest(BaseModel):
+    operations: list[str] = Field(min_length=1, max_length=3)
+
+
 class SandboxedAnalysisRequest(BaseModel):
     program: str = Field(min_length=1, max_length=20_000)
     data: Any
@@ -221,8 +225,11 @@ def create_app(
         return result
 
     @application.get("/api/v1/metadata")
-    def metadata(_: None = Depends(authorize)) -> dict[str, Any]:
-        result = repo.metadata()
+    def metadata(
+        include_normal_evidence: bool = Query(default=False),
+        _: None = Depends(authorize),
+    ) -> dict[str, Any]:
+        result = repo.metadata(include_normal_evidence=include_normal_evidence)
         return envelope(result, result["release"], evidence_limits=["Counts describe the current database release."])
 
     @application.get("/api/v1/fusions")
@@ -494,6 +501,44 @@ def create_app(
                 "The event is an explicit gene-pair string extracted from the title or abstract of the newest relevant daily-index record.",
                 "Daily-index relevance is an automated screening status, not human curation or a biological claim.",
                 "Atlas collection indicates only whether the same directional gene pair is represented in the current core database release.",
+            ],
+        )
+
+    @application.post("/api/v1/semantic-query")
+    def semantic_query(body: SemanticQueryRequest, _: None = Depends(authorize)) -> dict[str, Any]:
+        """Execute a small composable set of natural-language query primitives.
+
+        This is deliberately not model-written SQL.  The planner may compose the
+        reviewed operations, while this endpoint retains fixed data sources,
+        bounded scans and explicit evidence semantics.
+        """
+        allowed_operations = {
+            "atlas_counts", "latest_literature_fusion_event", "literature_gene_pairs",
+        }
+        operations = list(dict.fromkeys(body.operations))
+        if set(operations) - allowed_operations:
+            raise HTTPException(status_code=422, detail="Unsupported semantic query operation")
+        result: dict[str, Any] = {}
+        release: dict[str, Any] = {}
+        for operation in operations:
+            if operation == "atlas_counts":
+                metadata_result = repo.metadata(include_normal_evidence=False)
+                result[operation] = {"counts": metadata_result["counts"]}
+                release = metadata_result["release"]
+            elif operation == "latest_literature_fusion_event":
+                latest_result = latest_literature_fusion_event()
+                result[operation] = latest_result["data"]
+                release = latest_result["meta"]["data_release"]
+            elif operation == "literature_gene_pairs":
+                pairs, release = repo.literature_gene_pairs(limit=100)
+                result[operation] = pairs
+        return envelope(
+            result,
+            release,
+            execution="bounded_composable_semantic_query",
+            evidence_limits=[
+                "Each operation uses a fixed read-only query; no model-written SQL or graph mutation is permitted.",
+                "Counts describe the current atlas release, and daily literature relevance is an automated screening status.",
             ],
         )
 

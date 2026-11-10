@@ -169,7 +169,7 @@ class HermesPlanner:
         selected = {
             "search-fusions", "gene-pair-details", "evidence-summary", "research-brief",
             "literature-evidence", "literature-claim-search", "literature-understanding", "literature-research-brief",
-            "literature-gene-pairs", "atlas-overview", "latest-literature-fusion-event",
+            "literature-gene-pairs", "atlas-overview", "latest-literature-fusion-event", "semantic-query",
             "graph-neighborhood", "methodology",
         }
         if os.getenv("RAG_ENABLED", "false").lower() in {"1", "true", "yes", "on"}:
@@ -309,8 +309,9 @@ def _fallback_summary(observations: list[dict[str, Any]], language: str) -> str:
 def _evidence_fallback(seed: Any, outputs: dict[str, dict[str, Any]], records: list[Any], observations: list[dict[str, Any]], language: str) -> str:
     """Prefer the reviewed deterministic research formatter when possible."""
     if seed is not None and getattr(seed, "output", "") == "deterministic_atlas_latest_summary":
-        overview = outputs.get("atlas-overview", {}).get("data", {})
-        latest = outputs.get("latest-literature-fusion-event", {}).get("data", {})
+        semantic_data = outputs.get("semantic-query", {}).get("data", {})
+        overview = semantic_data.get("atlas_counts", {}) if isinstance(semantic_data, dict) else outputs.get("atlas-overview", {}).get("data", {})
+        latest = semantic_data.get("latest_literature_fusion_event", {}) if isinstance(semantic_data, dict) else outputs.get("latest-literature-fusion-event", {}).get("data", {})
         counts = overview.get("counts", {}) if isinstance(overview, dict) else {}
         article = latest.get("article", {}) if isinstance(latest, dict) else {}
         event = latest.get("fusion_event", {}) if isinstance(latest, dict) else {}
