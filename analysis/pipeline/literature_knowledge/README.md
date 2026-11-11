@@ -118,14 +118,14 @@ FUSION_DATABASE=/data4/cxk/PC-FRIA_database/incoming/fusion_longread_core.sqlite
 EOF
 chmod 600 ~/.config/pc-fria/literature-daily.env
 
-cp analysis/pipeline/literature_knowledge/deployment/pc-fria-neo4j.service \
-  analysis/pipeline/literature_knowledge/deployment/pc-fria-literature-daily.{service,timer} \
-  ~/.config/systemd/user/
-systemctl --user daemon-reload
-systemctl --user enable --now pc-fria-neo4j.service
-systemctl --user enable --now pc-fria-literature-daily.timer
-systemctl --user list-timers pc-fria-literature-daily.timer
+bash analysis/pipeline/literature_knowledge/deployment/install_user_daily_timer.sh
 ```
+
+该 unit 不依赖管理员权限或系统级 Neo4j unit：它会在当前用户下使用
+`$HOME/bin/nextflow`、`$HOME/fusion-agent-env` 和 `$HOME/neo4j-pc-fria`。如路径不同，
+可在 `literature-daily.env` 中设置 `NEXTFLOW_BIN`、`JAVA_HOME`、`NEO4J_BIN`。
+安装或升级后可用 `systemctl --user start pc-fria-literature-daily.service` 手动验证，
+再用 `journalctl --user -u pc-fria-literature-daily.service -f` 观察运行日志。
 
 Agent 服务需设置 `LITERATURE_DAILY_DATABASE` 指向上述长期索引；首页通过只读
 `GET /api/daily-literature` 展示相关记录，并可独立切换中英文摘要。首次建立完整语料
@@ -168,3 +168,4 @@ python analysis/pipeline/literature_knowledge/bin/export_neo4j.py \
 `fusion-rag-search` Skill 调用 `POST /api/v1/rag/search`。Neo4j 的 7474/7687 端口在
 Compose 中仅绑定 `127.0.0.1`；浏览器和语言模型均不会获得 Neo4j 密码或任意 Cypher
 权限。
+
