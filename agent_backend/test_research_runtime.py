@@ -79,6 +79,18 @@ class ResearchRuntimeTests(unittest.TestCase):
             ["atlas_counts", "latest_literature_fusion_event"],
         )
 
+    def test_counts_and_breast_literature_pairs_use_one_semantic_query(self):
+        plan = self.planner.plan(
+            "数据库中有多少个 gene pair 和 isoform？文献中提到的乳腺癌相关的融合基因对都有哪些？"
+        )
+        self.assertIsNotNone(plan)
+        self.assertEqual(plan.output, "deterministic_semantic_query_summary")
+        self.assertEqual([step.skill for step in plan.steps], ["semantic-query"])
+        self.assertEqual(
+            plan.steps[0].arguments["operations"],
+            ["atlas_counts", "literature_breast_cancer_fusion_events"],
+        )
+
     def test_ambiguous_scope_requests_clarification(self):
         prompt = clarification_for_question("目前知识图谱有哪些基因对？", "zh")
         self.assertIn("口径", prompt)
@@ -122,3 +134,4 @@ class ResearchRuntimeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
