@@ -3,7 +3,7 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
-from hermes_runtime import HermesFusionAgent, HermesPlanner, RuntimeAction, _humanize_answer, public_trace
+from hermes_runtime import HermesFusionAgent, HermesPlanner, RuntimeAction, _evidence_fallback, _humanize_answer, public_trace
 from skill_executor import SkillExecutor, SkillRegistry
 from local_service_url import validate_loopback_http_url
 from skill_llm import OllamaUnavailable
@@ -142,6 +142,27 @@ class HermesRuntimeTests(unittest.TestCase):
         self.assertEqual(planner.calls, 0)
         self.assertIn("数据库规模", turn.answer)
 
+    def test_semantic_breast_query_fallback_does_not_claim_latest_event(self):
+        seed = ResearchPlan(
+            "bounded_atlas_and_literature_query", "corpus", "current_release",
+            output="deterministic_semantic_query_summary",
+        )
+        answer = _evidence_fallback(seed, {
+            "semantic-query": {"data": {
+                "atlas_counts": {"counts": {"gene_pair": 2, "isoform": 3}},
+                "literature_breast_cancer_fusion_events": {
+                    "fusion_event_count": 1,
+                    "fusion_events": [{
+                        "fusion_name": "ETV6--NTRK3", "article_count": 2,
+                        "latest_publication_date": "2025-03-01",
+                        "atlas_collection": {"is_collected": True},
+                    }],
+                },
+            }},
+        }, [], [], "zh")
+        self.assertIn("ETV6--NTRK3", answer)
+        self.assertNotIn("最新文献中的明确融合事件", answer)
+
     def test_chinese_brief_hides_internal_keys_and_answers_consistency(self):
         plan = ResearchPlan("synthesize_evidence", "gene_pair", "BCR|ABL1")
         execution = ResearchExecution(plan, {
@@ -206,5 +227,6 @@ class HermesRuntimeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
 
 
