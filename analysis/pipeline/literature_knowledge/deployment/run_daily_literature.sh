@@ -24,7 +24,13 @@ if [[ "${LITERATURE_RESUME:-true}" == "true" ]]; then
   RESUME_ARGS=(-resume)
 fi
 
-nextflow run analysis/pipeline/literature_knowledge/main.nf \
+NEXTFLOW_BIN="${NEXTFLOW_BIN:-$(command -v nextflow || true)}"
+if [[ -z "$NEXTFLOW_BIN" || ! -x "$NEXTFLOW_BIN" ]]; then
+  echo "ERROR: nextflow was not found; set NEXTFLOW_BIN or add it to PATH." >&2
+  exit 127
+fi
+
+"$NEXTFLOW_BIN" run analysis/pipeline/literature_knowledge/main.nf \
   -c analysis/pipeline/literature_knowledge/nextflow.config \
   --daily true \
   --date_from "$DATE_FROM" \
@@ -43,4 +49,5 @@ nextflow run analysis/pipeline/literature_knowledge/main.nf \
 python analysis/pipeline/literature_knowledge/bin/merge_daily_index.py \
   --input "$OUTDIR/daily_updates.sqlite" \
   --database "$INDEX_DB"
+
 
