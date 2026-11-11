@@ -124,6 +124,31 @@ class ReadOnlyDataApiTests(unittest.TestCase):
             "EWSR1|FLI1",
         )
 
+    def test_semantic_query_lists_explicit_breast_cancer_fusion_events(self):
+        with tempfile.TemporaryDirectory() as directory:
+            daily_database = Path(directory) / "daily.sqlite"
+            with sqlite3.connect(daily_database) as database:
+                database.execute(
+                    "CREATE TABLE daily_paper (pmid TEXT, doi TEXT, title TEXT, abstract TEXT, "
+                    "journal TEXT, publication_date TEXT, relevance_status TEXT)"
+                )
+                database.execute(
+                    "INSERT INTO daily_paper VALUES (?,?,?,?,?,?,?)",
+                    ("7", "10.1/breast", "Breast cancer fusion profiling", "ETV6::NTRK3 in breast carcinoma.",
+                     "Journal", "2025-03-01", "RELEVANT"),
+                )
+            client = TestClient(create_app(
+                self.repository, internal_token="test-secret", daily_literature_database=daily_database,
+            ))
+            response = client.post(
+                "/api/v1/semantic-query", headers=self.headers(),
+                json={"operations": ["literature_breast_cancer_fusion_events"]},
+            )
+        self.assertEqual(response.status_code, 200)
+        result = response.json()["data"]["literature_breast_cancer_fusion_events"]
+        self.assertEqual(result["disease_scope"], "breast_cancer")
+        self.assertEqual(result["fusion_events"][0]["gene_pair_id"], "ETV6|NTRK3")
+
     def test_semantic_query_rejects_unreviewed_operation(self):
         response = self.client.post(
             "/api/v1/semantic-query", headers=self.headers(),
@@ -437,3 +462,4 @@ class ReadOnlyDataApiTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
