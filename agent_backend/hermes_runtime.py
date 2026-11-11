@@ -17,7 +17,6 @@ from pathlib import Path
 from typing import Any
 
 from research_planner import ResearchPlanner, clarification_for_question
-from research_orchestrator import ResearchExecution, synthesize_research_execution
 from skill_agent import citations_from_output
 from skill_executor import SkillExecutionError, SkillExecutor, SkillRegistry
 from skill_llm import DeepSeekClient, OllamaClient, OllamaUnavailable
@@ -55,6 +54,7 @@ class HermesTurn:
     events: list[RuntimeEvent]
     status: str
     data_releases: list[str] = field(default_factory=list)
+    evidence_package: dict[str, Any] = field(default_factory=dict)
 
 
 RUNTIME_SYSTEM = """You are the bounded research planner for the PC-FRIA Fusion Atlas.
@@ -307,10 +307,14 @@ def _bounded_observation(skill: str, output: dict[str, Any], max_chars: int) -> 
 def _fallback_summary(observations: list[dict[str, Any]], language: str) -> str:
     names = [item["skill"] for item in observations if "result" in item]
     if language == "zh":
-        return (f"已完成受控证据检索（{'、'.join(names) or '无成功工具'}），但语言模型当前无法完成可靠综合。"
-                "请恢复模型后重试。自动分类的文献句子不能直接解释为已验证机制。")
-    return (f"Controlled evidence retrieval completed ({', '.join(names) or 'no successful tools'}), "
-            "but the language model could not produce a reliable synthesis. This is not negative evidence.")
+        if names:
+            return (f"已完成受控检索（{'、'.join(names)}），但语言模型未能完成可靠的规划或综合；"
+                    "因此未生成完整语义回答。请在模型服务恢复后重试。")
+        return "语言模型未能完成查询规划，且没有任何成功的数据检索结果；未生成语义回答。请在模型服务恢复后重试。"
+    if names:
+        return (f"Controlled retrieval completed ({', '.join(names)}), but the language model could not reliably plan or synthesize; "
+                "no complete semantic answer was generated. Retry after the model service recovers.")
+    return "The language model could not complete query planning and no data retrieval succeeded; no semantic answer was generated. Retry after the model service recovers."
 
 
 def _evidence_fallback(seed: Any, outputs: dict[str, dict[str, Any]], records: list[Any], observations: list[dict[str, Any]], language: str) -> str:
@@ -366,23 +370,29 @@ def _evidence_fallback(seed: Any, outputs: dict[str, dict[str, Any]], records: l
                 "- **Atlas collection:** " + ("Collected." if collection.get("is_collected") else "Not represented in the current core atlas."),
             ])
         return "\n".join(lines)
-    has_literature = "literature-understanding" in outputs or "literature-claim-search" in outputs
-    if seed is not None and "research-brief" in outputs and has_literature:
-        answer = synthesize_research_execution(ResearchExecution(seed, outputs, records), language)
-        rag = outputs.get("fusion-rag-search", {})
-        rag_data = rag.get("data", rag) if isinstance(rag, dict) else {}
-        passages = rag_data.get("passages", []) if isinstance(rag_data, dict) else []
-        if passages:
-            heading = "\n\nRAG检索到的相关原文段落" if language == "zh" else "\n\nRelevant passages retrieved by RAG"
-            lines = [heading]
-            for index, passage in enumerate(passages[:5], 1):
-                source = passage.get("doi") or passage.get("pmid") or passage.get("article_id") or "unknown source"
-                title = passage.get("title") or "Untitled"
-                text = " ".join(str(passage.get("text", "")).split())[:600]
-                lines.append(f"{index}. {title}（{source}）\n{text}")
-            answer += "\n".join(lines)
-        return answer
     return _fallback_summary(observations, language)
+
+
+def _build_evidence_package(
+    outputs: list[dict[str, Any]], events: list[RuntimeEvent], citations: list[dict[str, str]],
+) -> dict[str, Any]:
+    """Return a compact, user-visible provenance bundle for cross-source answers."""
+    sources = []
+    for output in outputs:
+        meta = output.get("meta", {}) if isinstance(output, dict) else {}
+        data = output.get("data", {}) if isinstance(output, dict) else {}
+        sources.append({
+            "data_source": meta.get("workflow") or meta.get("execution") or "reviewed_skill",
+            "data_release": meta.get("data_release"),
+            "has_result": isinstance(data, (dict, list)),
+        })
+    return {
+        "version": "1.0",
+        "sources": sources,
+        "citation_count": len(citations),
+        "cross_source": len({item["data_source"] for item in sources}) > 1,
+        "failed_steps": [asdict(event) for event in events if event.status in {"failed", "unavailable", "deadline_exceeded"}],
+    }
 
 
 class HermesFusionAgent:
@@ -542,12 +552,16 @@ class HermesFusionAgent:
         final_answer = _humanize_answer(final_answer, language)
         citations = citations_from_output({"data": [item.get("data") for item in raw_outputs]})
         releases = sorted({str(item.get("meta", {}).get("data_release")) for item in raw_outputs if item.get("meta", {}).get("data_release")})
-        return HermesTurn(final_answer, request_id, tools_used, citations, events, "completed" if tools_used else "model_unavailable", releases)
+        evidence_package = _build_evidence_package(raw_outputs, events, citations)
+        model_unavailable = any(event.status == "unavailable" for event in events)
+        status = "resource_unavailable" if model_unavailable else ("completed" if tools_used else "model_unavailable")
+        return HermesTurn(final_answer, request_id, tools_used, citations, events, status, releases, evidence_package)
 
 
 def public_trace(turn: HermesTurn) -> dict[str, Any]:
     return {"runtime": "pc-fria-hermes-prototype", "status": turn.status,
             "events": [asdict(event) for event in turn.events], "data_releases": turn.data_releases,
+            "evidence_package": turn.evidence_package,
             "limits": {"direct_database_access": False, "shell_access": False, "network_access": False}}
 
 
