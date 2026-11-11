@@ -111,6 +111,57 @@ SEMANTIC_RULES = {
     ),
 }
 
+# This is deliberately smaller and more stable than the physical SQLite
+# schema.  The model plans against these terms before it is ever shown a SQL
+# compiler prompt; newly added tables therefore do not silently change query
+# semantics.
+TRUSTED_VIEWS = {
+    "gene_pair_evidence": {
+        "table": "v_gene_pair_evidence_summary",
+        "entity_level": "gene_pair",
+        "deduplication": "one directional gene_pair_id per release",
+    },
+    "breakpoint_evidence": {
+        "table": "v_breakpoint_evidence_summary",
+        "entity_level": "breakpoint",
+        "deduplication": "one normalized breakpoint_id per release",
+    },
+    "isoform_evidence": {
+        "table": "v_isoform_evidence_summary",
+        "entity_level": "isoform",
+        "deduplication": "one normalized isoform_id per release",
+    },
+    "cancer_observations": {
+        "tables": ["sample", "gene_pair_sample_call", "breakpoint_sample_call", "isoform_sample_call"],
+        "default_cohort": "Cancer",
+        "deduplication": "distinct sample_id and entity identifier",
+    },
+}
+
+METRIC_DEFINITIONS = {
+    "count_entities": "COUNT(DISTINCT entity identifier) after the requested filters.",
+    "count_samples": "COUNT(DISTINCT sample_id) after the requested filters.",
+    "count_cell_lines": "COUNT(DISTINCT non-empty cell_line) after the requested filters.",
+    "sum_supporting_reads": "SUM(sample_support_reads); read support is not expression.",
+    "mean_reconstructed_ffpm": (
+        "Mean of sample_support_reads * 1,000,000 / mapped_reads among rows with mapped_reads > 0; "
+        "not TPM, FPKM or absolute expression."
+    ),
+}
+
+STATISTICAL_FIELDS = {
+    "gene_pair": {"cancer", "cell_line", "project", "platform", "cohort", "left_gene", "right_gene"},
+    "breakpoint": {"cancer", "cell_line", "project", "platform", "cohort", "left_gene", "right_gene"},
+    "isoform": {"cancer", "cell_line", "project", "platform", "cohort", "splice_type", "left_gene", "right_gene"},
+}
+
+DEFAULTS = {
+    "observation_cohort": "Cancer",
+    "entity_deduplication": "distinct normalized entity ID",
+    "sample_deduplication": "distinct sample_id",
+    "cell_line_deduplication": "distinct non-empty normalized cell_line",
+}
+
 
 def planner_catalog() -> dict:
     return {
@@ -131,4 +182,9 @@ def planner_catalog() -> dict:
             "entity_annotation.source_id = annotation_source.source_id",
         ],
         "semantic_rules": SEMANTIC_RULES,
+        "trusted_views": TRUSTED_VIEWS,
+        "metric_definitions": METRIC_DEFINITIONS,
+        "statistical_fields": {name: sorted(fields) for name, fields in STATISTICAL_FIELDS.items()},
+        "defaults": DEFAULTS,
     }
+
