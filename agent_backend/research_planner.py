@@ -50,19 +50,29 @@ class ResearchPlanner:
             and any(token in lower for token in ("文献", "论文", "literature", "paper", "pubmed"))
             and any(token in lower for token in ("融合", "fusion", "gene pair", "基因对"))
         )
+        asks_for_breast_literature_pairs = (
+            any(token in lower for token in ("乳腺癌", "breast cancer", "breast carcinoma", "mammary carcinoma"))
+            and any(token in lower for token in ("文献", "论文", "literature", "paper", "pubmed"))
+            and any(token in lower for token in ("融合", "fusion", "gene pair", "基因对"))
+        )
         semantic_operations: list[str] = []
         if asks_for_counts:
             semantic_operations.append("atlas_counts")
         if asks_for_latest_literature_event:
             semantic_operations.append("latest_literature_fusion_event")
+        if asks_for_breast_literature_pairs:
+            semantic_operations.append("literature_breast_cancer_fusion_events")
         if semantic_operations and "semantic-query" in self.available:
             return ResearchPlan(
-                "atlas_overview_and_latest_literature_event", "corpus", "current_release",
+                "bounded_atlas_and_literature_query", "corpus", "current_release",
                 [ResearchStep(
                     "semantic-query", {"operations": semantic_operations},
                     "Execute the requested bounded atlas statistics and chronological literature operations.",
                 )],
-                output="deterministic_atlas_latest_summary",
+                output=(
+                    "deterministic_semantic_query_summary"
+                    if asks_for_breast_literature_pairs else "deterministic_atlas_latest_summary"
+                ),
             )
         overview_steps: list[ResearchStep] = []
         if asks_for_counts and "atlas-overview" in self.available:
@@ -169,4 +179,5 @@ def clarification_for_question(question: str, language: str = "zh") -> str | Non
             return "这里的“最常见”需要明确统计口径：按基因对/断点/异构体的记录数、样本数、细胞系数，还是支持 reads？"
         return "Please define “most common” by entity records, samples, cell lines, or supporting reads."
     return None
+
 
