@@ -163,6 +163,34 @@ class HermesRuntimeTests(unittest.TestCase):
         self.assertIn("ETV6--NTRK3", answer)
         self.assertNotIn("最新文献中的明确融合事件", answer)
 
+    def test_semantic_breast_query_is_rendered_without_model_synthesis(self):
+        class SemanticExecutor(FakeExecutor):
+            def execute(self, name, parameters, execution_id):
+                from skill_executor import ExecutionRecord, SkillExecutionResult
+                self.calls.append((name, parameters))
+                output = {"meta": {"data_release": "fixture-release"}, "data": {
+                    "atlas_counts": {"counts": {"gene_pair": 2, "isoform": 3}},
+                    "literature_breast_cancer_fusion_events": {
+                        "fusion_event_count": 1,
+                        "fusion_events": [{
+                            "fusion_name": "ETV6--NTRK3", "article_count": 2,
+                            "latest_publication_date": "2025-03-01",
+                            "atlas_collection": {"is_collected": True},
+                        }],
+                    },
+                }}
+                return SkillExecutionResult(
+                    ExecutionRecord(execution_id, name, "fake", "completed", 0, 1, 0, 10), output
+                )
+
+        planner = UnavailablePlanner(self.registry, [])
+        turn = HermesFusionAgent(self.registry, SemanticExecutor(self.registry), planner).handle(
+            "数据库中有多少个 gene pair 和 isoform？文献中提到的乳腺癌相关融合基因对有哪些？", "zh"
+        )
+        self.assertEqual(turn.tools_used, ["semantic-query"])
+        self.assertIn("ETV6--NTRK3", turn.answer)
+        self.assertIn("基因对：** 当前数据库收录 2 个", turn.answer)
+
     def test_chinese_brief_hides_internal_keys_and_answers_consistency(self):
         plan = ResearchPlan("synthesize_evidence", "gene_pair", "BCR|ABL1")
         execution = ResearchExecution(plan, {
