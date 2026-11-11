@@ -120,8 +120,8 @@ class HermesRuntimeTests(unittest.TestCase):
         agent = HermesFusionAgent(self.registry, executor, UnavailablePlanner(self.registry, []))
         turn = agent.handle("综合说明BCR-ABL1目前有哪些研究支持", "zh")
         self.assertEqual(turn.tools_used, ["research-brief", "literature-understanding"])
-        self.assertIn("多来源研究简报", turn.answer)
-        self.assertIn("证据边界", turn.answer)
+        self.assertEqual(turn.status, "resource_unavailable")
+        self.assertIn("未生成完整语义回答", turn.answer)
 
     def test_global_count_and_latest_event_do_not_call_the_model_for_synthesis(self):
         class CountingUnavailablePlanner(UnavailablePlanner):
