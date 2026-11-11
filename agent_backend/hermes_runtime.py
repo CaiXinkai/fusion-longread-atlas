@@ -319,10 +319,13 @@ def _fallback_summary(observations: list[dict[str, Any]], language: str) -> str:
 
 def _evidence_fallback(seed: Any, outputs: dict[str, dict[str, Any]], records: list[Any], observations: list[dict[str, Any]], language: str) -> str:
     """Prefer the reviewed deterministic research formatter when possible."""
-    if seed is not None and getattr(seed, "output", "") == "deterministic_atlas_latest_summary":
+    if seed is not None and getattr(seed, "output", "") in {
+        "deterministic_atlas_latest_summary", "deterministic_semantic_query_summary",
+    }:
         semantic_data = outputs.get("semantic-query", {}).get("data", {})
         overview = semantic_data.get("atlas_counts", {}) if isinstance(semantic_data, dict) else outputs.get("atlas-overview", {}).get("data", {})
         latest = semantic_data.get("latest_literature_fusion_event", {}) if isinstance(semantic_data, dict) else outputs.get("latest-literature-fusion-event", {}).get("data", {})
+        breast = semantic_data.get("literature_breast_cancer_fusion_events", {}) if isinstance(semantic_data, dict) else {}
         counts = overview.get("counts", {}) if isinstance(overview, dict) else {}
         article = latest.get("article", {}) if isinstance(latest, dict) else {}
         event = latest.get("fusion_event", {}) if isinstance(latest, dict) else {}
@@ -336,8 +339,9 @@ def _evidence_fallback(seed: Any, outputs: dict[str, dict[str, Any]], records: l
                 ])
             else:
                 lines.append("- **数据库总量：** 本次未能读取当前数据库统计。")
-            lines.extend(["", "---", "", "## 最新文献中的明确融合事件"])
-            if event and article:
+            if "latest_literature_fusion_event" in semantic_data:
+                lines.extend(["", "---", "", "## 最新文献中的明确融合事件"])
+            if "latest_literature_fusion_event" in semantic_data and event and article:
                 identifier = "；".join(part for part in (
                     f"PMID {article.get('pmid')}" if article.get("pmid") else "",
                     f"DOI {article.get('doi')}" if article.get("doi") else "",
@@ -351,8 +355,21 @@ def _evidence_fallback(seed: Any, outputs: dict[str, dict[str, Any]], records: l
                         if collection.get("is_collected") else "当前核心数据库未收录该方向性基因对。"
                     ),
                 ])
-            else:
+            elif "latest_literature_fusion_event" in semantic_data:
                 lines.append("- **最新事件：** 本次未能从每日文献索引读取含明确融合基因对的记录。")
+            if "literature_breast_cancer_fusion_events" in semantic_data:
+                lines.extend(["", "---", "", "## 乳腺癌相关文献中的明确融合事件"])
+                events = breast.get("fusion_events", []) if isinstance(breast, dict) else []
+                if events:
+                    lines.append(f"- **检出融合基因对：** 共 {breast.get('fusion_event_count', len(events))} 个（以下最多列出 100 个）。")
+                    for item in events:
+                        status = "已收录" if item.get("atlas_collection", {}).get("is_collected") else "当前核心数据库未收录"
+                        lines.append(
+                            f"- **{item.get('fusion_name', '未知')}：** 出现在 {item.get('article_count', 0)} 篇匹配文献中；"
+                            f"最新发表日期 {item.get('latest_publication_date', '未知')}；{status}。"
+                        )
+                else:
+                    lines.append("- 当前导入文献中未检出同时包含乳腺癌关键词和明确融合基因对写法的记录。")
             lines.extend(["", "---", "", "## 说明", "- **检索口径：** 最新记录按 PubMed 发表日期标准化后排序；融合事件来自题名或摘要中的明确基因对写法。"])
             return "\n".join(lines)
         lines = ["## Database scope"]
@@ -563,5 +580,6 @@ def public_trace(turn: HermesTurn) -> dict[str, Any]:
             "events": [asdict(event) for event in turn.events], "data_releases": turn.data_releases,
             "evidence_package": turn.evidence_package,
             "limits": {"direct_database_access": False, "shell_access": False, "network_access": False}}
+
 
 
