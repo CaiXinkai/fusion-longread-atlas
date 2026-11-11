@@ -68,6 +68,14 @@ def normalized_publication_date(value: str | None) -> str:
     return f"{year:04d}-{month:02d}-{day:02d}"
 
 
+def public_daily_relevance_reason(value: str | None) -> str:
+    """Avoid exposing provider failures through the public literature feed."""
+    reason = (value or "").strip()
+    if re.search(r"(?:httperror|http error|payment required|screen_error|api key)", reason, re.IGNORECASE):
+        return ""
+    return reason
+
+
 class LazyFusionTools:
     """Keep legacy modes available without opening SQLite in Skill mode."""
 
@@ -607,5 +615,11 @@ def daily_literature(limit: int = 12, offset: int = 0) -> dict[str, Any]:
         ).fetchone()[0]
     finally:
         connection.close()
-    return {"papers": [dict(row) for row in records], "total": total, "last_updated": updated}
+    papers = []
+    for record in records:
+        paper = dict(record)
+        paper["relevance_reason"] = public_daily_relevance_reason(paper.get("relevance_reason"))
+        papers.append(paper)
+    return {"papers": papers, "total": total, "last_updated": updated}
+
 
