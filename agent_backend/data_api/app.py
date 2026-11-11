@@ -52,6 +52,11 @@ _NON_GENE_FUSION_TERMS = {
     "RT", "PCR", "QPCR", "RNA", "DNA", "MRNA", "CDNA", "NGS", "FISH", "FFPE",
     "CFDNA", "CFRNA", "CTDNA", "CTRNA", "WGS", "WES", "RTPCR", "DDPCR",
 }
+SEMANTIC_QUERY_CATALOG_VERSION = "2026-11-11.1"
+_BREAST_CANCER_TERMS = (
+    "breast cancer", "breast carcinoma", "mammary carcinoma",
+    "乳腺癌", "乳腺肿瘤", "乳腺肿癌",
+)
 
 
 def normalize_publication_date(value: Any) -> str:
@@ -81,6 +86,20 @@ def first_fusion_event(*texts: Any) -> tuple[str, str] | None:
             if left not in _NON_GENE_FUSION_TERMS and right not in _NON_GENE_FUSION_TERMS:
                 return left, right
     return None
+
+
+def explicit_fusion_events(*texts: Any) -> list[tuple[str, str]]:
+    """Return distinct explicit directional gene pairs from supplied literature text."""
+    events: list[tuple[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for text in texts:
+        for match in _FUSION_EVENT.finditer(str(text or "")):
+            event = match.group("left"), match.group("right")
+            if any(gene in _NON_GENE_FUSION_TERMS for gene in event) or event in seen:
+                continue
+            seen.add(event)
+            events.append(event)
+    return events
 
 
 class CompareRequest(BaseModel):
@@ -207,6 +226,11 @@ def create_app(
     @application.get("/api/health")
     def health() -> dict[str, Any]:
         return {"status": "ok", "service": "fusion-data-api", "api_version": "1.0.0",
+                "semantic_query_catalog_version": SEMANTIC_QUERY_CATALOG_VERSION,
+                "semantic_query_operations": [
+                    "atlas_counts", "latest_literature_fusion_event", "literature_gene_pairs",
+                    "literature_breast_cancer_fusion_events",
+                ],
                 "rag_configured": application.state.rag_retriever is not None}
 
     @application.get("/api/ready")
@@ -504,6 +528,88 @@ def create_app(
             ],
         )
 
+    def literature_breast_cancer_fusion_events() -> dict[str, Any]:
+        """Return bounded, deduplicated explicit fusion events from breast-cancer literature.
+
+        This is a reviewed disease-specific operation over the daily literature index.
+        It intentionally searches article title/abstract text only and does not infer
+        a cancer diagnosis from a gene pair or from graph proximity.
+        """
+        daily_database = application.state.daily_literature_database
+        if not daily_database.is_file():
+            raise HTTPException(status_code=503, detail="Daily literature database is unavailable")
+        uri = f"file:{daily_database.resolve().as_posix()}?mode=ro"
+        with sqlite3.connect(uri, uri=True, timeout=2.0) as daily:
+            daily.row_factory = sqlite3.Row
+            daily.execute("PRAGMA query_only=ON")
+            rows = daily.execute(
+                "SELECT pmid,doi,title,journal,publication_date,abstract,relevance_status "
+                "FROM daily_paper WHERE relevance_status LIKE '%RELEVANT' "
+                "ORDER BY COALESCE(publication_date,'' ) DESC, COALESCE(pmid,'') DESC LIMIT 20000"
+            ).fetchall()
+        grouped: dict[str, dict[str, Any]] = {}
+        for row in rows:
+            title, abstract = str(row["title"] or ""), str(row["abstract"] or "")
+            searchable = f"{title}\n{abstract}".lower()
+            if not any(term in searchable for term in _BREAST_CANCER_TERMS):
+                continue
+            normalized = normalize_publication_date(row["publication_date"])
+            for left, right in explicit_fusion_events(title, abstract):
+                gene_pair_id = f"{left}|{right}"
+                record = grouped.setdefault(gene_pair_id, {
+                    "gene_pair_id": gene_pair_id,
+                    "fusion_name": f"{left}--{right}",
+                    "article_count": 0,
+                    "latest_publication_date": "0000-00-00",
+                    "articles": [],
+                })
+                record["article_count"] += 1
+                record["latest_publication_date"] = max(record["latest_publication_date"], normalized)
+                if len(record["articles"]) < 5:
+                    record["articles"].append({
+                        "pmid": row["pmid"], "doi": row["doi"], "title": row["title"],
+                        "journal": row["journal"], "publication_date": row["publication_date"],
+                        "normalized_publication_date": normalized,
+                    })
+        events = sorted(
+            grouped.values(),
+            key=lambda item: (item["article_count"], item["latest_publication_date"], item["gene_pair_id"]),
+            reverse=True,
+        )[:100]
+        pair_ids = [item["gene_pair_id"] for item in events]
+        collected: dict[str, str] = {}
+        if pair_ids:
+            placeholders = ",".join("?" for _ in pair_ids)
+            with repo.connect() as db:
+                collected = {
+                    row["gene_pair_id"]: row["fusion_name"]
+                    for row in db.execute(
+                        f"SELECT gene_pair_id,fusion_name FROM gene_pair WHERE gene_pair_id IN ({placeholders})",
+                        pair_ids,
+                    ).fetchall()
+                }
+                release = repo.release(db)
+        else:
+            with repo.connect() as db:
+                release = repo.release(db)
+        for item in events:
+            pair_id = item["gene_pair_id"]
+            item["atlas_collection"] = {
+                "is_collected": pair_id in collected,
+                "fusion_name": collected.get(pair_id),
+            }
+        return envelope(
+            {"disease_scope": "breast_cancer", "matched_article_count": sum(item["article_count"] for item in events),
+             "fusion_event_count": len(events), "fusion_events": events},
+            release,
+            entity_level="daily_literature_explicit_fusion_event",
+            evidence_limits=[
+                "Breast-cancer scope is determined by explicit English or Chinese disease terms in imported article titles or abstracts.",
+                "Events are literal directional gene-pair strings extracted from those records; automated relevance screening is not human curation.",
+                "Atlas collection only indicates representation in the current core release.",
+            ],
+        )
+
     @application.post("/api/v1/semantic-query")
     def semantic_query(body: SemanticQueryRequest, _: None = Depends(authorize)) -> dict[str, Any]:
         """Execute a small composable set of natural-language query primitives.
@@ -514,6 +620,7 @@ def create_app(
         """
         allowed_operations = {
             "atlas_counts", "latest_literature_fusion_event", "literature_gene_pairs",
+            "literature_breast_cancer_fusion_events",
         }
         operations = list(dict.fromkeys(body.operations))
         if set(operations) - allowed_operations:
@@ -532,6 +639,10 @@ def create_app(
             elif operation == "literature_gene_pairs":
                 pairs, release = repo.literature_gene_pairs(limit=100)
                 result[operation] = pairs
+            elif operation == "literature_breast_cancer_fusion_events":
+                breast_result = literature_breast_cancer_fusion_events()
+                result[operation] = breast_result["data"]
+                release = breast_result["meta"]["data_release"]
         return envelope(
             result,
             release,
@@ -539,6 +650,7 @@ def create_app(
             evidence_limits=[
                 "Each operation uses a fixed read-only query; no model-written SQL or graph mutation is permitted.",
                 "Counts describe the current atlas release, and daily literature relevance is an automated screening status.",
+                "Disease-specific literature operations match explicit disease terms in imported titles or abstracts; they do not infer disease from graph relationships.",
             ],
         )
 
@@ -811,3 +923,4 @@ def create_app(
 
 
 app = create_app()
+
