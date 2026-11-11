@@ -38,7 +38,10 @@ def call_data_api(
         headers["Content-Type"] = "application/json"
     request = Request(url, data=payload, headers=headers, method=method)
     try:
-        with urlopen(request, timeout=float(os.getenv("SKILL_API_TIMEOUT", "20"))) as response:
+        # The reviewed semantic-query Skill is permitted to run for up to 90 seconds.
+        # Keep the client-side API wait aligned with that contract: the old 20-second
+        # default made an otherwise healthy Data API result look like an Agent failure.
+        with urlopen(request, timeout=float(os.getenv("SKILL_API_TIMEOUT", "90"))) as response:
             result = json.load(response)
     except HTTPError as exc:
         detail = exc.read().decode("utf-8", errors="replace")[:1000]
