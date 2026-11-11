@@ -501,9 +501,17 @@ class HermesFusionAgent:
                 planned = queued.pop(0)
                 action = RuntimeAction("execute", planned.skill, planned.arguments, planned.purpose)
             elif seed is not None:
-                if seed.output == "deterministic_atlas_latest_summary":
+                # Semantic-query operations return a reviewed, fully structured
+                # answer payload. Do not ask a generative model to reinterpret
+                # it: small models can discard a valid zero/non-zero result and
+                # emit a generic "no results" template. Render successful
+                # semantic payloads deterministically instead.
+                if (seed.output in {
+                    "deterministic_atlas_latest_summary",
+                    "deterministic_semantic_query_summary",
+                } and "semantic-query" in outputs_by_skill):
                     final_answer = _evidence_fallback(seed, outputs_by_skill, execution_records, observations, language)
-                    events.append(RuntimeEvent(step, "final", "completed", purpose="Render deterministic atlas and daily-literature summary."))
+                    events.append(RuntimeEvent(step, "final", "completed", purpose="Render deterministic semantic-query summary."))
                     break
                 if model_calls >= self.max_model_calls:
                     final_answer = _evidence_fallback(seed, outputs_by_skill, execution_records, observations, language)
