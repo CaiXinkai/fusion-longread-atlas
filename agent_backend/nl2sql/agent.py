@@ -59,10 +59,11 @@ class NL2SQLAgent:
         preview = rows[:20]
         rendered = json.dumps(preview, ensure_ascii=False, default=str, indent=2)
         if language == "zh":
-            prefix = f"受控 NL2SQL 已完成查询。查询含义：{interpretation or '未提供'}。"
+            prefix = "已完成经验证的只读查询，但语言模型综合当前不可用；以下是结构化原始结果，并非完整语义回答。"
+            interpretation_text = f"\n查询含义：{interpretation or '未提供'}。"
             assumption_text = f"\n假设：{'；'.join(assumptions)}" if assumptions else ""
             truncation = "\n结果已按安全行数上限截断。" if truncated else ""
-            return f"{prefix}{assumption_text}\n列：{', '.join(columns)}\n结果：\n{rendered}{truncation}"
+            return f"{prefix}{interpretation_text}{assumption_text}\n列：{', '.join(columns)}\n结果：\n{rendered}{truncation}"
         assumption_text = f"\nAssumptions: {'; '.join(assumptions)}" if assumptions else ""
         truncation = "\nThe result was truncated at the safe row limit." if truncated else ""
         return f"The guardrailed NL2SQL query completed. Interpretation: {interpretation or 'not provided'}.{assumption_text}\nColumns: {', '.join(columns)}\nResult:\n{rendered}{truncation}"
@@ -101,6 +102,12 @@ class NL2SQLAgent:
                 "execution_duration_ms": result.duration_ms,
                 "interpretation": plan.interpretation,
                 "assumptions": plan.assumptions,
+                "statistical_plan": plan.statistical_plan,
+                "evidence_package": {
+                    "sources": [{"source_type": "validated_sql", "tables": list(plan.query.tables), "query_id": result.query_id}],
+                    "release_scope": "current_core_atlas",
+                    "cross_source": False,
+                },
             }
             LOGGER.info("nl2sql=%s", json.dumps({"question_sha256_prefix": question_hash, "query_id": result.query_id, "tables": list(plan.query.tables), "row_count": result.row_count, "truncated": result.truncated, "status": "completed"}, sort_keys=True))
             return NL2SQLOutcome(answer, "completed", evidence=evidence, rows=result.rows)
@@ -128,3 +135,4 @@ class NL2SQLAgent:
                 "The query reached the read-only execution stage, but the database service timed out or is temporarily unavailable. Retry later."
             )
             return NL2SQLOutcome(message, "execution_unavailable", evidence={"execution_status": "failed", "error_code": "DATA_SERVICE_UNAVAILABLE"}, rows=[])
+
