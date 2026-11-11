@@ -2,7 +2,8 @@ param(
     [string]$ProjectRoot = "",
     [string]$Server = "121.192.178.228",
     [string]$User = "cxk",
-    [string]$RemoteRoot = "/data4/cxk/PC-FRIA_database"
+    [string]$RemoteRoot = "/data4/cxk/PC-FRIA_database",
+    [switch]$IncludeDatabase
 )
 
 $ErrorActionPreference = "Stop"
@@ -50,8 +51,30 @@ try {
     scp $archivePath "${target}:$RemoteRoot/incoming/$archiveName"
     if ($LASTEXITCODE -ne 0) { throw "scp failed" }
 
+    $deployScript = Join-Path $resolvedProject "agent_backend\deployment\deploy_private_update.sh"
+    scp $deployScript "${target}:$RemoteRoot/incoming/deploy_private_update.sh"
+    if ($LASTEXITCODE -ne 0) { throw "Could not upload the deployment script" }
+
+    $databaseName = ""
+    if ($IncludeDatabase) {
+        $databasePath = Join-Path $resolvedProject "analysis\database\fusion_longread_core.sqlite"
+        if (-not (Test-Path -LiteralPath $databasePath -PathType Leaf)) {
+            throw "Database was not found: $databasePath"
+        }
+        $databaseName = "fusion_longread_core-$stamp.sqlite"
+        scp $databasePath "${target}:$RemoteRoot/incoming/$databaseName"
+        if ($LASTEXITCODE -ne 0) { throw "Database upload failed" }
+    }
+
     Write-Host "Upload complete. Archive: $RemoteRoot/incoming/$archiveName"
-    Write-Host "Next, log in with: ssh $target"
+    if ($IncludeDatabase) {
+        Write-Host "Database: $RemoteRoot/incoming/$databaseName"
+        Write-Host "Deploy with:"
+        Write-Host "ssh $target bash '$RemoteRoot/incoming/deploy_private_update.sh' '$RemoteRoot/incoming/$archiveName' '$RemoteRoot/incoming/$databaseName' '$RemoteRoot'"
+    }
+    else {
+        Write-Host "No database was uploaded. For this gene-label update, rerun with -IncludeDatabase."
+    }
 }
 finally {
     if ((Test-Path -LiteralPath $archivePath) -and

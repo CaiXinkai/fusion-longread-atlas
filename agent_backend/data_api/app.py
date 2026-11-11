@@ -262,13 +262,17 @@ def create_app(
         cancer: str = Query(default="", max_length=120),
         min_cell_lines: int = Query(default=0, ge=0),
         normal_status: str | None = Query(default=None),
+        gene_type: str = Query(default="", max_length=40),
         limit: int = Query(default=10, ge=1, le=100),
         offset: int = Query(default=0, ge=0, le=100_000),
         _: None = Depends(authorize),
     ) -> dict[str, Any]:
         if normal_status and normal_status not in NORMAL_STATES:
             raise HTTPException(status_code=422, detail="Unsupported normal evidence status")
-        rows, total, release = repo.search_fusions(query, cancer, min_cell_lines, normal_status, limit, offset)
+        allowed_gene_types = {"KINASE", "TRANSCRIPTION_FACTOR", "LNCRNA", "TUMOR_SUPPRESSOR", "ONCOGENE", "EPIGENETIC_MODIFIER"}
+        if gene_type and gene_type.upper() not in allowed_gene_types:
+            raise HTTPException(status_code=422, detail="Unsupported gene function type")
+        rows, total, release = repo.search_fusions(query, cancer, min_cell_lines, normal_status, gene_type, limit, offset)
         return envelope(rows, release, pagination={"limit": limit, "offset": offset, "returned": len(rows), "total": total}, evidence_limits=["Absence from tested normal data does not prove cancer specificity."])
 
     @application.get("/api/v1/fusions/{gene_pair_id:path}")

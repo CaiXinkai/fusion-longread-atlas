@@ -125,6 +125,7 @@ class ReadOnlyRepository:
         cancer: str = "",
         min_cell_lines: int = 0,
         normal_status: str | None = None,
+        gene_type: str = "",
         limit: int = 10,
         offset: int = 0,
     ) -> tuple[list[dict[str, Any]], int, dict[str, Any]]:
@@ -139,6 +140,12 @@ class ReadOnlyRepository:
             )
             token = f"%{query.strip()}%"
             candidate_params.extend([token] * 4)
+        if gene_type.strip():
+            candidate_clauses.append(
+                "EXISTS (SELECT 1 FROM gene_function_annotation gf "
+                "WHERE gf.function_type=? AND gf.gene_symbol IN (g.left_gene,g.right_gene))"
+            )
+            candidate_params.append(gene_type.strip().upper())
         clauses = ["1=1"]
         params: list[Any] = []
         if cancer.strip():
@@ -191,6 +198,8 @@ class ReadOnlyRepository:
         where = " AND ".join(clauses)
         select = f"""
             SELECT g.gene_pair_id,g.fusion_name,g.left_gene,g.right_gene,
+                   (SELECT GROUP_CONCAT(function_type) FROM gene_function_annotation WHERE gene_symbol=g.left_gene) left_gene_types,
+                   (SELECT GROUP_CONCAT(function_type) FROM gene_function_annotation WHERE gene_symbol=g.right_gene) right_gene_types,
                    st.breakpoint_count,st.isoform_count,
                    COALESCE(obs.cancer_sample_count,0) cancer_sample_count,
                    COALESCE(obs.cancer_cell_line_count,0) cancer_cell_line_count,

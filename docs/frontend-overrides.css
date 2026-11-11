@@ -310,6 +310,15 @@ body[data-page="home"] main#top > :not(.home-hero) { max-width: 1240px; margin-i
 .normal-legend > span { display: inline-flex; align-items: center; gap: 8px; }
 .normal-labels { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 150px; }
 .normal-labels .normal-tag.reported { white-space: nowrap; }
+
+.partner-types { display: grid; gap: 6px; margin-top: 9px; }
+.partner-types > span { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.partner-types b { min-width: 72px; color: var(--muted); font-size: .72rem; }
+.gene-type { display: inline-flex; align-items: center; border: 1px solid color-mix(in srgb, var(--blue) 48%, var(--line)); border-radius: 999px; padding: 2px 7px; background: color-mix(in srgb, var(--blue) 10%, var(--panel)); color: var(--ink); font-size: .68rem; font-weight: 700; line-height: 1.35; }
+.gene-type-oncogene { border-color: color-mix(in srgb, var(--cancer) 60%, var(--line)); }
+.gene-type-tumor_suppressor { border-color: color-mix(in srgb, var(--teal) 55%, var(--line)); }
+.gene-type-lncrna { border-color: color-mix(in srgb, var(--normal) 55%, var(--line)); }
+.gene-type-note { margin: 8px 0 15px; color: var(--muted); font-size: .78rem; }
 .view-column { width: 92px; }
 .view-cell { width: 92px; min-width: 92px; white-space: nowrap; }
 .view-cell .detail-button { display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; }

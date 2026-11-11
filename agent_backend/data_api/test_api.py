@@ -180,6 +180,24 @@ class ReadOnlyDataApiTests(unittest.TestCase):
         self.assertLessEqual(len(payload["data"]), 2)
         self.assertEqual(payload["meta"]["pagination"]["limit"], 2)
 
+    def test_search_filters_by_gene_function_type(self):
+        response = self.client.get(
+            "/api/v1/fusions?gene_type=KINASE&limit=5", headers=self.headers()
+        )
+        self.assertEqual(response.status_code, 200)
+        rows = response.json()["data"]
+        self.assertGreater(len(rows), 0)
+        self.assertTrue(all(
+            "KINASE" in ((row.get("left_gene_types") or "") + "," + (row.get("right_gene_types") or ""))
+            for row in rows
+        ))
+
+    def test_search_rejects_unknown_gene_function_type(self):
+        response = self.client.get(
+            "/api/v1/fusions?gene_type=UNKNOWN", headers=self.headers()
+        )
+        self.assertEqual(response.status_code, 422)
+
     def test_search_rejects_unbounded_page(self):
         response = self.client.get("/api/v1/fusions?limit=101", headers=self.headers())
         self.assertEqual(response.status_code, 422)
