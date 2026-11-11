@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""Score recorded semantic-query executions against reviewed question cases.
+
+The scorer intentionally does not ask a model to grade itself.  Route, validated
+SQL, statistical-plan and citation fields are compared with reviewed fixtures;
+the unsupported-conclusion flag is supplied by blinded human review.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+from typing import Any
+
+
+def read_jsonl(path: Path) -> list[dict[str, Any]]:
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def route_matches(expected: str, actual: str) -> bool:
+    return actual in expected.split("_or_")
+
+
+def expected_plan_matches(expected: dict[str, Any], actual: dict[str, Any]) -> bool:
+    return all(actual.get(key) == value for key, value in expected.items())
+
+
+def citation_ids(values: list[dict[str, Any]]) -> set[str]:
+    result = set()
+    for value in values:
+        identifier = value.get("doi") or value.get("pmid") or value.get("id")
+        if identifier:
+            result.add(str(identifier).lower())
+    return result
+
+
+def evaluate(cases: list[dict[str, Any]], records: list[dict[str, Any]]) -> dict[str, Any]:
+    by_id = {str(record.get("id")): record for record in records}
+    route_total = route_ok = sql_total = sql_ok = plan_total = plan_ok = 0
+    clarify_total = clarify_ok = citation_expected = citation_correct = citation_returned = 0
+    reviewed_conclusions = unsupported = 0
+    missing = []
+    details = []
+    for case in cases:
+        case_id = str(case["id"])
+        record = by_id.get(case_id)
+        if record is None:
+            missing.append(case_id)
+            continue
+        actual_route = str(record.get("route", ""))
+        expected_route = str(case.get("expected_route", ""))
+        matched_route = route_matches(expected_route, actual_route)
+        route_total += 1
+        route_ok += int(matched_route)
+        if expected_route == "clarify":
+            clarify_total += 1
+            clarify_ok += int(matched_route)
+        if "expected_plan" in case:
+            plan_total += 1
+            matched_plan = expected_plan_matches(case["expected_plan"], record.get("statistical_plan") or {})
+            plan_ok += int(matched_plan)
+        else:
+            matched_plan = None
+        if case.get("requires_sql"):
+            sql_total += 1
+            sql_ok += int(bool(record.get("sql_validated")) and str(record.get("execution_status")) == "completed")
+        expected_ids = {str(item).lower() for item in case.get("expected_citation_ids", [])}
+        actual_ids = citation_ids(record.get("citations") or [])
+        citation_expected += len(expected_ids)
+        citation_correct += len(expected_ids & actual_ids)
+        citation_returned += len(actual_ids)
+        if "unsupported_conclusion" in record:
+            reviewed_conclusions += 1
+            unsupported += int(bool(record["unsupported_conclusion"]))
+        details.append({"id": case_id, "route_ok": matched_route, "plan_ok": matched_plan})
+
+    fraction = lambda numerator, denominator: numerator / denominator if denominator else None
+    return {
+        "cases": len(cases), "evaluated": len(details), "missing_case_ids": missing,
+        "routing_success_rate": fraction(route_ok, route_total),
+        "sql_correctness_rate": fraction(sql_ok, sql_total),
+        "semantic_scope_correctness_rate": fraction(plan_ok, plan_total),
+        "clarification_recall": fraction(clarify_ok, clarify_total),
+        "citation_accuracy_recall": fraction(citation_correct, citation_expected),
+        "citation_precision": fraction(citation_correct, citation_returned),
+        "unsupported_conclusion_rate": fraction(unsupported, reviewed_conclusions),
+        "details": details,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--cases", type=Path, default=Path(__file__).with_name("semantic_query_cases.jsonl"))
+    parser.add_argument("--results", type=Path, required=True, help="Recorded executions in JSONL form")
+    args = parser.parse_args()
+    print(json.dumps(evaluate(read_jsonl(args.cases), read_jsonl(args.results)), ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+
