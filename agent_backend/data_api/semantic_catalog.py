@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Any
 
 
-SEMANTIC_CATALOG_VERSION = "2026-11-12.1"
+SEMANTIC_CATALOG_VERSION = "2026-11-12.2"
 
 
 @dataclass
@@ -77,6 +77,7 @@ METRICS: dict[str, dict[str, Any]] = {
 }
 
 DIMENSIONS: dict[str, set[str]] = {
+    "entity_id": {"gene_pair", "breakpoint", "isoform"},
     "cancer": {"gene_pair", "breakpoint", "isoform"},
     "cell_line": {"gene_pair", "breakpoint", "isoform"},
     "project": {"gene_pair", "breakpoint", "isoform"},
@@ -103,6 +104,7 @@ def catalog_document() -> dict[str, Any]:
             "cohort": "No implicit cohort filter; the returned plan records every explicit filter.",
             "deduplication": "Distinct identifiers are used for entity, sample and cell-line count metrics.",
             "data_release": "current resolves to the concrete release at execution time and is recorded in the audit event.",
+            "per_group_limit": "When present, returns the leading entities within each non-entity grouping rather than a global ranking.",
         },
     }
 
@@ -155,6 +157,20 @@ def validate_aggregate_plan(step: dict[str, Any]) -> dict[str, Any]:
     limit = step.get("limit", 20)
     if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 100:
         raise CatalogError("INVALID_LIMIT", "limit must be an integer from 1 to 100.", step_id, "limit")
+    per_group_limit = step.get("per_group_limit")
+    if per_group_limit is not None:
+        if (
+            not isinstance(per_group_limit, int)
+            or isinstance(per_group_limit, bool)
+            or not 1 <= per_group_limit <= 20
+            or "entity_id" not in group_by
+            or len(group_by) < 2
+        ):
+            raise CatalogError(
+                "INVALID_PER_GROUP_LIMIT",
+                "per_group_limit requires entity_id plus one grouping dimension and must be an integer from 1 to 20.",
+                step_id, "per_group_limit", ("1..20 with group_by including entity_id",),
+            )
     return {
         "id": step_id,
         "source": "atlas",
@@ -164,5 +180,6 @@ def validate_aggregate_plan(step: dict[str, Any]) -> dict[str, Any]:
         "metrics": metrics,
         "filters": filters,
         "limit": limit,
+        "per_group_limit": per_group_limit,
         "metric_definitions": {metric: METRICS[metric]["definition"] for metric in metrics},
     }

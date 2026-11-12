@@ -1150,6 +1150,7 @@ class ReadOnlyRepository:
         metrics: list[str],
         filters: dict[str, str | int | float],
         limit: int = 20,
+        per_group_limit: int | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         """Execute a small declarative analytics DSL without accepting SQL."""
         specs = {
@@ -1161,6 +1162,7 @@ class ReadOnlyRepository:
             raise ValueError("Unsupported semantic entity level")
         calls, entity_table, identifier = specs[entity_level]
         dimensions = {
+            "entity_id": f"c.{identifier}",
             "cancer": "s.cancer", "cell_line": "s.cell_line", "project": "s.project",
             "platform": "s.platform", "cohort": "s.cohort",
         }
@@ -1218,21 +1220,37 @@ class ReadOnlyRepository:
         # random reads without changing the result.
         needs_entity_join = "splice_type" in group_by or "splice_type" in filters
         entity_join = f" JOIN {entity_table} e ON e.{identifier}=c.{identifier}" if needs_entity_join else ""
-        query = (
-            f"SELECT {select} FROM {calls} c JOIN sample s ON s.sample_id=c.sample_id{entity_join} WHERE {where}{grouping} "
-            f"ORDER BY {order_metric} DESC LIMIT ?"
+        aggregate_query = (
+            f"SELECT {select} FROM {calls} c JOIN sample s ON s.sample_id=c.sample_id{entity_join} WHERE {where}{grouping}"
         )
+        if per_group_limit is None:
+            query = f"{aggregate_query} ORDER BY {order_metric} DESC LIMIT ?"
+            query_parameters = [*parameters, limit]
+        else:
+            per_group_limit = max(1, min(int(per_group_limit), 20))
+            partition_dimensions = [item for item in group_by if item != "entity_id"]
+            if not partition_dimensions or "entity_id" not in group_by:
+                raise ValueError("per_group_limit requires entity_id and another grouping dimension")
+            partition_by = ",".join(partition_dimensions)
+            grouped_order = f"{order_metric} DESC,entity_id ASC"
+            query = (
+                f"WITH grouped AS ({aggregate_query}), ranked AS ("
+                f"SELECT grouped.*,ROW_NUMBER() OVER (PARTITION BY {partition_by} ORDER BY {grouped_order}) AS _semantic_rank FROM grouped"
+                f") SELECT * FROM ranked WHERE _semantic_rank<=? ORDER BY {partition_by},{grouped_order} LIMIT ?"
+            )
+            query_parameters = [*parameters, per_group_limit, limit]
         with self.connect() as db:
-            rows = self.rows(db.execute(query, [*parameters, limit]))
+            rows = self.rows(db.execute(query, query_parameters))
             release = self.release(db)
         for row in rows:
+            row.pop("_semantic_rank", None)
             for alias, source_alias in duplicate_metric_aliases.items():
                 row[alias] = row[source_alias]
         return {
             "rows": rows,
             "query_plan": {
                 "entity_level": entity_level, "group_by": group_by,
-                "metrics": metrics, "filters": filters, "limit": limit,
+                "metrics": metrics, "filters": filters, "limit": limit, "per_group_limit": per_group_limit,
                 "ordering": {"metric": order_metric, "direction": "descending"},
             },
         }, release

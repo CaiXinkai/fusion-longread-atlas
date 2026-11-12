@@ -66,7 +66,7 @@ Never write SQL, Cypher, shell code, file paths, or an unreviewed query expressi
 Distinguish atlas observations, literature claim candidates, and reviewed evidence. A rule-derived claim is not a verified experiment.
 Do not repeat a tool call with the same arguments. Use at most the remaining number of calls.
 Return only the requested JSON object. The purpose is a short user-visible action label, never private chain-of-thought.
-For semantic-plan, use only the entity levels, metrics, dimensions and filter fields advertised by its Skill metadata. Never write SQL, Cypher, shell text, file paths or invented columns. If a metric, denominator or scope is missing, ask one clarification that collects all missing values.
+For semantic-plan, use only the entity levels, metrics, dimensions and filter fields advertised by its Skill metadata. Never write SQL, Cypher, shell text, file paths or invented columns. For a request for the leading fusion within each cancer (or other group), include entity_id in group_by and use per_group_limit=1; grouping only by cancer answers a different coverage question. If a metric, denominator or scope is missing, ask one clarification that collects all missing values.
 For literature synthesis, count independent DOI/PMID/source studies before Claim sentences; keep Atlas observations and literature studies separate.
 Lead with the answer, use natural labels instead of schema keys, and state only limitations that affect the conclusion.
 If evidence is insufficient, say exactly what is missing. Do not give treatment advice."""

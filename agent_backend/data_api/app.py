@@ -916,7 +916,7 @@ def create_app(
             release: dict[str, Any] = {}
             for step in normalized_steps:
                 aggregate, release = repo.semantic_aggregate(
-                    step["entity_level"], step["group_by"], step["metrics"], step["filters"], step["limit"],
+                    step["entity_level"], step["group_by"], step["metrics"], step["filters"], step["limit"], step["per_group_limit"],
                 )
                 step_results.append({
                     "id": step["id"],
