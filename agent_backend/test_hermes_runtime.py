@@ -398,6 +398,11 @@ class HermesRuntimeTests(unittest.TestCase):
         clarification = clarification_for_question("列出在三个病例中出现的细胞系融合。", "zh")
         self.assertIn("不同实体层级", clarification)
 
+    def test_unsupported_sample_threshold_requests_catalog_safe_alternative(self):
+        from research_planner import clarification_for_question
+        clarification = clarification_for_question("返回支持样本大于 3 的 BRCA 融合。", "zh")
+        self.assertIn("不能以“支持样本数阈值”直接筛选", clarification)
+
     def test_known_gene_pair_typo_requests_confirmation(self):
         from research_planner import clarification_for_question
         clarification = clarification_for_question("EWSR1-FL11 有多少病例？", "zh")
