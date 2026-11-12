@@ -17,7 +17,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from research_planner import ResearchPlanner, clarification_for_question
+from research_planner import LEGACY_GENE_ALIASES, ResearchPlanner, clarification_for_question
 from data_api.semantic_audit import write_runtime_audit_event
 from skill_agent import citations_from_output
 from skill_executor import SkillExecutionError, SkillExecutor, SkillRegistry
@@ -669,7 +669,8 @@ class HermesFusionAgent:
         if isinstance(value, str):
             match = FUSION.fullmatch(value.strip())
             if match:
-                normalized["gene_pair_id"] = f"{match.group(1).upper()}|{match.group(2).upper()}"
+                left = LEGACY_GENE_ALIASES.get(match.group(1).upper(), match.group(1).upper())
+                normalized["gene_pair_id"] = f"{left}|{match.group(2).upper()}"
         return normalized
 
     @staticmethod
@@ -885,6 +886,7 @@ def public_trace(turn: HermesTurn) -> dict[str, Any]:
             "events": [asdict(event) for event in turn.events], "data_releases": turn.data_releases,
             "evidence_package": turn.evidence_package,
             "limits": {"direct_database_access": False, "shell_access": False, "network_access": False}}
+
 
 
 
