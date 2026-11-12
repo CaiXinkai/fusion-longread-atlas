@@ -1,3 +1,5 @@
+[codex/hotfix-semantic-query 7b103d5] fix: bound rendered disease literature inventory
+ 1 file changed, 6 insertions(+), 4 deletions(-)
 """Bounded plan-execute-observe-replan runtime for the PC-FRIA prototype.
 
 The design follows useful Potato/Hermes runtime ideas (iterative tool use,
@@ -361,8 +363,10 @@ def _evidence_fallback(seed: Any, outputs: dict[str, dict[str, Any]], records: l
                 lines.extend(["", "---", "", "## 乳腺癌相关文献中的明确融合事件"])
                 events = breast.get("fusion_events", []) if isinstance(breast, dict) else []
                 if events:
-                    lines.append(f"- **检出融合基因对：** 共 {breast.get('fusion_event_count', len(events))} 个（以下最多列出 100 个）。")
-                    for item in events:
+                    total_events = breast.get("fusion_event_count", len(events))
+                    shown_events = events[:20]
+                    lines.append(f"- **检出融合基因对：** 共 {total_events} 个（以下列出前 {len(shown_events)} 个，按匹配文献数和最新日期排序）。")
+                    for item in shown_events:
                         status = "已收录" if item.get("atlas_collection", {}).get("is_collected") else "当前核心数据库未收录"
                         lines.append(
                             f"- **{item.get('fusion_name', '未知')}：** 出现在 {item.get('article_count', 0)} 篇匹配文献中；"
