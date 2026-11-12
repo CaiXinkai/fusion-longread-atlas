@@ -19,6 +19,20 @@ def _audit_path() -> Path | None:
     return Path(__file__).resolve().parents[2] / "results" / "agent-audit" / "semantic-query-audit.jsonl"
 
 
+def _runtime_audit_path() -> Path:
+    """Return the privacy-preserving runtime audit path.
+
+    This companion log records routing and recovery behaviour for *all* Agent
+    turns.  Unlike the semantic-plan log it deliberately contains neither the
+    question text, answer text nor result rows, so it can be used to prioritize
+    the next catalog/source adapter without becoming a copy of user data.
+    """
+    configured = os.getenv("SEMANTIC_RUNTIME_AUDIT_LOG", "").strip()
+    if configured:
+        return Path(configured).expanduser()
+    return Path(__file__).resolve().parents[2] / "results" / "agent-audit" / "semantic-runtime-audit.jsonl"
+
+
 def question_hash(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
@@ -36,6 +50,19 @@ def write_audit_event(event: dict[str, Any]) -> None:
     record = {
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "schema": "pc-fria.semantic-plan-audit.v1",
+        **event,
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(record, ensure_ascii=False, sort_keys=True, default=str) + "\n")
+
+
+def write_runtime_audit_event(event: dict[str, Any]) -> None:
+    """Append an Agent runtime event without raw user or scientific content."""
+    path = _runtime_audit_path()
+    record = {
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "schema": "pc-fria.semantic-runtime-audit.v1",
         **event,
     }
     path.parent.mkdir(parents=True, exist_ok=True)

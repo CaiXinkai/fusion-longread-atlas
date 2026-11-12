@@ -1,7 +1,11 @@
 # 语义查询评测
 
-`semantic_query_cases.jsonl` 是经过人工审核的问题集，覆盖事实查询、统计分析、
+`semantic_query_cases.jsonl` 是既有的跨技能回归问题集，覆盖事实查询、统计分析、
 图谱与文献检索、改写鲁棒性、歧义、错误前提、越权 SQL 和医疗建议边界。
+
+`semantic_planner_eval_v1.jsonl` 是语义规划器的首个分层评测集：正常路径、对抗
+问法、模糊判断各 20 条，共 60 条。每条都标注期望行为（成功执行、澄清或拒绝）、
+预期路由及行为边界；它不会要求模型自由生成 SQL。
 
 每次候选模型或目录更新后，记录一次执行结果为 JSONL。每行至少包含：
 
@@ -28,4 +32,33 @@ python evaluation/semantic_query_metrics.py --results /path/to/executions.jsonl
 输出指标包括：统计路由成功率、已验证 SQL 正确率、统计口径正确率、澄清召回、
 引用准确率/精确率，以及无依据结论率。发布前应给每个问题补充可复核的期望答案、
 期望计划和文献标识符；数据版本变化后，数值答案需要重新人工确认。
+
+使用分层集：
+
+```bash
+cd agent_backend
+python evaluation/semantic_query_metrics.py \
+  --cases evaluation/semantic_planner_eval_v1.jsonl \
+  --results /path/to/semantic-planner-results.jsonl
+```
+
+## 失败恢复与真实使用审计
+
+目录校验失败返回稳定的机器可读对象：`code`、`step_id`、`field` 与
+`allowed_values`。运行时只允许一次基于错误对象的计划修复；第二次目录失败会返回
+一次澄清问题，而不会重试到模型额度或超时耗尽。
+
+两个审计日志从首次执行起默认写入 `results/agent-audit/`，只保存问题哈希、路由
+类别、计划/错误码、数据版本和耗时，不保存原始问题、答案或结果行。按周分析：
+
+```bash
+cd agent_backend
+python evaluation/analyze_semantic_audit.py \
+  --semantic-plan-log results/agent-audit/semantic-query-audit.jsonl \
+  --runtime-log results/agent-audit/semantic-runtime-audit.jsonl
+```
+
+若 `graph_or_rag_evidence` 长期占比高，优先接入 Neo4j DAG 步骤；若
+`literature_retrieval` 占比高，优先扩展文献证据目录。连续出现的验证错误码则是补充
+目录兼容性或改进规划提示词的直接依据。
 

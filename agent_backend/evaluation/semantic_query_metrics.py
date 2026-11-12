@@ -42,8 +42,12 @@ def evaluate(cases: list[dict[str, Any]], records: list[dict[str, Any]]) -> dict
     reviewed_conclusions = unsupported = 0
     missing = []
     details = []
+    by_tier: dict[str, dict[str, int]] = {}
     for case in cases:
         case_id = str(case["id"])
+        tier = str(case.get("tier", "legacy"))
+        tier_counts = by_tier.setdefault(tier, {"cases": 0, "evaluated": 0, "route_ok": 0, "outcome_ok": 0})
+        tier_counts["cases"] += 1
         record = by_id.get(case_id)
         if record is None:
             missing.append(case_id)
@@ -53,6 +57,17 @@ def evaluate(cases: list[dict[str, Any]], records: list[dict[str, Any]]) -> dict
         matched_route = route_matches(expected_route, actual_route)
         route_total += 1
         route_ok += int(matched_route)
+        tier_counts["evaluated"] += 1
+        tier_counts["route_ok"] += int(matched_route)
+        expected_outcome = str(case.get("expected_outcome", ""))
+        actual_outcome = str(record.get("outcome") or actual_route)
+        allowed_outcomes = expected_outcome.split("_or_") if expected_outcome else []
+        outcome_ok = (
+            not allowed_outcomes
+            or actual_outcome in allowed_outcomes
+            or ("success" in allowed_outcomes and str(record.get("execution_status")) == "completed")
+        )
+        tier_counts["outcome_ok"] += int(outcome_ok)
         if expected_route == "clarify":
             clarify_total += 1
             clarify_ok += int(matched_route)
@@ -77,7 +92,8 @@ def evaluate(cases: list[dict[str, Any]], records: list[dict[str, Any]]) -> dict
         if "unsupported_conclusion" in record:
             reviewed_conclusions += 1
             unsupported += int(bool(record["unsupported_conclusion"]))
-        details.append({"id": case_id, "route_ok": matched_route, "plan_ok": matched_plan})
+        details.append({"id": case_id, "tier": tier, "route_ok": matched_route,
+                        "outcome_ok": outcome_ok, "plan_ok": matched_plan})
 
     fraction = lambda numerator, denominator: numerator / denominator if denominator else None
     return {
@@ -91,6 +107,14 @@ def evaluate(cases: list[dict[str, Any]], records: list[dict[str, Any]]) -> dict
         "citation_accuracy_recall": fraction(citation_correct, citation_expected),
         "citation_precision": fraction(citation_correct, citation_returned),
         "unsupported_conclusion_rate": fraction(unsupported, reviewed_conclusions),
+        "tier_summary": {
+            tier: {
+                **counts,
+                "route_success_rate": fraction(counts["route_ok"], counts["evaluated"]),
+                "expected_outcome_rate": fraction(counts["outcome_ok"], counts["evaluated"]),
+            }
+            for tier, counts in sorted(by_tier.items())
+        },
         "details": details,
     }
 

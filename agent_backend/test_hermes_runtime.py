@@ -252,6 +252,75 @@ class HermesRuntimeTests(unittest.TestCase):
         self.assertIn("跨样本重复观察数 9", turn.answer)
         self.assertFalse(any(event.error_code == "DUPLICATE_CALL" for event in turn.events))
 
+    def test_catalog_error_triggers_one_repair_with_structured_context(self):
+        class RepairExecutor(FakeExecutor):
+            def execute(self, name, parameters, execution_id):
+                from skill_executor import ExecutionRecord, SkillExecutionResult
+                self.calls.append((name, parameters))
+                output = ({
+                    "meta": {"execution": "semantic_plan_validation_failed"},
+                    "data": {"validation_error": {
+                        "code": "INVALID_METRIC_FILTER_COMBINATION",
+                        "step_id": "bad", "field": "group_by",
+                        "allowed_values": ["isoform"],
+                    }},
+                } if len(self.calls) == 1 else {
+                    "meta": {"resolved_data_release": "fixture-release"},
+                    "data": {"steps": [{
+                        "id": "good", "query_plan": {"group_by": ["cancer", "entity_id"]},
+                        "rows": [{"cancer": "BRCA", "entity_id": "BCAS4|BCAS3",
+                                  "supporting_sample_count": 9}],
+                    }]},
+                })
+                return SkillExecutionResult(
+                    ExecutionRecord(execution_id, name, "fake", "completed", 0, 1, 0, 10), output
+                )
+
+        planner = FakePlanner(self.registry, [
+            RuntimeAction("execute", "semantic-plan", {"plan_json": '{"data_release":"current","steps":[{"id":"bad"}]}'}, "invalid plan"),
+            RuntimeAction("execute", "semantic-plan", {"plan_json": '{"data_release":"current","steps":[{"id":"good"}]}'}, "repair plan"),
+        ])
+        executor = RepairExecutor(self.registry)
+        turn = HermesFusionAgent(self.registry, executor, planner).handle(
+            "按癌种统计支持样本数最多的融合基因对", "zh"
+        )
+        self.assertEqual(len(executor.calls), 2)
+        repaired_plan = json.loads(executor.calls[1][1]["plan_json"])
+        self.assertTrue(repaired_plan["replanned"])
+        self.assertTrue(any(
+            event.status == "validation_failed" and event.error_code == "INVALID_METRIC_FILTER_COMBINATION"
+            for event in turn.events
+        ))
+        self.assertIn("BCAS4--BCAS3", turn.answer)
+
+    def test_second_catalog_error_becomes_clarification_not_a_retry_loop(self):
+        class AlwaysInvalidExecutor(FakeExecutor):
+            def execute(self, name, parameters, execution_id):
+                from skill_executor import ExecutionRecord, SkillExecutionResult
+                self.calls.append((name, parameters))
+                output = {
+                    "meta": {"execution": "semantic_plan_validation_failed"},
+                    "data": {"validation_error": {
+                        "code": "UNSUPPORTED_METRIC", "step_id": "bad", "field": "metrics",
+                        "allowed_values": ["supporting_sample_count"],
+                    }},
+                }
+                return SkillExecutionResult(
+                    ExecutionRecord(execution_id, name, "fake", "completed", 0, 1, 0, 10), output
+                )
+
+        planner = FakePlanner(self.registry, [
+            RuntimeAction("execute", "semantic-plan", {"plan_json": '{"data_release":"current","steps":[{"id":"bad-1"}]}'}, "invalid one"),
+            RuntimeAction("execute", "semantic-plan", {"plan_json": '{"data_release":"current","steps":[{"id":"bad-2"}]}'}, "invalid repair"),
+            RuntimeAction("execute", "semantic-plan", {"plan_json": '{"data_release":"current","steps":[{"id":"never"}]}'}, "must not run"),
+        ])
+        executor = AlwaysInvalidExecutor(self.registry)
+        turn = HermesFusionAgent(self.registry, executor, planner).handle("按癌种统计融合", "zh")
+        self.assertEqual(len(executor.calls), 2)
+        self.assertEqual(turn.status, "clarification_required")
+        self.assertIn("UNSUPPORTED_METRIC", turn.answer)
+        self.assertTrue(any(event.kind == "clarification" for event in turn.events))
+
     def test_chinese_brief_hides_internal_keys_and_answers_consistency(self):
         plan = ResearchPlan("synthesize_evidence", "gene_pair", "BCR|ABL1")
         execution = ResearchExecution(plan, {

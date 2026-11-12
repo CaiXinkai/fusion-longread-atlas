@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from research_planner import ResearchPlanner, clarification_for_question
+from data_api.semantic_audit import write_runtime_audit_event
 from skill_agent import citations_from_output
 from skill_executor import SkillExecutionError, SkillExecutor, SkillRegistry
 from skill_llm import DeepSeekClient, OllamaClient, OllamaUnavailable
@@ -406,6 +407,56 @@ _SEMANTIC_METRIC_LABELS_ZH = {
 }
 
 
+def _semantic_plan_validation_error(output: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Return one reviewed catalog error from a Skill observation, if present."""
+    if not isinstance(output, dict):
+        return None
+    data = output.get("data")
+    error = data.get("validation_error") if isinstance(data, dict) else None
+    return error if isinstance(error, dict) else None
+
+
+def _validation_clarification(error: dict[str, Any], language: str) -> str:
+    """Turn a second failed constrained repair into one actionable question.
+
+    A catalog failure is not evidence that the requested observation is absent.
+    The bounded repair policy therefore stops after one model repair and asks
+    for the missing scientific scope instead of repeatedly sampling a model.
+    """
+    field = str(error.get("field") or "query field")
+    allowed = error.get("allowed_values")
+    choices = "、".join(str(value) for value in allowed[:8]) if isinstance(allowed, list) else ""
+    code = str(error.get("code") or "VALIDATION_ERROR")
+    if language == "zh":
+        labels = {
+            "entity_level": "统计实体层级（基因对、断点或异构体）",
+            "metrics": "统计指标",
+            "group_by": "分组维度",
+            "filters": "筛选范围",
+            "per_group_limit": "每组排名范围",
+            "data_release": "数据版本范围",
+        }
+        target = labels.get(field, "查询口径")
+        suffix = f" 可选范围：{choices}。" if choices else ""
+        return f"该统计计划两次未能通过受控目录校验（{code}）。请明确{target}，我再执行查询。{suffix}"
+    suffix = f" Allowed values: {choices}." if choices else ""
+    return f"The statistical plan failed the reviewed catalog validation twice ({code}). Please clarify the {field} before I run it again.{suffix}"
+
+
+def _runtime_family(tools_used: list[str], events: list[RuntimeEvent]) -> str:
+    """Classify a turn for aggregate monitoring without persisting its text."""
+    tools = set(tools_used)
+    if "semantic-plan" in tools or any(event.skill == "semantic-plan" for event in events):
+        return "atlas_semantic_statistics"
+    if {"graph-neighborhood", "fusion-rag-search"} & tools:
+        return "graph_or_rag_evidence"
+    if any("literature" in tool for tool in tools):
+        return "literature_retrieval"
+    if any(event.kind == "clarification" for event in events):
+        return "clarification"
+    return "other_reviewed_skill"
+
+
 def _semantic_plan_steps(output: dict[str, Any] | None) -> list[dict[str, Any]]:
     """Read successful semantic-plan steps without trusting free-form output."""
     if not isinstance(output, dict):
@@ -550,6 +601,10 @@ class HermesFusionAgent:
         # that final synthesis slot instead of reporting successful tools as a
         # model failure merely because both calls were spent on planning.
         self.max_model_calls = min(max(int(os.getenv("HERMES_MAX_MODEL_CALLS", "3")), 1), 3)
+        # One validation failure may be a recoverable model-to-catalog mapping
+        # error.  A second one must become a clarification, not an expensive
+        # retry loop that keeps sending invalid plans to the API.
+        self.max_semantic_plan_repairs = 1
         self.turn_timeout = min(max(float(os.getenv("HERMES_TURN_TIMEOUT", "240")), 30), 280)
         self.max_observation_chars = min(max(int(os.getenv("HERMES_MAX_OBSERVATION_CHARS", "24000")), 2000), 60000)
 
@@ -617,6 +672,36 @@ class HermesFusionAgent:
                 normalized["gene_pair_id"] = f"{match.group(1).upper()}|{match.group(2).upper()}"
         return normalized
 
+    @staticmethod
+    def _write_runtime_audit(
+        question: str, turn: HermesTurn, started: float, *, model_calls: int,
+    ) -> None:
+        """Persist operational signals, never question/answer/result content."""
+        validation_errors = [
+            event.error_code for event in turn.events
+            if event.status == "validation_failed" and event.error_code
+        ]
+        try:
+            write_runtime_audit_event({
+                "request_id": turn.request_id,
+                "question_hash": hashlib.sha256(question.encode("utf-8")).hexdigest(),
+                "route_family": _runtime_family(turn.tools_used, turn.events),
+                "status": turn.status,
+                "tools_used": sorted(set(turn.tools_used)),
+                "event_statuses": [event.status for event in turn.events],
+                "validation_error_codes": validation_errors,
+                "replan_attempted": bool(validation_errors),
+                "clarification_returned": any(event.kind == "clarification" for event in turn.events),
+                "model_call_count": model_calls,
+                "duration_ms": round((time.monotonic() - started) * 1000, 2),
+                "data_releases": turn.data_releases,
+            })
+        except OSError:
+            # User-facing science queries remain available if an operator has
+            # made the audit destination temporarily unwritable.  The API plan
+            # audit independently captures semantic-plan validation/execution.
+            pass
+
     def _final_model_action(self, question: str, language: str, history: list[dict[str, str]], observations: list[dict[str, Any]]) -> RuntimeAction:
         synthesizer = getattr(self.planner, "final_synthesis", None)
         if callable(synthesizer) and hasattr(self.planner, "client"):
@@ -626,9 +711,15 @@ class HermesFusionAgent:
     def handle(self, message: str, language: str, history: list[dict[str, str]] | None = None, request_id: str | None = None) -> HermesTurn:
         request_id, history = request_id or str(uuid.uuid4()), history or []
         question = self._resolve_follow_up(message.strip(), history)
+        turn_started = time.monotonic()
         clarification = clarification_for_question(question, language)
         if clarification:
-            return HermesTurn(clarification, request_id, [], [], [RuntimeEvent(0, "clarification", "completed")], "clarification_required")
+            turn = HermesTurn(
+                clarification, request_id, [], [],
+                [RuntimeEvent(0, "clarification", "completed")], "clarification_required",
+            )
+            self._write_runtime_audit(question, turn, turn_started, model_calls=0)
+            return turn
 
         events: list[RuntimeEvent] = []
         observations: list[dict[str, Any]] = []
@@ -642,7 +733,6 @@ class HermesFusionAgent:
         final_answer = ""
         step = 0
         model_calls = 0
-        turn_started = time.monotonic()
         while step < self.max_calls:
             step += 1
             if time.monotonic() - turn_started >= self.turn_timeout:
@@ -656,6 +746,20 @@ class HermesFusionAgent:
             # aggregate can be only a cancer-level coverage table and a model
             # may legitimately repair that plan once.
             semantic_output = outputs_by_skill.get("semantic-plan")
+            validation_errors = [
+                _semantic_plan_validation_error(item.get("result"))
+                for item in observations
+                if isinstance(item, dict)
+            ]
+            validation_errors = [error for error in validation_errors if error is not None]
+            if len(validation_errors) > self.max_semantic_plan_repairs:
+                final_answer = _validation_clarification(validation_errors[-1], language)
+                events.append(RuntimeEvent(
+                    step, "clarification", "completed",
+                    purpose="A bounded semantic-plan repair failed; request the missing scientific scope.",
+                    error_code=str(validation_errors[-1].get("code") or "VALIDATION_ERROR"),
+                ))
+                break
             if not queued and _semantic_plan_answers_ranked_entity_question(question, semantic_output):
                 final_answer = _render_semantic_plan(semantic_output or {}, language)
                 events.append(RuntimeEvent(
@@ -735,7 +839,17 @@ class HermesFusionAgent:
                 outputs_by_skill[action.skill or ""] = result.output
                 execution_records.append(result.record)
                 observations.append(_bounded_observation(action.skill or "", result.output, self.max_observation_chars))
-                events.append(RuntimeEvent(step, "tool", "completed", action.skill, action.purpose, elapsed))
+                validation_error = (
+                    _semantic_plan_validation_error(result.output)
+                    if action.skill == "semantic-plan" else None
+                )
+                if validation_error:
+                    events.append(RuntimeEvent(
+                        step, "semantic-plan", "validation_failed", action.skill, action.purpose, elapsed,
+                        str(validation_error.get("code") or "VALIDATION_ERROR"),
+                    ))
+                else:
+                    events.append(RuntimeEvent(step, "tool", "completed", action.skill, action.purpose, elapsed))
             except SkillExecutionError as exc:
                 elapsed = round((time.monotonic() - started) * 1000, 2)
                 observations.append({"skill": action.skill, "error": exc.code})
@@ -755,8 +869,15 @@ class HermesFusionAgent:
         releases = sorted({str(item.get("meta", {}).get("data_release")) for item in raw_outputs if item.get("meta", {}).get("data_release")})
         evidence_package = _build_evidence_package(raw_outputs, events, citations)
         model_unavailable = any(event.status == "unavailable" for event in events)
-        status = "resource_unavailable" if model_unavailable else ("completed" if tools_used else "model_unavailable")
-        return HermesTurn(final_answer, request_id, tools_used, citations, events, status, releases, evidence_package)
+        clarification_returned = any(event.kind == "clarification" for event in events)
+        status = (
+            "resource_unavailable" if model_unavailable
+            else "clarification_required" if clarification_returned
+            else "completed" if tools_used else "model_unavailable"
+        )
+        turn = HermesTurn(final_answer, request_id, tools_used, citations, events, status, releases, evidence_package)
+        self._write_runtime_audit(question, turn, turn_started, model_calls=model_calls)
+        return turn
 
 
 def public_trace(turn: HermesTurn) -> dict[str, Any]:

@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""Summarize privacy-preserving semantic-plan and Agent runtime audit logs.
+
+The script intentionally does not need raw question text.  It tells operators
+which reviewed source family users actually reach, how often catalog plans need
+repair, and which validation codes should drive catalog/prompt improvements.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+from collections import Counter
+from pathlib import Path
+from typing import Any
+
+
+def read_jsonl(path: Path) -> list[dict[str, Any]]:
+    if not path.exists():
+        return []
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def fraction(numerator: int, denominator: int) -> float | None:
+    return round(numerator / denominator, 4) if denominator else None
+
+
+def summarize(plan_events: list[dict[str, Any]], runtime_events: list[dict[str, Any]]) -> dict[str, Any]:
+    plan_status = Counter(str(event.get("status", "unknown")) for event in plan_events)
+    validation_codes = Counter(
+        str((event.get("validation_error") or {}).get("code", "unknown"))
+        for event in plan_events if event.get("status") == "validation_failed"
+    )
+    families = Counter(str(event.get("route_family", "unknown")) for event in runtime_events)
+    runtime_status = Counter(str(event.get("status", "unknown")) for event in runtime_events)
+    repaired = sum(bool(event.get("replan_attempted")) for event in runtime_events)
+    clarified = sum(bool(event.get("clarification_returned")) for event in runtime_events)
+    return {
+        "semantic_plan": {
+            "executions": len(plan_events),
+            "status_counts": dict(sorted(plan_status.items())),
+            "validation_error_codes": dict(sorted(validation_codes.items())),
+            "validation_failure_rate": fraction(plan_status["validation_failed"], len(plan_events)),
+            "replanned_execution_rate": fraction(sum(bool(event.get("replanned")) for event in plan_events), len(plan_events)),
+        },
+        "agent_runtime": {
+            "turns": len(runtime_events),
+            "route_family_counts": dict(sorted(families.items())),
+            "status_counts": dict(sorted(runtime_status.items())),
+            "replan_attempt_rate": fraction(repaired, len(runtime_events)),
+            "clarification_rate": fraction(clarified, len(runtime_events)),
+        },
+        "interpretation": (
+            "Use route_family_counts to prioritize the next adapter: a sustained graph_or_rag_evidence share supports bringing Neo4j forward; "
+            "a sustained literature_retrieval share supports expanding the evidence catalog. Counts contain no raw question or answer text."
+        ),
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--semantic-plan-log", type=Path,
+                        default=Path("results/agent-audit/semantic-query-audit.jsonl"))
+    parser.add_argument("--runtime-log", type=Path,
+                        default=Path("results/agent-audit/semantic-runtime-audit.jsonl"))
+    args = parser.parse_args()
+    print(json.dumps(summarize(read_jsonl(args.semantic_plan_log), read_jsonl(args.runtime_log)), ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
