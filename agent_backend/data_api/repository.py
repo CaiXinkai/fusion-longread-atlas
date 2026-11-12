@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import time
+from collections import defaultdict
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
@@ -1226,22 +1227,94 @@ class ReadOnlyRepository:
         if per_group_limit is None:
             query = f"{aggregate_query} ORDER BY {order_metric} DESC LIMIT ?"
             query_parameters = [*parameters, limit]
+            with self.connect() as db:
+                rows = self.rows(db.execute(query, query_parameters))
+                release = self.release(db)
         else:
             per_group_limit = max(1, min(int(per_group_limit), 20))
             partition_dimensions = [item for item in group_by if item != "entity_id"]
             if not partition_dimensions or "entity_id" not in group_by:
                 raise ValueError("per_group_limit requires entity_id and another grouping dimension")
-            partition_by = ",".join(partition_dimensions)
-            grouped_order = f"{order_metric} DESC,entity_id ASC"
-            query = (
-                f"WITH grouped AS ({aggregate_query}), ranked AS ("
-                f"SELECT grouped.*,ROW_NUMBER() OVER (PARTITION BY {partition_by} ORDER BY {grouped_order}) AS _semantic_rank FROM grouped"
-                f") SELECT * FROM ranked WHERE _semantic_rank<=? ORDER BY {partition_by},{grouped_order} LIMIT ?"
-            )
-            query_parameters = [*parameters, per_group_limit, limit]
-        with self.connect() as db:
-            rows = self.rows(db.execute(query, query_parameters))
-            release = self.release(db)
+            # SQLite's GROUP BY plus window-function plan creates temporary
+            # B-trees across the full call table.  On the deployed network
+            # volume that can exceed the bounded request budget even though a
+            # cancer-scoped call table is small.  For the common, catalogued
+            # shape ``[one sample dimension, entity_id]`` stream the compact
+            # call rows once and calculate the reviewed aggregate in memory.
+            # This remains read-only and uses exactly the same distinct-sample
+            # definitions as the SQL path, while avoiding a remote temp sort.
+            can_stream_rank = len(partition_dimensions) == 1 and not needs_entity_join
+            if can_stream_rank:
+                partition_dimension = partition_dimensions[0]
+                stream_query = (
+                    f"SELECT {dimensions[partition_dimension]} AS _semantic_group,"
+                    f"c.{identifier} AS entity_id,c.sample_id AS _sample_id,"
+                    "c.sample_support_reads AS _support_reads,s.cell_line AS _cell_line,"
+                    "s.mapped_reads AS _mapped_reads "
+                    f"FROM {calls} AS c NOT INDEXED JOIN sample AS s ON s.sample_id=c.sample_id "
+                    f"WHERE {where}"
+                )
+                states: dict[tuple[Any, str], dict[str, Any]] = {}
+                with self.connect() as db:
+                    for call in db.execute(stream_query, parameters):
+                        group_value = call["_semantic_group"]
+                        entity_value = str(call["entity_id"])
+                        state = states.setdefault((group_value, entity_value), {
+                            "samples": set(), "cell_lines": set(), "support_reads": 0,
+                            "ffpm_total": 0.0, "ffpm_count": 0,
+                        })
+                        state["samples"].add(call["_sample_id"])
+                        cell_line = str(call["_cell_line"] or "").strip()
+                        if cell_line:
+                            state["cell_lines"].add(cell_line)
+                        reads = call["_support_reads"] or 0
+                        state["support_reads"] += reads
+                        mapped_reads = call["_mapped_reads"] or 0
+                        if mapped_reads > 0:
+                            state["ffpm_total"] += reads * 1000000.0 / mapped_reads
+                            state["ffpm_count"] += 1
+                    release = self.release(db)
+
+                ranked: dict[Any, list[dict[str, Any]]] = defaultdict(list)
+                for (group_value, entity_value), state in states.items():
+                    row: dict[str, Any] = {
+                        partition_dimension: group_value,
+                        "entity_id": entity_value,
+                    }
+                    for metric, legacy in selected_metrics:
+                        if legacy == "count_entities":
+                            row[metric] = 1
+                        elif legacy == "count_samples":
+                            row[metric] = len(state["samples"])
+                        elif legacy == "count_cell_lines":
+                            row[metric] = len(state["cell_lines"])
+                        elif legacy == "sum_supporting_reads":
+                            row[metric] = state["support_reads"]
+                        elif legacy == "mean_reconstructed_ffpm":
+                            row[metric] = (
+                                round(state["ffpm_total"] / state["ffpm_count"], 6)
+                                if state["ffpm_count"] else None
+                            )
+                    ranked[group_value].append(row)
+                rows = []
+                for group_value in sorted(ranked, key=lambda value: "" if value is None else str(value)):
+                    ranked[group_value].sort(
+                        key=lambda row: (-(row.get(order_metric) or 0), str(row["entity_id"]))
+                    )
+                    rows.extend(ranked[group_value][:per_group_limit])
+                rows = rows[:limit]
+            else:
+                partition_by = ",".join(partition_dimensions)
+                grouped_order = f"{order_metric} DESC,entity_id ASC"
+                query = (
+                    f"WITH grouped AS ({aggregate_query}), ranked AS ("
+                    f"SELECT grouped.*,ROW_NUMBER() OVER (PARTITION BY {partition_by} ORDER BY {grouped_order}) AS _semantic_rank FROM grouped"
+                    f") SELECT * FROM ranked WHERE _semantic_rank<=? ORDER BY {partition_by},{grouped_order} LIMIT ?"
+                )
+                query_parameters = [*parameters, per_group_limit, limit]
+                with self.connect() as db:
+                    rows = self.rows(db.execute(query, query_parameters))
+                    release = self.release(db)
         for row in rows:
             row.pop("_semantic_rank", None)
             for alias, source_alias in duplicate_metric_aliases.items():
