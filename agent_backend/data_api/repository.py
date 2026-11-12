@@ -1167,7 +1167,7 @@ class ReadOnlyRepository:
         if entity_level == "isoform":
             dimensions["splice_type"] = "e.splice_type"
         metric_sql = {
-            "count_entities": f"COUNT(DISTINCT e.{identifier})",
+            "count_entities": f"COUNT(DISTINCT c.{identifier})",
             "count_samples": "COUNT(DISTINCT c.sample_id)",
             "count_cell_lines": "COUNT(DISTINCT CASE WHEN COALESCE(s.cell_line,'')<>'' THEN s.cell_line END)",
             "sum_supporting_reads": "COALESCE(SUM(c.sample_support_reads),0)",
@@ -1191,20 +1191,43 @@ class ReadOnlyRepository:
             clauses.append(f"{dimensions[key]} = ? COLLATE NOCASE")
             parameters.append(value)
         dimension_select = [f"{dimensions[item]} AS {item}" for item in group_by]
-        metric_select = [f"{metric_sql[legacy]} AS {metric}" for metric, legacy in zip(metrics, normalized_metrics)]
+        # Multiple catalog metrics can intentionally share one primitive (for
+        # example supporting_sample_count and the conservative
+        # cross_sample_reproducibility signal).  Ask SQLite to calculate the
+        # DISTINCT aggregate once, then mirror the result into the requested
+        # aliases below.  This matters on the deployed cold read-only volume.
+        selected_metrics: list[tuple[str, str]] = []
+        duplicate_metric_aliases: dict[str, str] = {}
+        first_alias_for_legacy: dict[str, str] = {}
+        for metric, legacy in zip(metrics, normalized_metrics):
+            first_alias = first_alias_for_legacy.get(legacy)
+            if first_alias is None:
+                first_alias_for_legacy[legacy] = metric
+                selected_metrics.append((metric, legacy))
+            else:
+                duplicate_metric_aliases[metric] = first_alias
+        metric_select = [f"{metric_sql[legacy]} AS {metric}" for metric, legacy in selected_metrics]
         select = ",".join([*dimension_select, *metric_select])
         where = " AND ".join(clauses) if clauses else "1=1"
         grouping = " GROUP BY " + ",".join(dimensions[item] for item in group_by) if group_by else ""
         order_metric = metrics[0]
         limit = max(1, min(int(limit), 100))
+        # Entity-table access is needed only for isoform splice_type.  All
+        # initial catalog counts are defined from call identifiers and sample
+        # observations, so an unconditional entity join merely causes remote
+        # random reads without changing the result.
+        needs_entity_join = "splice_type" in group_by or "splice_type" in filters
+        entity_join = f" JOIN {entity_table} e ON e.{identifier}=c.{identifier}" if needs_entity_join else ""
         query = (
-            f"SELECT {select} FROM {calls} c JOIN sample s ON s.sample_id=c.sample_id "
-            f"JOIN {entity_table} e ON e.{identifier}=c.{identifier} WHERE {where}{grouping} "
+            f"SELECT {select} FROM {calls} c JOIN sample s ON s.sample_id=c.sample_id{entity_join} WHERE {where}{grouping} "
             f"ORDER BY {order_metric} DESC LIMIT ?"
         )
         with self.connect() as db:
             rows = self.rows(db.execute(query, [*parameters, limit]))
             release = self.release(db)
+        for row in rows:
+            for alias, source_alias in duplicate_metric_aliases.items():
+                row[alias] = row[source_alias]
         return {
             "rows": rows,
             "query_plan": {
