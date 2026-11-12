@@ -127,6 +127,31 @@ class HermesRuntimeTests(unittest.TestCase):
         )
         self.assertNotIn("真实用户问题", bound["plan_json"])
 
+    def test_semantic_plan_prunes_unrequested_cross_sample_metric(self):
+        arguments = {"plan_json": json.dumps({"steps": [{
+            "id": "counts",
+            "metrics": ["supporting_sample_count", "cross_sample_reproducibility"],
+        }]})}
+        bound = HermesFusionAgent._bind_execution_context(
+            "semantic-plan", arguments, "每个癌种中样本支持最多的 gene pair 是什么？"
+        )
+        plan = json.loads(bound["plan_json"])
+        self.assertEqual(plan["steps"][0]["metrics"], ["supporting_sample_count"])
+
+    def test_semantic_plan_keeps_requested_cross_sample_metric(self):
+        arguments = {"plan_json": json.dumps({"steps": [{
+            "id": "counts",
+            "metrics": ["supporting_sample_count", "cross_sample_reproducibility"],
+        }]})}
+        bound = HermesFusionAgent._bind_execution_context(
+            "semantic-plan", arguments, "说明跨样本重复观察数"
+        )
+        plan = json.loads(bound["plan_json"])
+        self.assertEqual(
+            plan["steps"][0]["metrics"],
+            ["supporting_sample_count", "cross_sample_reproducibility"],
+        )
+
     def test_model_call_limit_degrades_without_repeating_forever(self):
         planner = FakePlanner(self.registry, [
             RuntimeAction("execute", "research-brief", {"gene_pair_id": "BCR|ABL1"}, "one"),
