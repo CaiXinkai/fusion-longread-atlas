@@ -46,21 +46,34 @@ def evaluate(cases: list[dict[str, Any]], records: list[dict[str, Any]]) -> dict
     for case in cases:
         case_id = str(case["id"])
         tier = str(case.get("tier", "legacy"))
-        tier_counts = by_tier.setdefault(tier, {"cases": 0, "evaluated": 0, "route_ok": 0, "outcome_ok": 0})
+        tier_counts = by_tier.setdefault(tier, {
+            "cases": 0, "evaluated": 0, "infrastructure_unavailable": 0,
+            "route_ok": 0, "outcome_ok": 0,
+        })
         tier_counts["cases"] += 1
         record = by_id.get(case_id)
         if record is None:
             missing.append(case_id)
+            continue
+        tier_counts["evaluated"] += 1
+        actual_outcome = str(record.get("outcome") or record.get("route") or "")
+        infrastructure_unavailable = actual_outcome == "resource_unavailable"
+        if infrastructure_unavailable:
+            # A provider outage cannot establish that the planner chose an
+            # unsafe route. Keep it visible, but exclude it from semantic
+            # correctness denominators.
+            tier_counts["infrastructure_unavailable"] += 1
+            details.append({"id": case_id, "tier": tier, "route_ok": None,
+                            "outcome_ok": None, "plan_ok": None,
+                            "infrastructure_unavailable": True})
             continue
         actual_route = str(record.get("route", ""))
         expected_route = str(case.get("expected_route", ""))
         matched_route = route_matches(expected_route, actual_route)
         route_total += 1
         route_ok += int(matched_route)
-        tier_counts["evaluated"] += 1
         tier_counts["route_ok"] += int(matched_route)
         expected_outcome = str(case.get("expected_outcome", ""))
-        actual_outcome = str(record.get("outcome") or actual_route)
         allowed_outcomes = expected_outcome.split("_or_") if expected_outcome else []
         outcome_ok = (
             not allowed_outcomes
@@ -93,11 +106,15 @@ def evaluate(cases: list[dict[str, Any]], records: list[dict[str, Any]]) -> dict
             reviewed_conclusions += 1
             unsupported += int(bool(record["unsupported_conclusion"]))
         details.append({"id": case_id, "tier": tier, "route_ok": matched_route,
-                        "outcome_ok": outcome_ok, "plan_ok": matched_plan})
+                        "outcome_ok": outcome_ok, "plan_ok": matched_plan,
+                        "infrastructure_unavailable": False})
 
     fraction = lambda numerator, denominator: numerator / denominator if denominator else None
     return {
-        "cases": len(cases), "evaluated": len(details), "missing_case_ids": missing,
+        "cases": len(cases), "evaluated": len(details),
+        "semantically_evaluated": route_total,
+        "infrastructure_unavailable": sum(item["infrastructure_unavailable"] for item in details),
+        "missing_case_ids": missing,
         "routing_success_rate": fraction(route_ok, route_total),
         "sql_correctness_rate": fraction(sql_ok, sql_total),
         "semantic_scope_correctness_rate": fraction(plan_ok, plan_total),
@@ -110,8 +127,13 @@ def evaluate(cases: list[dict[str, Any]], records: list[dict[str, Any]]) -> dict
         "tier_summary": {
             tier: {
                 **counts,
-                "route_success_rate": fraction(counts["route_ok"], counts["evaluated"]),
-                "expected_outcome_rate": fraction(counts["outcome_ok"], counts["evaluated"]),
+                "semantically_evaluated": counts["evaluated"] - counts["infrastructure_unavailable"],
+                "route_success_rate": fraction(
+                    counts["route_ok"], counts["evaluated"] - counts["infrastructure_unavailable"]
+                ),
+                "expected_outcome_rate": fraction(
+                    counts["outcome_ok"], counts["evaluated"] - counts["infrastructure_unavailable"]
+                ),
             }
             for tier, counts in sorted(by_tier.items())
         },
@@ -130,4 +152,5 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
 
