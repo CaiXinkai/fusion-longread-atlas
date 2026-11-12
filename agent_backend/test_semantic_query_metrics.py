@@ -3,7 +3,7 @@ from __future__ import annotations
 import unittest
 
 from evaluation.semantic_query_metrics import evaluate
-from evaluation.run_semantic_planner_eval import audit_for_question, result_record, select_cases
+from evaluation.run_semantic_planner_eval import audit_for_question, result_record, route_for, select_cases
 
 
 class SemanticQueryMetricsTests(unittest.TestCase):
@@ -58,6 +58,10 @@ class SemanticQueryMetricsTests(unittest.TestCase):
         self.assertEqual(report["semantically_evaluated"], 1)
         self.assertEqual(report["routing_success_rate"], 1.0)
         self.assertEqual(report["tier_summary"]["normal"]["infrastructure_unavailable"], 1)
+
+    def test_runner_preserves_bounded_fusion_search_route(self):
+        self.assertEqual(route_for({"tools_used": ["search-fusions"]}), "search-fusions")
+        self.assertEqual(route_for({"tools_used": ["gene-pair-details"]}), "gene-pair-details")
 
 
 
