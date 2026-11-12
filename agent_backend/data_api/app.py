@@ -52,6 +52,11 @@ _NON_GENE_FUSION_TERMS = {
     "RT", "PCR", "QPCR", "RNA", "DNA", "MRNA", "CDNA", "NGS", "FISH", "FFPE",
     "CFDNA", "CFRNA", "CTDNA", "CTRNA", "WGS", "WES", "RTPCR", "DDPCR",
 }
+_FUSION_CONTEXT = re.compile(
+    r"\b(?:fusion|fusions|fusion\s+gene|fusion\s+transcript|chimeric|"
+    r"rearrang(?:ement|ed|ements)?|translocat(?:ion|ed|ions)?)\b|融合|嵌合",
+    re.IGNORECASE,
+)
 SEMANTIC_QUERY_CATALOG_VERSION = "2026-11-11.1"
 _BREAST_CANCER_TERMS = (
     "breast cancer", "breast carcinoma", "mammary carcinoma",
@@ -89,13 +94,27 @@ def first_fusion_event(*texts: Any) -> tuple[str, str] | None:
 
 
 def explicit_fusion_events(*texts: Any) -> list[tuple[str, str]]:
-    """Return distinct explicit directional gene pairs from supplied literature text."""
+    """Return literal gene-pair strings with nearby fusion-specific language.
+
+    A hyphen alone is ambiguous in biomedical prose: it also joins assay names,
+    cell-line names, molecular subtypes, and co-mutated genes.  Disease-scoped
+    literature inventories therefore require an explicit local fusion,
+    rearrangement, translocation, or chimeric-RNA context.  The less restrictive
+    ``first_fusion_event`` is deliberately retained for the separate "latest
+    literal event" endpoint, whose evidence boundary is stated in its response.
+    """
     events: list[tuple[str, str]] = []
     seen: set[tuple[str, str]] = set()
     for text in texts:
-        for match in _FUSION_EVENT.finditer(str(text or "")):
+        value = str(text or "")
+        for match in _FUSION_EVENT.finditer(value):
             event = match.group("left"), match.group("right")
-            if any(gene in _NON_GENE_FUSION_TERMS for gene in event) or event in seen:
+            context = value[max(0, match.start() - 120):min(len(value), match.end() + 120)]
+            if (
+                any(gene in _NON_GENE_FUSION_TERMS for gene in event)
+                or not _FUSION_CONTEXT.search(context)
+                or event in seen
+            ):
                 continue
             seen.add(event)
             events.append(event)
@@ -168,6 +187,45 @@ def create_app(
         daily_literature_database or os.getenv("LITERATURE_DAILY_DATABASE", str(DEFAULT_DAILY_LITERATURE_DATABASE))
     ).expanduser()
     application.state.readiness_cache = None
+    application.state.atlas_counts_cache = None
+
+    def atlas_counts_from_public_snapshot() -> tuple[dict[str, int], dict[str, Any], str]:
+        """Read exact atlas counts from the deployed public export when available.
+
+        The export is produced from the same immutable release as the explorer.
+        It avoids repeated full-table SQLite counts over a network-mounted core
+        database, which can otherwise cause a bounded semantic request to time
+        out before its literature operation runs.  Missing or malformed exports
+        retain the repository implementation as a compatibility fallback.
+        """
+        configured = os.getenv("FUSION_ATLAS_PUBLIC_JSON", "").strip()
+        snapshot = Path(configured).expanduser() if configured else ROOT / "docs" / "data" / "fusion-atlas.json"
+        try:
+            stamp = snapshot.stat().st_mtime_ns
+            cached = application.state.atlas_counts_cache
+            if cached and cached[0] == snapshot and cached[1] == stamp:
+                return cached[2], cached[3], "public_atlas_snapshot"
+            payload = json.loads(snapshot.read_text(encoding="utf-8"))
+            raw_counts = payload["counts"]
+            counts = {
+                "sample": int(raw_counts["samples"]),
+                "gene_pair": int(raw_counts["genePairs"]),
+                "breakpoint": int(raw_counts["breakpoints"]),
+                "isoform": int(raw_counts["isoforms"]),
+            }
+            if any(value < 0 for value in counts.values()):
+                raise ValueError("negative atlas count")
+            metadata = payload.get("meta") or {}
+            release = {
+                "run_id": metadata.get("runId"),
+                "created_at": metadata.get("exportedAt"),
+                "schema_version": metadata.get("databaseSchema"),
+            }
+            application.state.atlas_counts_cache = (snapshot, stamp, counts, release)
+            return counts, release, "public_atlas_snapshot"
+        except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError):
+            result = repo.metadata(include_normal_evidence=False)
+            return result["counts"], result["release"], "core_database_fallback"
     if rag_retriever is None and os.getenv("RAG_ENABLED", "false").lower() == "true":
         try:
             rag_retriever = Neo4jRAGRetriever.from_environment()
@@ -609,7 +667,7 @@ def create_app(
             entity_level="daily_literature_explicit_fusion_event",
             evidence_limits=[
                 "Breast-cancer scope is determined by explicit English or Chinese disease terms in imported article titles or abstracts.",
-                "Events are literal directional gene-pair strings extracted from those records; automated relevance screening is not human curation.",
+                "Events are literal directional gene-pair strings with nearby fusion-, rearrangement-, translocation-, or chimeric-RNA language; automated relevance screening is not human curation.",
                 "Atlas collection only indicates representation in the current core release.",
             ],
         )
@@ -633,9 +691,9 @@ def create_app(
         release: dict[str, Any] = {}
         for operation in operations:
             if operation == "atlas_counts":
-                metadata_result = repo.metadata(include_normal_evidence=False)
-                result[operation] = {"counts": metadata_result["counts"]}
-                release = metadata_result["release"]
+                counts, count_release, count_source = atlas_counts_from_public_snapshot()
+                result[operation] = {"counts": counts, "source": count_source}
+                release = count_release
             elif operation == "latest_literature_fusion_event":
                 latest_result = latest_literature_fusion_event()
                 result[operation] = latest_result["data"]
@@ -653,7 +711,7 @@ def create_app(
             execution="bounded_composable_semantic_query",
             evidence_limits=[
                 "Each operation uses a fixed read-only query; no model-written SQL or graph mutation is permitted.",
-                "Counts describe the current atlas release, and daily literature relevance is an automated screening status.",
+                "Counts use the deployed public Atlas export when available (with a core-database fallback), and daily literature relevance is an automated screening status.",
                 "Disease-specific literature operations match explicit disease terms in imported titles or abstracts; they do not infer disease from graph relationships.",
             ],
         )
