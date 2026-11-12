@@ -396,6 +396,126 @@ def _evidence_fallback(seed: Any, outputs: dict[str, dict[str, Any]], records: l
     return _fallback_summary(observations, language)
 
 
+_SEMANTIC_METRIC_LABELS_ZH = {
+    "distinct_entities": "实体数",
+    "supporting_sample_count": "支持样本数",
+    "supporting_cell_line_count": "支持细胞系数",
+    "cross_sample_reproducibility": "跨样本重复观察数",
+    "total_supporting_reads": "支持 reads 总数",
+    "mean_reconstructed_ffpm": "平均重建 FFPM",
+}
+
+
+def _semantic_plan_steps(output: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Read successful semantic-plan steps without trusting free-form output."""
+    if not isinstance(output, dict):
+        return []
+    data = output.get("data")
+    if not isinstance(data, dict):
+        return []
+    steps = data.get("steps")
+    return [step for step in steps if isinstance(step, dict)] if isinstance(steps, list) else []
+
+
+def _semantic_plan_answers_ranked_entity_question(question: str, output: dict[str, Any] | None) -> bool:
+    """Avoid ending a 'top fusion per cancer' turn before the fusion identity exists.
+
+    The model sometimes first requests a cancer-only aggregate, then repairs it
+    after observing that no entity identifier was returned.  A successful first
+    call is not sufficient for this specific question shape.
+    """
+    steps = _semantic_plan_steps(output)
+    if not steps:
+        return False
+    lower = question.lower()
+    asks_ranked_entity = (
+        any(token in lower for token in ("最多", "最高", "top", "leading", "排名"))
+        and any(token in lower for token in ("癌种", "cancer"))
+        and any(token in lower for token in ("融合", "fusion", "基因对", "gene pair"))
+    )
+    if not asks_ranked_entity:
+        return True
+    return any(
+        any(isinstance(row, dict) and row.get("entity_id") for row in step.get("rows", []))
+        for step in steps
+    )
+
+
+def _render_semantic_plan(output: dict[str, Any], language: str) -> str:
+    """Deterministically render validated aggregate results.
+
+    This path deliberately does not ask the model to make one more tool
+    decision after an audited result is already available.  It is intentionally
+    limited to the returned dimensions and catalog metrics.
+    """
+    steps = _semantic_plan_steps(output)
+    meta = output.get("meta", {}) if isinstance(output, dict) else {}
+    release = meta.get("resolved_data_release") or meta.get("data_release", {}).get("run_id")
+    if language != "zh":
+        lines = ["## Validated Atlas statistics"]
+        if release:
+            lines.append(f"- **Data release:** {release}.")
+        for step in steps:
+            rows = step.get("rows", [])
+            lines.extend(["", f"### {step.get('id', 'Result')}"])
+            if not rows:
+                lines.append("- No represented observations matched the validated scope.")
+                continue
+            for row in rows:
+                if not isinstance(row, dict):
+                    continue
+                scope = "; ".join(
+                    f"{key}={value}" for key, value in row.items()
+                    if key not in _SEMANTIC_METRIC_LABELS_ZH and key != "entity_id"
+                )
+                entity = str(row.get("entity_id", "")).replace("|", "--")
+                metrics = "; ".join(
+                    f"{key.replace('_', ' ')} {value}"
+                    for key, value in row.items() if key in _SEMANTIC_METRIC_LABELS_ZH
+                )
+                lines.append(f"- **{scope or entity or 'Result'}:** " +
+                             "; ".join(part for part in (entity, metrics) if part) + ".")
+        lines.extend(["", "---", "", "**Interpretation boundary:** Cross-sample reproducibility is a count-based repeat-observation signal, not biological reproducibility or population prevalence."])
+        return "\n".join(lines)
+
+    lines = ["## 受控统计结果"]
+    if release:
+        lines.append(f"- **数据版本：** {release}。")
+    for step in steps:
+        rows = step.get("rows", [])
+        plan = step.get("query_plan", {}) if isinstance(step.get("query_plan"), dict) else {}
+        group_by = plan.get("group_by", [])
+        group_text = "、".join(str(item) for item in group_by) if isinstance(group_by, list) else ""
+        lines.extend(["", f"### {step.get('id', '统计结果')}"])
+        if group_text:
+            lines.append(f"- **分组口径：** 按 {group_text} 汇总。")
+        if not rows:
+            lines.append("- **结果：** 在已验证的筛选范围内没有匹配的已收录观察。")
+            continue
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            entity = str(row.get("entity_id", "")).replace("|", "--")
+            scope_values = [
+                f"{key} {value}" for key, value in row.items()
+                if key not in _SEMANTIC_METRIC_LABELS_ZH and key != "entity_id"
+            ]
+            label = "；".join(scope_values) or entity or "结果"
+            details = []
+            if entity:
+                details.append(f"融合基因对 {entity}")
+            for key, value in row.items():
+                if key in _SEMANTIC_METRIC_LABELS_ZH:
+                    details.append(f"{_SEMANTIC_METRIC_LABELS_ZH[key]} {value}")
+            lines.append(f"- **{label}：** " + "；".join(details) + "。")
+    lines.extend([
+        "", "---", "", "## 证据边界",
+        "- **重复观察口径：** 跨样本重复观察数是不同样本标识的计数信号，不是生物学可重复性、患病率或因果效应估计。",
+        "- **数据范围：** 上述结果仅描述当前数据版本中已收录的观察。",
+    ])
+    return "\n".join(lines)
+
+
 def _build_evidence_package(
     outputs: list[dict[str, Any]], events: list[RuntimeEvent], citations: list[dict[str, str]],
 ) -> dict[str, Any]:
@@ -528,6 +648,19 @@ class HermesFusionAgent:
             if time.monotonic() - turn_started >= self.turn_timeout:
                 final_answer = _evidence_fallback(seed, outputs_by_skill, execution_records, observations, language)
                 events.append(RuntimeEvent(step, "runtime", "deadline_exceeded", error_code="TURN_TIMEOUT"))
+                break
+            # A validated semantic plan is already a complete, auditable data
+            # result.  Do not spend a third model call asking it to choose the
+            # same Skill again.  For ranked entity questions, wait until the
+            # returned rows actually include the entity identity: the first
+            # aggregate can be only a cancer-level coverage table and a model
+            # may legitimately repair that plan once.
+            semantic_output = outputs_by_skill.get("semantic-plan")
+            if not queued and _semantic_plan_answers_ranked_entity_question(question, semantic_output):
+                final_answer = _render_semantic_plan(semantic_output or {}, language)
+                events.append(RuntimeEvent(
+                    step, "final", "completed", purpose="Render validated semantic-plan result deterministically."
+                ))
                 break
             if queued:
                 planned = queued.pop(0)

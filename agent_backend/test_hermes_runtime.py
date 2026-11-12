@@ -210,6 +210,48 @@ class HermesRuntimeTests(unittest.TestCase):
         self.assertIn("ETV6--NTRK3", turn.answer)
         self.assertIn("基因对：** 当前数据库收录 2 个", turn.answer)
 
+    def test_ranked_semantic_plan_renders_after_repair_without_third_model_call(self):
+        class RankedPlanExecutor(FakeExecutor):
+            def execute(self, name, parameters, execution_id):
+                from skill_executor import ExecutionRecord, SkillExecutionResult
+                self.calls.append((name, parameters))
+                # The first aggregate is insufficient for a 'top fusion per
+                # cancer' request: it has cancer totals but no fusion identity.
+                rows = ([
+                    {"cancer": "BRCA", "supporting_sample_count": 19,
+                     "cross_sample_reproducibility": 19},
+                ] if len(self.calls) == 1 else [
+                    {"cancer": "BRCA", "entity_id": "BCAS4|BCAS3",
+                     "supporting_sample_count": 9,
+                     "cross_sample_reproducibility": 9},
+                ])
+                output = {
+                    "meta": {"data_release": {"run_id": "fixture-release"},
+                             "resolved_data_release": "fixture-release"},
+                    "data": {"steps": [{
+                        "id": "top_pair_per_cancer",
+                        "query_plan": {"group_by": ["cancer", "entity_id"]},
+                        "rows": rows,
+                    }]},
+                }
+                return SkillExecutionResult(
+                    ExecutionRecord(execution_id, name, "fake", "completed", 0, 1, 0, 10), output
+                )
+
+        planner = FakePlanner(self.registry, [
+            RuntimeAction("execute", "semantic-plan", {"plan_json": '{"data_release":"current","steps":[{"id":"coverage"}]}'}, "coverage first"),
+            RuntimeAction("execute", "semantic-plan", {"plan_json": '{"data_release":"current","steps":[{"id":"ranking"}]}'}, "repair with entity"),
+            RuntimeAction("execute", "semantic-plan", {"plan_json": '{"data_release":"current","steps":[{"id":"must_not_run"}]}'}, "must not run"),
+        ])
+        executor = RankedPlanExecutor(self.registry)
+        turn = HermesFusionAgent(self.registry, executor, planner).handle(
+            "按癌种统计支持样本数最多的融合基因对，并说明跨样本重复观察数。", "zh"
+        )
+        self.assertEqual(len(executor.calls), 2)
+        self.assertIn("BCAS4--BCAS3", turn.answer)
+        self.assertIn("跨样本重复观察数 9", turn.answer)
+        self.assertFalse(any(event.error_code == "DUPLICATE_CALL" for event in turn.events))
+
     def test_chinese_brief_hides_internal_keys_and_answers_consistency(self):
         plan = ResearchPlan("synthesize_evidence", "gene_pair", "BCR|ABL1")
         execution = ResearchExecution(plan, {
