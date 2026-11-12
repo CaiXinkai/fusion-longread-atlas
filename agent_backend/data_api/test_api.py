@@ -394,6 +394,28 @@ class ReadOnlyDataApiTests(unittest.TestCase):
             self.assertIn('"question_hash": "hashed-question-only"', audit)
             self.assertNotIn("raw user question", audit)
 
+    def test_semantic_plan_returns_top_entity_within_each_cancer(self):
+        response = self.client.post(
+            "/api/v1/semantic-plan", headers=self.headers(), json={
+                "data_release": "current",
+                "question_hash": "top-entity-per-cancer-fixture",
+                "steps": [{
+                    "id": "top-pair-per-cancer", "source": "atlas", "operation": "aggregate",
+                    "entity_level": "gene_pair", "group_by": ["cancer", "entity_id"],
+                    "metrics": ["supporting_sample_count", "cross_sample_reproducibility"],
+                    "filters": {"cohort": "Cancer"}, "per_group_limit": 1, "limit": 100,
+                }],
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        rows = response.json()["data"]["steps"][0]["rows"]
+        self.assertTrue(rows)
+        self.assertTrue(all(row.get("entity_id") for row in rows))
+        self.assertTrue(all(
+            row["supporting_sample_count"] == row["cross_sample_reproducibility"]
+            for row in rows
+        ))
+
     def test_semantic_plan_returns_machine_readable_compatibility_error(self):
         body = {
             "steps": [{
