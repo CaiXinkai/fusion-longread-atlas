@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import unittest
+import hashlib
+import json
 from pathlib import Path
 
 from hermes_runtime import HermesFusionAgent, HermesPlanner, RuntimeAction, _evidence_fallback, _humanize_answer, public_trace
@@ -101,6 +103,23 @@ class HermesRuntimeTests(unittest.TestCase):
         self.assertEqual(aggregate["examples"][0]["arguments"]["entity_level"], "gene_pair")
         bounded = planner._context_observations([{"skill": "x", "result": "a" * 1000}], limit=100)
         self.assertTrue(bounded[0]["truncated_for_context"])
+
+    def test_semantic_plan_binds_question_hash_without_exposing_question(self):
+        arguments = {
+            "plan_json": json.dumps({
+                "data_release": "current", "steps": [{"id": "one"}],
+                "question_hash": "model-controlled-value",
+            }),
+        }
+        bound = HermesFusionAgent._bind_execution_context(
+            "semantic-plan", arguments, "真实用户问题不应进入审计日志"
+        )
+        plan = json.loads(bound["plan_json"])
+        self.assertEqual(
+            plan["question_hash"],
+            hashlib.sha256("真实用户问题不应进入审计日志".encode("utf-8")).hexdigest(),
+        )
+        self.assertNotIn("真实用户问题", bound["plan_json"])
 
     def test_model_call_limit_degrades_without_repeating_forever(self):
         planner = FakePlanner(self.registry, [

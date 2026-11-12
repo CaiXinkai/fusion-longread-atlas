@@ -37,6 +37,7 @@ def citation_ids(values: list[dict[str, Any]]) -> set[str]:
 def evaluate(cases: list[dict[str, Any]], records: list[dict[str, Any]]) -> dict[str, Any]:
     by_id = {str(record.get("id")): record for record in records}
     route_total = route_ok = sql_total = sql_ok = plan_total = plan_ok = 0
+    plan_validation_total = plan_validation_ok = audit_total = audit_ok = 0
     clarify_total = clarify_ok = citation_expected = citation_correct = citation_returned = 0
     reviewed_conclusions = unsupported = 0
     missing = []
@@ -59,6 +60,10 @@ def evaluate(cases: list[dict[str, Any]], records: list[dict[str, Any]]) -> dict
             plan_total += 1
             matched_plan = expected_plan_matches(case["expected_plan"], record.get("statistical_plan") or {})
             plan_ok += int(matched_plan)
+            plan_validation_total += 1
+            plan_validation_ok += int(str(record.get("plan_validation_status", "")) == "completed")
+            audit_total += 1
+            audit_ok += int(bool(record.get("audit_event_written")))
         else:
             matched_plan = None
         if case.get("requires_sql"):
@@ -80,6 +85,8 @@ def evaluate(cases: list[dict[str, Any]], records: list[dict[str, Any]]) -> dict
         "routing_success_rate": fraction(route_ok, route_total),
         "sql_correctness_rate": fraction(sql_ok, sql_total),
         "semantic_scope_correctness_rate": fraction(plan_ok, plan_total),
+        "plan_validation_success_rate": fraction(plan_validation_ok, plan_validation_total),
+        "semantic_plan_audit_coverage": fraction(audit_ok, audit_total),
         "clarification_recall": fraction(clarify_ok, clarify_total),
         "citation_accuracy_recall": fraction(citation_correct, citation_expected),
         "citation_precision": fraction(citation_correct, citation_returned),

@@ -3,8 +3,8 @@
 ## 目标和边界
 
 规划器把自然语言问题映射到已审核的只读查询能力，而不是让语言模型编写
-SQL、Cypher、Shell 命令或修改数据库。模型仅负责识别问题类型、补充已明确的
-参数、选择合适的数据源，并把结果解释为科研人员可读的语言。
+SQL、Cypher、Shell 命令或修改数据库。模型仅负责生成受约束的结构化计划、补充
+已明确的参数、选择合适的数据源，并把结果解释为科研人员可读的语言。
 
 这使它可以处理未预先写成“专属 Skill”的组合问题，例如按癌种、项目、平台、
 细胞系或剪接类型进行计数、排行和比较；但它不会假装支持任意数据库语言。
@@ -15,6 +15,7 @@ SQL、Cypher、Shell 命令或修改数据库。模型仅负责识别问题类�
 |---|---|---|
 | 全库总量、最新每日文献事件、文献库覆盖 | `semantic-query` | 固定的全局只读操作，可组合最多三项 |
 | 计数、排行、分组、等值筛选 | `semantic-aggregate` | gene pair、breakpoint、isoform 的允许维度与指标 |
+| 已校验的可组合 Atlas 统计计划 | `semantic-plan` | 版本化目录中的实体、指标、筛选、分组与有向无环步骤 |
 | 指定融合的结构、样本、癌种或证据 | 实体查询 Skills | 单个 gene pair 的 Atlas 观察 |
 | 显式图谱关系 | `graph-neighborhood` | 有上限的关系邻域 |
 | 原文段落、Claim、文献综合 | 文献 Skills / `fusion-rag-search` | Neo4j RAG 与导入文献证据 |
@@ -22,6 +23,40 @@ SQL、Cypher、Shell 命令或修改数据库。模型仅负责识别问题类�
 
 所有执行器均由数据 API 的白名单、请求参数校验、行数上限和只读数据库连接
 共同约束。不存在模型直连 Neo4j、SQLite、文件系统或网络的路径。
+
+## 第一版语义目录与验证契约
+
+目录版本由 `/api/v1/semantic-catalog` 返回。第一版刻意只包含少量可审核指标：
+
+- `distinct_entities`：所选队列中的去重实体数；
+- `supporting_sample_count`：支持该实体的去重样本数；
+- `supporting_cell_line_count`：支持该实体的去重、非空细胞系数；
+- `cross_sample_reproducibility`：跨样本重复观察的**计数型信号**，其值为去重支持样本数；它不是生物学重复性估计或人群患病率；
+- `total_supporting_reads`：样本层面支持读段总和；
+- `mean_reconstructed_ffpm`：可评估记录的平均重构 FFPM，非 TPM/FPKM。
+
+每个指标都有适用实体、单位和固定定义。`cancer`、`cell_line`、`project`、
+`platform`、`cohort` 与仅适用于 isoform 的 `splice_type` 也是目录字段。验证器同时
+检查格式和语义兼容性；例如 gene pair 不能按 `splice_type` 分组。失败时返回稳定的
+机器可读错误，如 `INVALID_METRIC_FILTER_COMBINATION`，其中包含 `step_id`、`field`
+和可选的 `allowed_values`，供有限次数的重规划或一次性澄清使用。
+
+`data_release: "current"` 只是一项请求选择器：执行时会解析为确切 `run_id`，并在
+响应与审计记录中固定下来。历史响应不得把 `current` 当作可复现的数据版本。
+
+## 审计日志
+
+`/api/v1/semantic-plan` 从第一次执行起写入追加式 JSONL 审计记录。默认位置为
+`results/agent-audit/semantic-query-audit.jsonl`；部署可通过
+`SEMANTIC_QUERY_AUDIT_LOG` 覆盖。记录包括：
+
+- 问题哈希（不保存原始问题文本）；
+- 请求与解析后的数据版本；
+- 目录版本、规范化计划、步骤结果摘要、耗时；
+- 校验错误码，或是否发生有限重规划。
+
+这份日志是后续扩展目录、选择 Neo4j/RAG 优先级、评估路由质量的依据；它不能保存
+原始用户问题、原始样本信息或未裁剪的大结果集。
 
 ## 两阶段统计与跨源证据包
 

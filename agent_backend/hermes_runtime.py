@@ -12,6 +12,7 @@ import os
 import re
 import time
 import uuid
+import hashlib
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -60,11 +61,12 @@ class HermesTurn:
 RUNTIME_SYSTEM = """You are the bounded research planner for the PC-FRIA Fusion Atlas.
 Work through a scientific question by repeatedly choosing one reviewed Skill, observing its result, and then choosing the next useful Skill or producing the final answer.
 Use only supplied observations for database and literature facts. Do not invent citations, experiments, mechanisms, clinical meaning, or missing values.
-Route structured Atlas questions to semantic-aggregate: it is the general read-only statistics interface for counts, rankings, grouping and allowlisted equality filters. Route exact global totals or newest daily-literature events to semantic-query. Route explicit graph-neighborhood questions to graph-neighborhood, paragraph-level literature questions to fusion-rag-search or literature Skills, and single fusion details to the dedicated entity Skills.
+Route structured Atlas questions to semantic-plan when possible: it is the audited general read-only statistics interface for catalog-defined counts, rankings, grouping and equality filters. semantic-aggregate remains available for legacy simple statistics. Route exact global totals or newest daily-literature events to semantic-query. Route explicit graph-neighborhood questions to graph-neighborhood, paragraph-level literature questions to fusion-rag-search or literature Skills, and single fusion details to the dedicated entity Skills.
 Never write SQL, Cypher, shell code, file paths, or an unreviewed query expression in a Skill argument. If the requested metric, denominator, entity level, date scope, or biological term is genuinely ambiguous, choose clarify rather than guessing. A statement that a record is absent must be based on a returned zero/absence result, not on a failed Skill call.
 Distinguish atlas observations, literature claim candidates, and reviewed evidence. A rule-derived claim is not a verified experiment.
 Do not repeat a tool call with the same arguments. Use at most the remaining number of calls.
 Return only the requested JSON object. The purpose is a short user-visible action label, never private chain-of-thought.
+For semantic-plan, use only the entity levels, metrics, dimensions and filter fields advertised by its Skill metadata. Never write SQL, Cypher, shell text, file paths or invented columns. If a metric, denominator or scope is missing, ask one clarification that collects all missing values.
 For literature synthesis, count independent DOI/PMID/source studies before Claim sentences; keep Atlas observations and literature studies separate.
 Lead with the answer, use natural labels instead of schema keys, and state only limitations that affect the conclusion.
 If evidence is insufficient, say exactly what is missing. Do not give treatment advice."""
@@ -172,7 +174,7 @@ class HermesPlanner:
             "search-fusions", "gene-pair-details", "evidence-summary", "research-brief",
             "literature-evidence", "literature-claim-search", "literature-understanding", "literature-research-brief",
             "literature-gene-pairs", "atlas-overview", "latest-literature-fusion-event", "semantic-query",
-            "semantic-aggregate", "graph-neighborhood", "methodology",
+            "semantic-aggregate", "semantic-plan", "graph-neighborhood", "methodology",
         }
         if os.getenv("RAG_ENABLED", "false").lower() in {"1", "true", "yes", "on"}:
             selected.add("fusion-rag-search")
@@ -187,6 +189,8 @@ class HermesPlanner:
             "breakpoint": {"breakpoint-details"}, "断点": {"breakpoint-details"},
             "正常": {"normal-evidence"}, "normal": {"normal-evidence"},
             "排名": {"rank-entities", "rank-isoforms"}, "rank": {"rank-entities", "rank-isoforms"},
+            "统计": {"semantic-plan"}, "数量": {"semantic-plan"}, "样本数": {"semantic-plan"},
+            "重复": {"semantic-plan"}, "reproduc": {"semantic-plan"}, "count": {"semantic-plan"},
             "覆盖": {"annotation-coverage"}, "coverage": {"annotation-coverage"},
         }
         for token, names in routes.items():
@@ -458,6 +462,28 @@ class HermesFusionAgent:
         return message
 
     @staticmethod
+    def _bind_execution_context(
+        skill: str | None, arguments: dict[str, Any], question: str, *, replanned: bool = False,
+    ) -> dict[str, Any]:
+        """Attach non-user-visible audit context without expanding Skill authority."""
+        if skill != "semantic-plan":
+            return arguments
+        raw_plan = arguments.get("plan_json")
+        if not isinstance(raw_plan, str):
+            return arguments
+        try:
+            plan = json.loads(raw_plan)
+        except json.JSONDecodeError:
+            return arguments
+        if not isinstance(plan, dict):
+            return arguments
+        # Do not trust a model-supplied correlation value.  The Data API logs
+        # only this irreversible digest, never the raw question.
+        plan["question_hash"] = hashlib.sha256(question.encode("utf-8")).hexdigest()
+        plan["replanned"] = replanned
+        return {**arguments, "plan_json": json.dumps(plan, ensure_ascii=False, separators=(",", ":"))}
+
+    @staticmethod
     def _normalize_arguments(arguments: dict[str, Any]) -> dict[str, Any]:
         normalized = dict(arguments)
         value = normalized.get("gene_pair_id")
@@ -544,6 +570,17 @@ class HermesFusionAgent:
                 break
             action = RuntimeAction(
                 action.action, action.skill, self._normalize_arguments(action.arguments),
+                action.purpose, action.answer,
+            )
+            replanned = any(
+                isinstance(item.get("result"), dict)
+                and isinstance(item["result"].get("data"), dict)
+                and "validation_error" in item["result"]["data"]
+                for item in observations
+            )
+            action = RuntimeAction(
+                action.action, action.skill,
+                self._bind_execution_context(action.skill, action.arguments, question, replanned=replanned),
                 action.purpose, action.answer,
             )
             signature = json.dumps([action.skill, action.arguments], ensure_ascii=False, sort_keys=True)

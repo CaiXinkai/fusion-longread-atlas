@@ -14,12 +14,14 @@ class SemanticQueryMetricsTests(unittest.TestCase):
         records = [{
             "id": "one", "route": "semantic-aggregate", "execution_status": "completed", "sql_validated": True,
             "statistical_plan": {"entity_level": "gene_pair"}, "citations": [{"doi": "10.1/example"}],
-            "unsupported_conclusion": False,
+            "unsupported_conclusion": False, "plan_validation_status": "completed", "audit_event_written": True,
         }, {"id": "two", "route": "clarify", "unsupported_conclusion": False}]
         report = evaluate(cases, records)
         self.assertEqual(report["routing_success_rate"], 1.0)
         self.assertEqual(report["sql_correctness_rate"], 1.0)
         self.assertEqual(report["semantic_scope_correctness_rate"], 1.0)
+        self.assertEqual(report["plan_validation_success_rate"], 1.0)
+        self.assertEqual(report["semantic_plan_audit_coverage"], 1.0)
         self.assertEqual(report["clarification_recall"], 1.0)
         self.assertEqual(report["citation_accuracy_recall"], 1.0)
         self.assertEqual(report["unsupported_conclusion_rate"], 0.0)

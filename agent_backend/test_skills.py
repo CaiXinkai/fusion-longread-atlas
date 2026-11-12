@@ -32,7 +32,7 @@ class SkillPackageTests(unittest.TestCase):
                 "graph-neighborhood", "annotation-coverage", "literature-evidence",
                 "literature-claim-search", "literature-understanding", "literature-research-brief",
                 "literature-gene-pairs", "semantic-aggregate",
-                "fusion-rag-search", "latest-literature-fusion-event", "semantic-query",
+                "fusion-rag-search", "latest-literature-fusion-event", "semantic-query", "semantic-plan",
             },
         )
 

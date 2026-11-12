@@ -358,6 +358,57 @@ class ReadOnlyDataApiTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 422)
 
+    def test_semantic_catalog_exposes_small_versioned_metric_menu(self):
+        response = self.client.get("/api/v1/semantic-catalog", headers=self.headers())
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertIn("version", payload["data"])
+        self.assertIn("supporting_sample_count", payload["data"]["metrics"])
+        self.assertIn("cross_sample_reproducibility", payload["data"]["metrics"])
+        self.assertIn("not a prevalence", payload["data"]["metrics"]["cross_sample_reproducibility"]["definition"])
+
+    def test_semantic_plan_validates_executes_and_audits_concrete_release(self):
+        with tempfile.TemporaryDirectory() as directory:
+            audit_path = Path(directory) / "semantic-audit.jsonl"
+            body = {
+                "data_release": "current",
+                "question_hash": "hashed-question-only",
+                "steps": [{
+                    "id": "cancer-sample-counts", "source": "atlas", "operation": "aggregate",
+                    "entity_level": "gene_pair", "group_by": ["cancer"],
+                    "metrics": ["supporting_sample_count", "cross_sample_reproducibility"],
+                    "filters": {"cohort": "Cancer"}, "limit": 3,
+                }],
+            }
+            with mock.patch.dict("os.environ", {"SEMANTIC_QUERY_AUDIT_LOG": str(audit_path)}):
+                response = self.client.post("/api/v1/semantic-plan", headers=self.headers(), json=body)
+            self.assertEqual(response.status_code, 200)
+            payload = response.json()
+            self.assertEqual(payload["meta"]["execution"], "validated_semantic_plan")
+            self.assertNotEqual(payload["meta"]["resolved_data_release"], "current")
+            step = payload["data"]["steps"][0]
+            self.assertIn("supporting_sample_count", step["metric_definitions"])
+            self.assertLessEqual(len(step["rows"]), 3)
+            audit = audit_path.read_text(encoding="utf-8")
+            self.assertIn('"status": "completed"', audit)
+            self.assertIn('"question_hash": "hashed-question-only"', audit)
+            self.assertNotIn("raw user question", audit)
+
+    def test_semantic_plan_returns_machine_readable_compatibility_error(self):
+        body = {
+            "steps": [{
+                "id": "bad-splice", "source": "atlas", "operation": "aggregate",
+                "entity_level": "gene_pair", "group_by": ["splice_type"],
+                "metrics": ["supporting_sample_count"], "filters": {}, "limit": 3,
+            }],
+        }
+        response = self.client.post("/api/v1/semantic-plan", headers=self.headers(), json=body)
+        self.assertEqual(response.status_code, 422)
+        error = response.json()["error"]
+        self.assertEqual(error["code"], "INVALID_METRIC_FILTER_COMBINATION")
+        self.assertEqual(error["step_id"], "bad-splice")
+        self.assertEqual(error["field"], "group_by")
+
     def test_analysis_sandbox_is_disabled_by_default_and_bounded_when_enabled(self):
         body = {
             "program": "values = [row.get('value', 0) for row in data]\nresult = {'total': sum(values)}",

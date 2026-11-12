@@ -23,6 +23,13 @@ from nl2sql.executor import NL2SQLExecutionError, ReadOnlySQLExecutor
 from nl2sql.validator import SQLValidationError, SQLValidator
 from .repository import METHODOLOGY, QueryTimeoutError, ReadOnlyRepository
 from rag.neo4j_retriever import Neo4jRAGRetriever, RAGConfigurationError
+from .semantic_audit import write_audit_event
+from .semantic_catalog import (
+    SEMANTIC_CATALOG_VERSION as PLAN_CATALOG_VERSION,
+    CatalogError,
+    catalog_document,
+    validate_aggregate_plan,
+)
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -68,7 +75,7 @@ _FUSION_CONTEXT = re.compile(
     r"rearrang(?:ement|ed|ements)?|translocat(?:ion|ed|ions)?)\b|融合|嵌合",
     re.IGNORECASE,
 )
-SEMANTIC_QUERY_CATALOG_VERSION = "2026-11-11.1"
+SEMANTIC_QUERY_CATALOG_VERSION = PLAN_CATALOG_VERSION
 _BREAST_CANCER_TERMS = (
     "breast cancer", "breast carcinoma", "mammary carcinoma",
     "乳腺癌", "乳腺肿瘤", "乳腺肿癌",
@@ -156,6 +163,14 @@ class SemanticAggregateRequest(BaseModel):
 
 class SemanticQueryRequest(BaseModel):
     operations: list[str] = Field(min_length=1, max_length=3)
+
+
+class SemanticPlanRequest(BaseModel):
+    """A small typed DAG, never a model-written SQL/Cypher program."""
+    data_release: str = Field(default="current", max_length=160)
+    question_hash: str = Field(default="", max_length=128)
+    replanned: bool = False
+    steps: list[dict[str, Any]] = Field(min_length=1, max_length=4)
 
 
 class SandboxedAnalysisRequest(BaseModel):
@@ -293,6 +308,13 @@ def create_app(
     async def nl2sql_error(_: Request, __: Exception):
         return JSONResponse(status_code=422, content={"error": {"code": "UNSAFE_QUERY", "message": "The analytical query was rejected by the safety policy"}})
 
+    @application.exception_handler(CatalogError)
+    async def semantic_catalog_error(_: Request, exc: CatalogError):
+        return JSONResponse(
+            status_code=422,
+            content={"error": exc.as_dict()},
+        )
+
     @application.get("/api/health")
     def health() -> dict[str, Any]:
         return {"status": "ok", "service": "fusion-data-api", "api_version": "1.0.0",
@@ -302,6 +324,20 @@ def create_app(
                     "literature_breast_cancer_fusion_events",
                 ],
                 "rag_configured": application.state.rag_retriever is not None}
+
+    @application.get("/api/v1/semantic-catalog")
+    def semantic_catalog(_: None = Depends(authorize)) -> dict[str, Any]:
+        """Expose the complete reviewed menu used by query-plan generation."""
+        with repo.connect() as db:
+            release = repo.release(db)
+        return envelope(
+            catalog_document(), release,
+            execution="semantic_catalog",
+            evidence_limits=[
+                "Only catalog identifiers may be placed in a semantic plan.",
+                "Metric definitions describe represented database observations, not population prevalence or causal evidence.",
+            ],
+        )
 
     @application.get("/api/ready")
     def ready(_: None = Depends(authorize)) -> dict[str, Any]:
@@ -817,6 +853,110 @@ def create_app(
                 "The response includes the normalized query plan so the statistical denominator remains auditable.",
             ],
         )
+
+    @application.post("/api/v1/semantic-plan")
+    def execute_semantic_plan(
+        body: SemanticPlanRequest, _: None = Depends(authorize)
+    ) -> dict[str, Any]:
+        """Validate and execute a small, ordered semantic-plan DAG.
+
+        This is the initial production path for general Atlas statistics.  It
+        intentionally supports only reviewed Atlas aggregation steps; later
+        releases can add Neo4j and RAG step adapters without weakening this
+        validator or allowing free-form query languages.
+        """
+        started = time.monotonic()
+        normalized_steps: list[dict[str, Any]] = []
+        completed: set[str] = set()
+        audit_base = {
+            "request_id": str(uuid.uuid4()),
+            "question_hash": body.question_hash or None,
+            "requested_data_release": body.data_release,
+            "catalog_version": SEMANTIC_QUERY_CATALOG_VERSION,
+        }
+        try:
+            if body.data_release != "current":
+                raise CatalogError(
+                    "UNSUPPORTED_DATA_RELEASE_SELECTOR",
+                    "Only data_release='current' is accepted; it is resolved to a concrete release at execution.",
+                    field="data_release", allowed_values=("current",),
+                )
+            seen_ids: set[str] = set()
+            for raw_step in body.steps:
+                step_id = str(raw_step.get("id") or "")
+                if not step_id or len(step_id) > 80:
+                    raise CatalogError("INVALID_STEP_ID", "Each plan step needs a unique id up to 80 characters.", step_id or None, "id")
+                if step_id in seen_ids:
+                    raise CatalogError("DUPLICATE_STEP_ID", "Plan step ids must be unique.", step_id, "id")
+                seen_ids.add(step_id)
+                dependencies = raw_step.get("depends_on", [])
+                if not isinstance(dependencies, list) or any(not isinstance(item, str) for item in dependencies):
+                    raise CatalogError("INVALID_DEPENDENCIES", "depends_on must be a list of earlier step ids.", step_id, "depends_on")
+                missing = sorted(set(dependencies) - completed)
+                if missing:
+                    raise CatalogError(
+                        "UNRESOLVED_DEPENDENCY", "A plan step depends on a missing or later step.",
+                        step_id, "depends_on", tuple(missing),
+                    )
+                if raw_step.get("source") != "atlas" or raw_step.get("operation") != "aggregate":
+                    raise CatalogError(
+                        "UNSUPPORTED_PLAN_STEP", "This catalog version supports only source='atlas' and operation='aggregate'.",
+                        step_id, "source", ("atlas/aggregate",),
+                    )
+                step = validate_aggregate_plan(raw_step)
+                step["depends_on"] = dependencies
+                normalized_steps.append(step)
+                completed.add(step_id)
+
+            step_results: list[dict[str, Any]] = []
+            release: dict[str, Any] = {}
+            for step in normalized_steps:
+                aggregate, release = repo.semantic_aggregate(
+                    step["entity_level"], step["group_by"], step["metrics"], step["filters"], step["limit"],
+                )
+                step_results.append({
+                    "id": step["id"],
+                    "source": step["source"],
+                    "operation": step["operation"],
+                    "query_plan": aggregate["query_plan"],
+                    "metric_definitions": step["metric_definitions"],
+                    "rows": aggregate["rows"],
+                    "result_summary": {"row_count": len(aggregate["rows"]), "truncated": len(aggregate["rows"]) >= step["limit"]},
+                })
+            elapsed_ms = round((time.monotonic() - started) * 1000, 2)
+            resolved_release = release.get("run_id") or release.get("source_fingerprint") or "unknown"
+            write_audit_event({
+                **audit_base,
+                "status": "completed",
+                "resolved_data_release": resolved_release,
+                "normalized_plan": normalized_steps,
+                "result_summary": [item["result_summary"] for item in step_results],
+                "duration_ms": elapsed_ms,
+                "replanned": body.replanned,
+            })
+            return envelope(
+                {"steps": step_results}, release,
+                execution="validated_semantic_plan",
+                semantic_catalog_version=SEMANTIC_QUERY_CATALOG_VERSION,
+                requested_data_release="current",
+                resolved_data_release=resolved_release,
+                audit={"enabled": True, "question_content_logged": False, "replanned": body.replanned},
+                evidence_limits=[
+                    "Each metric follows the catalog definition returned with the result.",
+                    "Cross-sample reproducibility is a count-based repeat-observation signal, not biological reproducibility or population prevalence.",
+                    "Rows describe represented observations in the resolved data release.",
+                ],
+            )
+        except CatalogError as exc:
+            write_audit_event({
+                **audit_base,
+                "status": "validation_failed",
+                "validation_error": exc.as_dict(),
+                "normalized_plan": normalized_steps,
+                "duration_ms": round((time.monotonic() - started) * 1000, 2),
+                "replanned": body.replanned,
+            })
+            raise
 
     @application.post("/api/v1/rag/search")
     def rag_search(body: RAGSearchRequest, _: None = Depends(authorize)) -> dict[str, Any]:

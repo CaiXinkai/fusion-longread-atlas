@@ -8,6 +8,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
+from .semantic_catalog import METRICS
+
 
 MAX_PAGE_SIZE = 100
 MAX_COMPARE_IDS = 10
@@ -1171,7 +1173,10 @@ class ReadOnlyRepository:
             "sum_supporting_reads": "COALESCE(SUM(c.sample_support_reads),0)",
             "mean_reconstructed_ffpm": "ROUND(AVG(CASE WHEN s.mapped_reads>0 THEN c.sample_support_reads*1000000.0/s.mapped_reads END),6)",
         }
-        if not metrics or any(metric not in metric_sql for metric in metrics):
+        # The public semantic catalog uses domain names.  Legacy metric names
+        # remain accepted by this repository route for backwards compatibility.
+        normalized_metrics = [METRICS.get(metric, {}).get("legacy", metric) for metric in metrics]
+        if not metrics or any(metric not in metric_sql for metric in normalized_metrics):
             raise ValueError("Unsupported or empty semantic metric list")
         if len(group_by) > 2 or any(item not in dimensions for item in group_by):
             raise ValueError("Unsupported semantic grouping")
@@ -1186,7 +1191,7 @@ class ReadOnlyRepository:
             clauses.append(f"{dimensions[key]} = ? COLLATE NOCASE")
             parameters.append(value)
         dimension_select = [f"{dimensions[item]} AS {item}" for item in group_by]
-        metric_select = [f"{metric_sql[item]} AS {item}" for item in metrics]
+        metric_select = [f"{metric_sql[legacy]} AS {metric}" for metric, legacy in zip(metrics, normalized_metrics)]
         select = ",".join([*dimension_select, *metric_select])
         where = " AND ".join(clauses) if clauses else "1=1"
         grouping = " GROUP BY " + ",".join(dimensions[item] for item in group_by) if group_by else ""
