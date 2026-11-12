@@ -1,5 +1,3 @@
-[codex/hotfix-semantic-query 7b103d5] fix: bound rendered disease literature inventory
- 1 file changed, 6 insertions(+), 4 deletions(-)
 """Bounded plan-execute-observe-replan runtime for the PC-FRIA prototype.
 
 The design follows useful Potato/Hermes runtime ideas (iterative tool use,
