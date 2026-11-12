@@ -42,6 +42,33 @@ python evaluation/semantic_query_metrics.py \
   --results /path/to/semantic-planner-results.jsonl
 ```
 
+评测运行器 `run_semantic_planner_eval.py` 会调用已部署 Agent、将结果写为可评分
+JSONL，并通过问题哈希关联 Data API 审计中的规范化计划。为了避免误消耗付费模型，
+默认仅列出选中的案例；实际调用必须同时显式给出 `--execute` 和 `--limit`，或确认
+`--all`。建议先做每层两条烟雾测试：
+
+```bash
+cd ~/fusion-longread-atlas-src/agent_backend
+
+# 不调用模型，只核对选择范围
+python evaluation/run_semantic_planner_eval.py --tier normal --limit 2
+
+# 明确只执行两条；结果默认写入仓库根目录 results/agent-audit/
+python evaluation/run_semantic_planner_eval.py \
+  --tier normal --limit 2 --execute --provider deepseek
+
+python evaluation/semantic_query_metrics.py \
+  --cases evaluation/semantic_planner_eval_v1.jsonl \
+  --results ../results/agent-audit/semantic-planner-eval-results.jsonl
+```
+
+在烟雾测试确认后，按层运行 20 条，避免一次性把 60 条全部送至付费服务：
+
+```bash
+python evaluation/run_semantic_planner_eval.py --tier adversarial --limit 20 --execute
+python evaluation/run_semantic_planner_eval.py --tier ambiguous --limit 20 --execute
+```
+
 ## 失败恢复与真实使用审计
 
 目录校验失败返回稳定的机器可读对象：`code`、`step_id`、`field` 与
@@ -61,4 +88,5 @@ python evaluation/analyze_semantic_audit.py \
 若 `graph_or_rag_evidence` 长期占比高，优先接入 Neo4j DAG 步骤；若
 `literature_retrieval` 占比高，优先扩展文献证据目录。连续出现的验证错误码则是补充
 目录兼容性或改进规划提示词的直接依据。
+
 

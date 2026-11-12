@@ -3,6 +3,7 @@ from __future__ import annotations
 import unittest
 
 from evaluation.semantic_query_metrics import evaluate
+from evaluation.run_semantic_planner_eval import audit_for_question, result_record, select_cases
 
 
 class SemanticQueryMetricsTests(unittest.TestCase):
@@ -25,4 +26,22 @@ class SemanticQueryMetricsTests(unittest.TestCase):
         self.assertEqual(report["clarification_recall"], 1.0)
         self.assertEqual(report["citation_accuracy_recall"], 1.0)
         self.assertEqual(report["unsupported_conclusion_rate"], 0.0)
+
+    def test_runner_selection_and_audit_link_are_bounded_and_content_free(self):
+        cases = [
+            {"id": "normal", "tier": "normal", "question": "one"},
+            {"id": "ambiguous", "tier": "ambiguous", "question": "two"},
+        ]
+        self.assertEqual([item["id"] for item in select_cases(cases, {"normal"}, set(), 1)], ["normal"])
+        import hashlib
+        event = {"question_hash": hashlib.sha256(b"one").hexdigest(), "status": "completed", "normalized_plan": [{"entity_level": "gene_pair"}]}
+        self.assertIs(audit_for_question([event], "one"), event)
+        record = result_record(cases[0], {
+            "answer": "private answer", "tools_used": ["semantic-plan"], "citations": [],
+            "evidence": {"status": "completed"},
+        }, event, 12.0)
+        self.assertEqual(record["route"], "semantic-plan")
+        self.assertNotIn("answer", record)
+        self.assertTrue(record["audit_event_written"])
+
 
