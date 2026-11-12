@@ -52,6 +52,17 @@ _NON_GENE_FUSION_TERMS = {
     "RT", "PCR", "QPCR", "RNA", "DNA", "MRNA", "CDNA", "NGS", "FISH", "FFPE",
     "CFDNA", "CFRNA", "CTDNA", "CTRNA", "WGS", "WES", "RTPCR", "DDPCR",
 }
+# These are conventional hyphenated assay, cell-line, subtype, or protein-variant
+# labels.  They can occur close to a genuine fusion elsewhere in an abstract, so a
+# nearby fusion keyword alone is not sufficient to disambiguate them.
+_NON_FUSION_GENE_PAIRS = {
+    ("MDA", "MB"),       # MDA-MB cell-line family
+    ("SDS", "PAGE"),     # electrophoresis assay
+    ("TCGA", "BRCA"),    # cohort / disease abbreviation
+    ("FLT3", "ITD"),     # internal tandem duplication, not a fusion
+    ("HER2", "BC"),      # HER2-positive breast-cancer abbreviation
+    ("BCR", "ABLP210"),  # BCR-ABL p210 protein-form notation
+}
 _FUSION_CONTEXT = re.compile(
     r"\b(?:fusion|fusions|fusion\s+gene|fusion\s+transcript|chimeric|"
     r"rearrang(?:ement|ed|ements)?|translocat(?:ion|ed|ions)?)\b|融合|嵌合",
@@ -112,6 +123,7 @@ def explicit_fusion_events(*texts: Any) -> list[tuple[str, str]]:
             context = value[max(0, match.start() - 120):min(len(value), match.end() + 120)]
             if (
                 any(gene in _NON_GENE_FUSION_TERMS for gene in event)
+                or event in _NON_FUSION_GENE_PAIRS
                 or not _FUSION_CONTEXT.search(context)
                 or event in seen
             ):
@@ -667,7 +679,7 @@ def create_app(
             entity_level="daily_literature_explicit_fusion_event",
             evidence_limits=[
                 "Breast-cancer scope is determined by explicit English or Chinese disease terms in imported article titles or abstracts.",
-                "Events are literal directional gene-pair strings with nearby fusion-, rearrangement-, translocation-, or chimeric-RNA language; automated relevance screening is not human curation.",
+                "Events are literal directional gene-pair strings with nearby fusion-, rearrangement-, translocation-, or chimeric-RNA language; standard assay, cell-line, subtype, and variant labels are excluded. Automated relevance screening is not human curation.",
                 "Atlas collection only indicates representation in the current core release.",
             ],
         )
