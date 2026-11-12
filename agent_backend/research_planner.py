@@ -194,6 +194,13 @@ def clarification_for_question(question: str, language: str = "zh") -> str | Non
         if language == "zh":
             return "问题同时使用了“病例/患者”和“细胞系”两个不同实体层级。请确认要按患者样本统计，还是按癌细胞系统计，并给出所需阈值。"
         return "The question mixes patient cases and cancer cell lines, which are different entity levels. Please specify which one to count and the desired threshold."
+
+    sample_threshold_terms = ("支持样本", "supporting sample", "supporting samples")
+    threshold_operators = ("大于", "小于", "不少于", "不超过", "超过", ">", "<", "at least", "at most", "more than", "less than")
+    if any(term in lower for term in sample_threshold_terms) and any(term in lower for term in threshold_operators):
+        if language == "zh":
+            return "当前受控统计目录不能以“支持样本数阈值”直接筛选 gene pair。请改为按癌种返回排名结果，或说明是否接受仅按目录支持的细胞系阈值筛选。"
+        return "The current controlled statistics catalog cannot filter gene pairs by a supporting-sample threshold. Please request a cancer-specific ranking instead, or state whether a catalog-supported cell-line threshold is acceptable."
     broad_pairs = any(token in lower for token in (
         "有哪些基因对", "有哪些融合", "列出所有融合", "which fusions", "list gene pairs",
     ))
