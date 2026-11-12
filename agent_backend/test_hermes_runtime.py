@@ -143,6 +143,9 @@ class HermesRuntimeTests(unittest.TestCase):
     def test_research_seed_has_deterministic_evidence_fallback(self):
         executor = FakeExecutor(self.registry)
         agent = HermesFusionAgent(self.registry, executor, UnavailablePlanner(self.registry, []))
+        # The test verifies the non-RAG deterministic fallback path; do not
+        # inherit a deployment-level RAG_ENABLED setting from the runner.
+        agent.bootstrap = ResearchPlanner(self.registry, rag_enabled=False)
         turn = agent.handle("综合说明BCR-ABL1目前有哪些研究支持", "zh")
         self.assertEqual(turn.tools_used, ["research-brief", "literature-understanding"])
         self.assertEqual(turn.status, "resource_unavailable")
