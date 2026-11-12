@@ -199,7 +199,11 @@ def create_app(
 ) -> FastAPI:
     repo = repository or ReadOnlyRepository(
         os.getenv("FUSION_DATABASE", str(DEFAULT_DATABASE)),
-        float(os.getenv("DATA_API_QUERY_TIMEOUT", "10")),
+        # Declarative semantic plans can legitimately perform a grouped
+        # DISTINCT aggregation over the represented call tables.  Ten seconds
+        # is too short on the deployed read-only volume, while thirty seconds
+        # remains a strict bounded read-only budget.
+        float(os.getenv("DATA_API_QUERY_TIMEOUT", "30")),
     )
     token = os.getenv("DATA_API_TOKEN", "") if internal_token is None else internal_token
     application = FastAPI(
