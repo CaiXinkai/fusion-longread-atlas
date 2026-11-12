@@ -672,6 +672,23 @@ class HermesFusionAgent:
             return arguments
         if not isinstance(plan, dict):
             return arguments
+        # Keep the plan's measurement scope faithful to the question.  The
+        # planner sometimes adds a reproducibility metric as a helpful extra,
+        # but that changes the requested statistic and makes audit comparison
+        # needlessly unstable.  It remains available when explicitly asked.
+        asks_cross_sample = any(token in question.lower() for token in (
+            "跨样本", "重复观察", "可重复", "重复性", "reproduc", "repeat", "cross-sample",
+        ))
+        if not asks_cross_sample:
+            for step in plan.get("steps", []):
+                if not isinstance(step, dict):
+                    continue
+                metrics = step.get("metrics")
+                if not isinstance(metrics, list):
+                    continue
+                pruned = [metric for metric in metrics if metric != "cross_sample_reproducibility"]
+                if pruned:
+                    step["metrics"] = pruned
         # Do not trust a model-supplied correlation value.  The Data API logs
         # only this irreversible digest, never the raw question.
         plan["question_hash"] = hashlib.sha256(question.encode("utf-8")).hexdigest()
