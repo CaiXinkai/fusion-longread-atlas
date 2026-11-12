@@ -9,7 +9,7 @@ from unittest import mock
 
 from fastapi.testclient import TestClient
 
-from data_api.app import create_app
+from data_api.app import create_app, explicit_fusion_events
 from data_api.repository import ReadOnlyRepository
 
 
@@ -124,6 +124,27 @@ class ReadOnlyDataApiTests(unittest.TestCase):
             "EWSR1|FLI1",
         )
 
+    def test_semantic_counts_use_deployed_public_snapshot_when_available(self):
+        with tempfile.TemporaryDirectory() as directory:
+            snapshot = Path(directory) / "fusion-atlas.json"
+            snapshot.write_text(
+                '{"meta":{"runId":"snapshot-run","databaseSchema":"1.4.0"},'
+                '"counts":{"samples":7,"genePairs":11,"breakpoints":13,"isoforms":17}}',
+                encoding="utf-8",
+            )
+            with mock.patch.dict(os.environ, {"FUSION_ATLAS_PUBLIC_JSON": str(snapshot)}):
+                client = TestClient(create_app(self.repository, internal_token="test-secret"))
+                response = client.post(
+                    "/api/v1/semantic-query", headers=self.headers(),
+                    json={"operations": ["atlas_counts"]},
+                )
+        self.assertEqual(response.status_code, 200)
+        result = response.json()["data"]["atlas_counts"]
+        self.assertEqual(result["counts"], {
+            "sample": 7, "gene_pair": 11, "breakpoint": 13, "isoform": 17,
+        })
+        self.assertEqual(result["source"], "public_atlas_snapshot")
+
     def test_semantic_query_lists_explicit_breast_cancer_fusion_events(self):
         with tempfile.TemporaryDirectory() as directory:
             daily_database = Path(directory) / "daily.sqlite"
@@ -148,6 +169,16 @@ class ReadOnlyDataApiTests(unittest.TestCase):
         result = response.json()["data"]["literature_breast_cancer_fusion_events"]
         self.assertEqual(result["disease_scope"], "breast_cancer")
         self.assertEqual(result["fusion_events"][0]["gene_pair_id"], "ETV6|NTRK3")
+
+    def test_disease_literature_extraction_rejects_hyphenated_non_fusion_terms(self):
+        self.assertEqual(
+            explicit_fusion_events("MDA-MB-231 and SDS-PAGE were used in breast cancer."),
+            [],
+        )
+        self.assertEqual(
+            explicit_fusion_events("Breast carcinoma with ETV6--NTRK3 fusion was profiled."),
+            [("ETV6", "NTRK3")],
+        )
 
     def test_semantic_query_rejects_unreviewed_operation(self):
         response = self.client.post(
