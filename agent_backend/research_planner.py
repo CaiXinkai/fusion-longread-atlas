@@ -106,6 +106,21 @@ class ResearchPlanner:
         match = FUSION.search(question)
         if not match:
             return None
+        asks_existence = any(token in lower for token in (
+            "是否存在", "有没有", "存在吗", "是否收录", "is there", "does .* exist", "in database",
+        ))
+        if asks_existence and "search-fusions" in self.available:
+            left = LEGACY_GENE_ALIASES.get(match.group(1).upper(), match.group(1).upper())
+            pair = f"{left}--{match.group(2).upper()}"
+            return ResearchPlan(
+                "verify_fusion_gene_pair_existence", "gene_pair", f"{left}|{match.group(2).upper()}",
+                [ResearchStep(
+                    "search-fusions",
+                    {"query": pair, "cancer": "", "min_cell_lines": 0, "normal_status": None, "limit": 5, "offset": 0},
+                    "Search the current atlas for the requested direction-preserving gene pair.",
+                )],
+                output="deterministic_fusion_search_summary",
+            )
         synthesis = any(token in lower for token in (
             "研究支持", "综合证据", "文献综合", "研究全貌", "深入分析", "证据是否一致",
             "证据一致", "研究简报", "综合说明", "总结", "原文段落", "区分",
