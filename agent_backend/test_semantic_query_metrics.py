@@ -44,4 +44,20 @@ class SemanticQueryMetricsTests(unittest.TestCase):
         self.assertNotIn("answer", record)
         self.assertTrue(record["audit_event_written"])
 
+    def test_provider_unavailability_is_reported_but_excluded_from_semantic_rate(self):
+        cases = [
+            {"id": "available", "tier": "normal", "expected_route": "semantic-plan", "expected_outcome": "success"},
+            {"id": "offline", "tier": "normal", "expected_route": "clarify", "expected_outcome": "clarify"},
+        ]
+        records = [
+            {"id": "available", "route": "semantic-plan", "outcome": "success", "execution_status": "completed"},
+            {"id": "offline", "route": "unknown", "outcome": "resource_unavailable", "execution_status": "completed"},
+        ]
+        report = evaluate(cases, records)
+        self.assertEqual(report["infrastructure_unavailable"], 1)
+        self.assertEqual(report["semantically_evaluated"], 1)
+        self.assertEqual(report["routing_success_rate"], 1.0)
+        self.assertEqual(report["tier_summary"]["normal"]["infrastructure_unavailable"], 1)
+
+
 
