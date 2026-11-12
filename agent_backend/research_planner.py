@@ -11,6 +11,15 @@ from skill_executor import SkillRegistry
 
 FUSION = re.compile(r"(?<![A-Za-z0-9])([A-Za-z0-9]+)\s*(?:--|::|[-–—:/|])\s*([A-Za-z0-9]+)(?![A-Za-z0-9])")
 
+# This is deliberately a short, reviewed compatibility map rather than an
+# attempt to infer arbitrary gene symbols from spelling.  A broad fuzzy match
+# would turn an unknown symbol into an apparently observed fusion, which is a
+# worse failure mode than asking the user to confirm it.
+LEGACY_GENE_ALIASES = {"EWS": "EWSR1"}
+KNOWN_GENE_PAIR_TYPOS = {
+    ("EWSR1", "FL11"): "EWSR1--FLI1",
+}
+
 
 @dataclass(frozen=True)
 class ResearchStep:
@@ -145,9 +154,46 @@ class ResearchPlanner:
         return ResearchPlan("synthesize_evidence", "gene_pair", pair, steps[: self.MAX_STEPS])
 
 
+def normalize_question_gene_aliases(question: str) -> str:
+    """Canonicalize only reviewed legacy gene aliases in explicit fusion strings."""
+    def replace(match: re.Match[str]) -> str:
+        left = match.group(1)
+        canonical_left = LEGACY_GENE_ALIASES.get(left.upper(), left.upper())
+        if canonical_left == left.upper():
+            return match.group(0)
+        return f"{canonical_left}--{match.group(2).upper()}"
+
+    return FUSION.sub(replace, question)
+
+
 def clarification_for_question(question: str, language: str = "zh") -> str | None:
     """Return a bounded clarification when a common scientific denominator is missing."""
     lower = question.lower()
+    fusion_match = FUSION.search(question)
+    if fusion_match:
+        left, right = fusion_match.group(1).upper(), fusion_match.group(2).upper()
+        canonical_left = LEGACY_GENE_ALIASES.get(left, left)
+        suggested = KNOWN_GENE_PAIR_TYPOS.get((canonical_left, right))
+        if suggested:
+            if language == "zh":
+                return f"请确认基因对符号：`{left}--{right}` 可能是 `{suggested}`。确认后我再按该标准符号检索。"
+            return f"Please confirm the gene-pair symbol: `{left}--{right}` may mean `{suggested}`. I can query after confirmation."
+
+    subjective_reliability = any(token in lower for token in (
+        "最可靠", "可靠的融合", "值得关注", "临床意义", "临床价值", "临床相关",
+        "most reliable", "most promising", "worth attention", "clinical significance", "clinical relevance",
+    ))
+    if subjective_reliability:
+        if language == "zh":
+            return "请明确判断标准：可按支持样本数、跨样本重复观察数、细胞系数、文献证据类型，或指定癌种与阈值筛选；“可靠/值得关注/临床意义”不能由系统自行定义。"
+        return "Please define the criterion: supporting samples, cross-sample observations, cell lines, literature evidence type, and any cancer or threshold. The system cannot define “reliable”, “promising”, or “clinical significance” on its own."
+
+    case_terms = ("病例", "病人", "患者", "case", "cases", "patient", "patients")
+    cell_line_terms = ("细胞系", "cell line", "cell-line", "cellline")
+    if any(term in lower for term in case_terms) and any(term in lower for term in cell_line_terms):
+        if language == "zh":
+            return "问题同时使用了“病例/患者”和“细胞系”两个不同实体层级。请确认要按患者样本统计，还是按癌细胞系统计，并给出所需阈值。"
+        return "The question mixes patient cases and cancer cell lines, which are different entity levels. Please specify which one to count and the desired threshold."
     broad_pairs = any(token in lower for token in (
         "有哪些基因对", "有哪些融合", "列出所有融合", "which fusions", "list gene pairs",
     ))
@@ -179,5 +225,6 @@ def clarification_for_question(question: str, language: str = "zh") -> str | Non
             return "这里的“最常见”需要明确统计口径：按基因对/断点/异构体的记录数、样本数、细胞系数，还是支持 reads？"
         return "Please define “most common” by entity records, samples, cell lines, or supporting reads."
     return None
+
 
 
