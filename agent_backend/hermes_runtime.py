@@ -322,6 +322,20 @@ def _fallback_summary(observations: list[dict[str, Any]], language: str) -> str:
     return "The language model could not complete query planning and no data retrieval succeeded; no semantic answer was generated. Retry after the model service recovers."
 
 
+def _render_fusion_search(output: dict[str, Any], language: str) -> str:
+    """Render bounded fusion-search results without a synthesis model call."""
+    rows = output.get("data") if isinstance(output, dict) else []
+    rows = rows if isinstance(rows, list) else []
+    if not rows:
+        if language == "zh":
+            return "当前核心数据库中未检出与该方向性基因对完全匹配的记录。此结果仅说明当前发布版本未收录，不等同于该融合在所有研究或样本中不存在。"
+        return "No exact direction-preserving gene-pair record was found in the current core release. This means it is not collected in this release, not that it is absent from all studies or samples."
+    names = [str(row.get("fusion_name") or row.get("gene_pair_id") or "未知") for row in rows[:5] if isinstance(row, dict)]
+    if language == "zh":
+        return "当前核心数据库检出匹配记录：" + "、".join(names) + "。"
+    return "Matching records in the current core release: " + ", ".join(names) + "."
+
+
 def _evidence_fallback(seed: Any, outputs: dict[str, dict[str, Any]], records: list[Any], observations: list[dict[str, Any]], language: str) -> str:
     """Prefer the reviewed deterministic research formatter when possible."""
     if seed is not None and getattr(seed, "output", "") in {
@@ -394,6 +408,8 @@ def _evidence_fallback(seed: Any, outputs: dict[str, dict[str, Any]], records: l
                 "- **Atlas collection:** " + ("Collected." if collection.get("is_collected") else "Not represented in the current core atlas."),
             ])
         return "\n".join(lines)
+    if seed is not None and getattr(seed, "output", "") == "deterministic_fusion_search_summary":
+        return _render_fusion_search(outputs.get("search-fusions", {}), language)
     return _fallback_summary(observations, language)
 
 
@@ -779,7 +795,10 @@ class HermesFusionAgent:
                 if (seed.output in {
                     "deterministic_atlas_latest_summary",
                     "deterministic_semantic_query_summary",
-                } and "semantic-query" in outputs_by_skill):
+                } and "semantic-query" in outputs_by_skill) or (
+                    seed.output == "deterministic_fusion_search_summary"
+                    and "search-fusions" in outputs_by_skill
+                ):
                     final_answer = _evidence_fallback(seed, outputs_by_skill, execution_records, observations, language)
                     events.append(RuntimeEvent(step, "final", "completed", purpose="Render deterministic semantic-query summary."))
                     break
