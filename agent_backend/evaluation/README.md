@@ -33,6 +33,9 @@ python evaluation/semantic_query_metrics.py --results /path/to/executions.jsonl
 引用准确率/精确率，以及无依据结论率。发布前应给每个问题补充可复核的期望答案、
 期望计划和文献标识符；数据版本变化后，数值答案需要重新人工确认。
 
+`resource_unavailable` 会单列为基础设施不可用次数，并从语义路由、口径和澄清
+正确率的分母中排除；它必须由运维单独处理，不能被误解为规划器的语义失败或成功。
+
 使用分层集：
 
 ```bash
@@ -88,5 +91,6 @@ python evaluation/analyze_semantic_audit.py \
 若 `graph_or_rag_evidence` 长期占比高，优先接入 Neo4j DAG 步骤；若
 `literature_retrieval` 占比高，优先扩展文献证据目录。连续出现的验证错误码则是补充
 目录兼容性或改进规划提示词的直接依据。
+
 
 
