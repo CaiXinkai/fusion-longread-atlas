@@ -172,6 +172,14 @@ class ReadOnlyDataApiTests(unittest.TestCase):
 
     def test_disease_literature_extraction_rejects_hyphenated_non_fusion_terms(self):
         self.assertEqual(
+            explicit_fusion_events(
+                "A breast-cancer fusion panel included ETV6--NTRK3 fusion; "
+                "MDA-MB-231 cells, SDS-PAGE, FLT3-ITD, HER2-BC, and BCR-ABLP210 "
+                "were also mentioned."
+            ),
+            [("ETV6", "NTRK3")],
+        )
+        self.assertEqual(
             explicit_fusion_events("MDA-MB-231 and SDS-PAGE were used in breast cancer."),
             [],
         )
