@@ -50,6 +50,10 @@ def route_for(payload: dict[str, Any]) -> str:
         return "semantic-plan"
     if "semantic-query" in tools:
         return "semantic-query"
+    if "search-fusions" in tools:
+        return "search-fusions"
+    if "gene-pair-details" in tools:
+        return "gene-pair-details"
     if "graph-neighborhood" in tools:
         return "graph-neighborhood"
     if "fusion-rag-search" in tools:
@@ -148,4 +152,5 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
 
