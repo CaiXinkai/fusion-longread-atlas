@@ -10,7 +10,7 @@ from skill_executor import SkillExecutor, SkillRegistry
 from local_service_url import validate_loopback_http_url
 from skill_llm import OllamaUnavailable
 from research_orchestrator import ResearchExecution, synthesize_research_execution
-from research_planner import ResearchPlan
+from research_planner import ResearchPlan, ResearchPlanner
 
 
 SKILLS = Path(__file__).resolve().parent / "skills"
@@ -407,6 +407,19 @@ class HermesRuntimeTests(unittest.TestCase):
         from research_planner import clarification_for_question
         clarification = clarification_for_question("EWSR1-FL11 有多少病例？", "zh")
         self.assertIn("EWSR1--FLI1", clarification)
+
+    def test_exact_fusion_existence_uses_bounded_search_without_model(self):
+        plan = ResearchPlanner(self.registry).plan("ZZZ999-FAKE1 在数据库中是否存在？")
+        self.assertIsNotNone(plan)
+        self.assertEqual(plan.output, "deterministic_fusion_search_summary")
+        self.assertEqual(plan.steps[0].skill, "search-fusions")
+        self.assertEqual(plan.steps[0].arguments["query"], "ZZZ999--FAKE1")
+
+    def test_fusion_search_zero_rows_has_scoped_absence_statement(self):
+        from hermes_runtime import _render_fusion_search
+        answer = _render_fusion_search({"data": []}, "zh")
+        self.assertIn("当前核心数据库中未检出", answer)
+        self.assertIn("不等同于", answer)
 
 
 if __name__ == "__main__":
