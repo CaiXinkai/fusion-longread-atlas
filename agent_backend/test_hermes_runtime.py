@@ -74,6 +74,12 @@ class HermesRuntimeTests(unittest.TestCase):
             {"gene_pair_id": "EML4|ALK", "limit": 10},
         )
 
+    def test_reviewed_legacy_gene_alias_is_canonicalized(self):
+        self.assertEqual(
+            HermesFusionAgent._normalize_arguments({"gene_pair_id": "EWS-FLI1"}),
+            {"gene_pair_id": "EWSR1|FLI1"},
+        )
+
     def test_duplicate_call_is_rejected(self):
         args = {"gene_pair_id": "BCR|ABL1"}
         planner = FakePlanner(self.registry, [
@@ -382,9 +388,25 @@ class HermesRuntimeTests(unittest.TestCase):
         clarification = clarification_for_question("数据库中最常见的融合是什么？", "zh")
         self.assertIn("统计口径", clarification)
 
+    def test_subjective_reliability_requests_a_criterion_without_model(self):
+        from research_planner import clarification_for_question
+        clarification = clarification_for_question("哪些融合最可靠？", "zh")
+        self.assertIn("判断标准", clarification)
+
+    def test_patient_and_cell_line_scope_conflict_requests_clarification(self):
+        from research_planner import clarification_for_question
+        clarification = clarification_for_question("列出在三个病例中出现的细胞系融合。", "zh")
+        self.assertIn("不同实体层级", clarification)
+
+    def test_known_gene_pair_typo_requests_confirmation(self):
+        from research_planner import clarification_for_question
+        clarification = clarification_for_question("EWSR1-FL11 有多少病例？", "zh")
+        self.assertIn("EWSR1--FLI1", clarification)
+
 
 if __name__ == "__main__":
     unittest.main()
+
 
 
 
