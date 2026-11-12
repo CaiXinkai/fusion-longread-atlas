@@ -425,7 +425,11 @@ class HermesFusionAgent:
         self.registry, self.executor, self.planner = registry, executor, planner
         self.bootstrap = ResearchPlanner(registry)
         self.max_calls = min(max(int(os.getenv("HERMES_MAX_TOOL_CALLS", "6")), 1), 8)
-        self.max_model_calls = min(max(int(os.getenv("HERMES_MAX_MODEL_CALLS", "2")), 1), 3)
+        # A general semantic turn may need one plan, one bounded correction
+        # after inspecting the first result, and one final synthesis.  Keep
+        # that final synthesis slot instead of reporting successful tools as a
+        # model failure merely because both calls were spent on planning.
+        self.max_model_calls = min(max(int(os.getenv("HERMES_MAX_MODEL_CALLS", "3")), 1), 3)
         self.turn_timeout = min(max(float(os.getenv("HERMES_TURN_TIMEOUT", "240")), 30), 280)
         self.max_observation_chars = min(max(int(os.getenv("HERMES_MAX_OBSERVATION_CHARS", "24000")), 2000), 60000)
 
