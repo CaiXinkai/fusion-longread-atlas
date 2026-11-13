@@ -64,6 +64,28 @@ class ReadOnlyDataApiTests(unittest.TestCase):
             "status": "stale_or_invalid", "source": "core_database",
         })
 
+    def test_vanished_semantic_cache_falls_back_on_next_aggregate_connection(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cache = Path(directory) / "cache.sqlite"
+            with sqlite3.connect(cache) as db:
+                db.execute(
+                    "CREATE TABLE pipeline_run (run_id TEXT, created_at TEXT, "
+                    "schema_version TEXT, source_fingerprint TEXT)"
+                )
+                with sqlite3.connect(DATABASE) as core:
+                    row = core.execute(
+                        "SELECT run_id,created_at,schema_version,source_fingerprint "
+                        "FROM pipeline_run ORDER BY created_at DESC LIMIT 1"
+                    ).fetchone()
+                db.execute("INSERT INTO pipeline_run VALUES (?,?,?,?)", row)
+            repository = ReadOnlyRepository(DATABASE, semantic_database=cache)
+            cache.unlink()
+            with repository.semantic_connect() as db:
+                self.assertEqual(db.execute("SELECT 1").fetchone()[0], 1)
+        self.assertEqual(repository.semantic_cache_metadata(), {
+            "status": "missing", "source": "core_database",
+        })
+
     def test_protected_endpoint_requires_token(self):
         self.assertEqual(self.client.get("/api/v1/metadata").status_code, 401)
 

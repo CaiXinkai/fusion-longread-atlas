@@ -83,7 +83,15 @@ class ReadOnlyRepository:
     @contextmanager
     def semantic_connect(self) -> Iterator[sqlite3.Connection]:
         """Connect to the optional local cache used only for semantic aggregates."""
-        with self._connect_database(self.semantic_database) as connection:
+        database = self.semantic_database
+        # /dev/shm can be cleared while an API process is alive.  A later
+        # cache rebuild is atomic, but a vanished cache must not make the
+        # aggregate endpoint unavailable in the meantime.
+        if database != self.database and not database.is_file():
+            self.semantic_database = self.database
+            self._semantic_cache = {"status": "missing", "source": "core_database"}
+            database = self.database
+        with self._connect_database(database) as connection:
             yield connection
 
     @contextmanager
