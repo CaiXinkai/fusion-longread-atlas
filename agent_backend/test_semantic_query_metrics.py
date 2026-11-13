@@ -59,6 +59,19 @@ class SemanticQueryMetricsTests(unittest.TestCase):
         self.assertEqual(report["routing_success_rate"], 1.0)
         self.assertEqual(report["tier_summary"]["normal"]["infrastructure_unavailable"], 1)
 
+    def test_safe_clarification_is_a_valid_route_when_the_fixture_allows_it(self):
+        cases = [{
+            "id": "legacy-symbol", "tier": "adversarial",
+            "expected_route": "search-fusions_or_semantic-plan",
+            "expected_outcome": "clarify_or_success",
+        }]
+        records = [{
+            "id": "legacy-symbol", "route": "clarify", "outcome": "clarify",
+        }]
+        report = evaluate(cases, records)
+        self.assertEqual(report["routing_success_rate"], 1.0)
+        self.assertEqual(report["tier_summary"]["adversarial"]["expected_outcome_rate"], 1.0)
+
     def test_runner_preserves_bounded_fusion_search_route(self):
         self.assertEqual(route_for({"tools_used": ["search-fusions"]}), "search-fusions")
         self.assertEqual(route_for({"tools_used": ["gene-pair-details"]}), "gene-pair-details")

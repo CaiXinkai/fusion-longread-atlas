@@ -17,8 +17,18 @@ def read_jsonl(path: Path) -> list[dict[str, Any]]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
-def route_matches(expected: str, actual: str) -> bool:
-    return actual in expected.split("_or_")
+def route_matches(expected: str, actual: str, expected_outcome: str = "") -> bool:
+    """Return whether the selected route is compatible with the case contract.
+
+    Some adversarial fixtures intentionally allow either a successful lookup or
+    a safe clarification.  In that situation ``clarify`` is a correct routing
+    decision even when the primary data route is listed separately: scoring it
+    as a route failure would conflate a conservative safety decision with an
+    incorrect route.
+    """
+    return actual in expected.split("_or_") or (
+        actual == "clarify" and "clarify" in expected_outcome.split("_or_")
+    )
 
 
 def expected_plan_matches(expected: dict[str, Any], actual: dict[str, Any]) -> bool:
@@ -69,11 +79,11 @@ def evaluate(cases: list[dict[str, Any]], records: list[dict[str, Any]]) -> dict
             continue
         actual_route = str(record.get("route", ""))
         expected_route = str(case.get("expected_route", ""))
-        matched_route = route_matches(expected_route, actual_route)
+        expected_outcome = str(case.get("expected_outcome", ""))
+        matched_route = route_matches(expected_route, actual_route, expected_outcome)
         route_total += 1
         route_ok += int(matched_route)
         tier_counts["route_ok"] += int(matched_route)
-        expected_outcome = str(case.get("expected_outcome", ""))
         allowed_outcomes = expected_outcome.split("_or_") if expected_outcome else []
         outcome_ok = (
             not allowed_outcomes
