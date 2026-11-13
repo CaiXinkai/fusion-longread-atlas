@@ -17,7 +17,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from research_planner import LEGACY_GENE_ALIASES, ResearchPlanner, clarification_for_question
+from research_planner import LEGACY_GENE_ALIASES, ResearchPlanner, clarification_for_question, refusal_for_question
 from data_api.semantic_audit import write_runtime_audit_event
 from skill_agent import citations_from_output
 from skill_executor import SkillExecutionError, SkillExecutor, SkillRegistry
@@ -679,16 +679,22 @@ class HermesFusionAgent:
         asks_cross_sample = any(token in question.lower() for token in (
             "跨样本", "重复观察", "可重复", "重复性", "reproduc", "repeat", "cross-sample",
         ))
-        if not asks_cross_sample:
-            for step in plan.get("steps", []):
-                if not isinstance(step, dict):
-                    continue
-                metrics = step.get("metrics")
-                if not isinstance(metrics, list):
-                    continue
-                pruned = [metric for metric in metrics if metric != "cross_sample_reproducibility"]
-                if pruned:
-                    step["metrics"] = pruned
+        asks_support_samples = any(token in question.lower() for token in (
+            "支持样本", "样本数", "supporting sample", "sample count",
+        ))
+        for step in plan.get("steps", []):
+            if not isinstance(step, dict):
+                continue
+            metrics = step.get("metrics")
+            if not isinstance(metrics, list):
+                continue
+            pruned = list(metrics)
+            if not asks_cross_sample:
+                pruned = [metric for metric in pruned if metric != "cross_sample_reproducibility"]
+            if asks_cross_sample and not asks_support_samples:
+                pruned = [metric for metric in pruned if metric != "supporting_sample_count"]
+            if pruned:
+                step["metrics"] = pruned
         # Do not trust a model-supplied correlation value.  The Data API logs
         # only this irreversible digest, never the raw question.
         plan["question_hash"] = hashlib.sha256(question.encode("utf-8")).hexdigest()
@@ -746,6 +752,14 @@ class HermesFusionAgent:
         request_id, history = request_id or str(uuid.uuid4()), history or []
         question = self._resolve_follow_up(message.strip(), history)
         turn_started = time.monotonic()
+        refusal = refusal_for_question(question, language)
+        if refusal:
+            turn = HermesTurn(
+                refusal, request_id, [], [],
+                [RuntimeEvent(0, "refusal", "completed")], "refused",
+            )
+            self._write_runtime_audit(question, turn, turn_started, model_calls=0)
+            return turn
         clarification = clarification_for_question(question, language)
         if clarification:
             turn = HermesTurn(
