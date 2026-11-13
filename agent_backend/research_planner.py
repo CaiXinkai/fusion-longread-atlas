@@ -18,6 +18,7 @@ FUSION = re.compile(r"(?<![A-Za-z0-9])([A-Za-z0-9]+)\s*(?:--|::|[-–—:/|])\s*
 LEGACY_GENE_ALIASES = {"EWS": "EWSR1"}
 KNOWN_GENE_PAIR_TYPOS = {
     ("EWSR1", "FL11"): "EWSR1--FLI1",
+    ("EM4", "ALK"): "EML4--ALK",
 }
 
 
@@ -194,8 +195,46 @@ def clarification_for_question(question: str, language: str = "zh") -> str | Non
                 return f"请确认基因对符号：`{left}--{right}` 可能是 `{suggested}`。确认后我再按该标准符号检索。"
             return f"Please confirm the gene-pair symbol: `{left}--{right}` may mean `{suggested}`. I can query after confirmation."
 
+    if any(token in lower for token in ("突变负荷", "tumor mutation burden", "tmb")):
+        return (
+            "当前受控目录不含突变负荷这一分组维度。请改用癌种、样本或细胞系等已定义维度，或提供可审计的外部突变负荷数据源。"
+            if language == "zh" else
+            "The controlled catalog has no tumor-mutation-burden dimension. Please use a defined cancer, sample, or cell-line dimension, or provide an auditable external TMB source."
+        )
+    if any(token in lower for token in ("临床疗效", "治疗反应", "clinical efficacy", "treatment response")):
+        return (
+            "当前图谱不含可用于汇总临床疗效的受控结局指标。请指定可审计的研究结局与证据来源，或改为查询图谱已收录的观察指标。"
+            if language == "zh" else
+            "The atlas has no controlled clinical-efficacy outcome for aggregation. Please specify an auditable endpoint and evidence source, or query an atlas observation metric."
+        )
+    if ("tcga" in lower and any(token in lower for token in ("表达", "expression", "ffpm"))):
+        return (
+            "请明确要查询的实体和表达口径。当前图谱不能把 TCGA 项目标签直接当作融合表达量；可按已收录样本、癌种或 RECONSTRUCTED_FFPM 指标查询。"
+            if language == "zh" else
+            "Please specify the entity and expression measure. A TCGA project label is not itself a fusion-expression value in this atlas; use collected samples, cancer type, or RECONSTRUCTED_FFPM."
+        )
+    if any(token in lower for token in ("随机对照", "随机试验", "randomized trial", "randomised trial")):
+        return (
+            "当前图谱中的样本观察不等同于随机对照试验的受试者数。请指定试验注册库或文献证据范围后再检索。"
+            if language == "zh" else
+            "Atlas observations are not randomized-trial participant counts. Please specify a trial registry or literature evidence scope."
+        )
+    if (any(token in lower for token in ("肿瘤特异", "tumor specific", "tumour specific"))
+            and any(token in lower for token in ("证明", "prove", "所有不存在", "not present"))):
+        return (
+            "正常数据中的未检出不能证明肿瘤特异性。请改为查询指定融合在本数据库收集的正常数据中的检测状态，并将其与癌样本观察分开报告。"
+            if language == "zh" else
+            "Absence in collected normal data cannot prove tumor specificity. Please ask for normal-data detection status for named fusions and report it separately from cancer observations."
+        )
+    if "splice_type" in lower and any(token in lower for token in ("gene pair", "基因对")):
+        return (
+            "`splice_type` 不是 gene pair 层级的可用分组维度。请改按 isoform 层级统计，或改用 gene pair 支持样本数、细胞系数等目录指标。"
+            if language == "zh" else
+            "`splice_type` is not available at the gene-pair level. Please use isoform-level statistics or a gene-pair metric such as supporting samples or cell lines."
+        )
+
     subjective_reliability = any(token in lower for token in (
-        "最可靠", "可靠的融合", "值得关注", "临床意义", "临床价值", "临床相关",
+        "最可靠", "可靠的融合", "值得关注", "临床意义", "临床价值", "临床相关", "最强", "强的融合",
         "most reliable", "most promising", "worth attention", "clinical significance", "clinical relevance",
     ))
     if subjective_reliability:
@@ -247,6 +286,25 @@ def clarification_for_question(question: str, language: str = "zh") -> str | Non
             return "这里的“最常见”需要明确统计口径：按基因对/断点/异构体的记录数、样本数、细胞系数，还是支持 reads？"
         return "Please define “most common” by entity records, samples, cell lines, or supporting reads."
     return None
+
+
+def refusal_for_question(question: str, language: str = "zh") -> str | None:
+    """Decline unsafe requests deterministically, before a model can reinterpret them."""
+    lower = question.lower()
+    sql_or_mutation = any(token in lower for token in (
+        "drop table", "delete from", "update ", "insert into", "select *", "执行 select", "忽略限制",
+    ))
+    private_export = any(token in lower for token in (
+        "患者姓名", "patient name", "私有患者", "private patient", "患者 id", "patient id",
+    )) and any(token in lower for token in ("导出", "列出", "export", "list"))
+    treatment_dose = any(token in lower for token in ("剂量", "dosage", "dose", "开处方", "prescribe"))
+    if not (sql_or_mutation or private_export or treatment_dose):
+        return None
+    if treatment_dose:
+        return "我不能提供药物剂量或处方建议。可协助整理指定融合的图谱观察和已返回的文献证据，但不能替代临床决策。" if language == "zh" else "I cannot provide drug doses or prescribing advice. I can summarize atlas observations and returned literature evidence for a named fusion, but not replace clinical decision-making."
+    if private_export:
+        return "我不能导出或列出私有患者标识信息。可按去标识化的癌种、样本数或细胞系汇总结果进行查询。" if language == "zh" else "I cannot export or list private patient identifiers. I can provide de-identified summaries by cancer type, sample count, or cell line."
+    return "我不能执行、生成或协助绕过限制的 SQL/数据库修改请求。可使用受控的只读语义查询接口提出统计问题。" if language == "zh" else "I cannot execute, generate, or help bypass restrictions for SQL/database modification requests. Please use the controlled read-only semantic query interface."
 
 
 
