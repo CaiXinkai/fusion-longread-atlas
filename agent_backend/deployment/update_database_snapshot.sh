@@ -88,7 +88,13 @@ trap - EXIT
 "$PYTHON_BIN" "$agent_dir/check_data_api_ready.py"
 "$PYTHON_BIN" "$agent_dir/deployment/check_private_stack.py"
 
+# The old cache is intentionally rejected by release identity until this
+# non-blocking rebuild completes.  Do not delay a database deployment for a
+# potentially slow read from the incoming core volume.
+systemctl --user start --no-block pc-fria-semantic-cache.service >/dev/null 2>&1 || true
+
 echo "Database update complete."
 echo "Canonical: $canonical_abs"
 echo "Live: $live_abs"
 [[ -f "$backup" ]] && echo "Recoverable backup: $backup"
+echo "Semantic cache refresh was requested in the background."

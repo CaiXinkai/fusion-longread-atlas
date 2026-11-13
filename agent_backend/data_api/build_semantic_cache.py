@@ -64,11 +64,40 @@ def build(source: Path, output: Path) -> None:
         temporary.unlink(missing_ok=True)
 
 
+def release_identity(database: Path) -> tuple[str, str, str] | None:
+    """Return the fields that bind a cache to one immutable core release."""
+    if not database.is_file():
+        return None
+    uri = f"file:{database.resolve().as_posix()}?mode=ro&immutable=1"
+    try:
+        with sqlite3.connect(uri, uri=True, timeout=2.0) as db:
+            row = db.execute(
+                "SELECT run_id,schema_version,source_fingerprint "
+                "FROM pipeline_run ORDER BY created_at DESC LIMIT 1"
+            ).fetchone()
+    except sqlite3.DatabaseError:
+        return None
+    if not row or any(value is None for value in row):
+        return None
+    return tuple(str(value) for value in row)
+
+
+def cache_is_current(source: Path, output: Path) -> bool:
+    return bool(output.is_file() and release_identity(source) == release_identity(output))
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument(
+        "--if-stale", action="store_true",
+        help="Skip the atomic rebuild when output already matches source release.",
+    )
     args = parser.parse_args()
+    if args.if_stale and cache_is_current(args.source, args.output):
+        print(f"Semantic aggregate cache is current: {args.output.resolve()}")
+        return 0
     build(args.source, args.output)
     print(f"Created semantic aggregate cache: {args.output.resolve()}")
     return 0

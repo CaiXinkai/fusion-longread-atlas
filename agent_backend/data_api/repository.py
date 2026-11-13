@@ -32,11 +32,48 @@ class ReadOnlyRepository:
         self.query_timeout_seconds = max(0.1, float(query_timeout_seconds))
         if not self.database.is_file():
             raise FileNotFoundError(self.database)
-        self.semantic_database = (
-            Path(semantic_database).resolve() if semantic_database else self.database
-        )
-        if not self.semantic_database.is_file():
-            raise FileNotFoundError(self.semantic_database)
+        # A semantic cache is an optional performance optimisation.  It must
+        # never turn a cleared /dev/shm directory into an API outage: the core
+        # release remains authoritative and is always the safe fallback.
+        self.semantic_database = self.database
+        self._semantic_cache = {
+            "status": "disabled" if not semantic_database else "unavailable",
+            "source": "core_database",
+        }
+        if semantic_database:
+            candidate = Path(semantic_database).expanduser().resolve()
+            if not candidate.is_file():
+                self._semantic_cache["status"] = "missing"
+            elif self._same_release(self.database, candidate):
+                self.semantic_database = candidate
+                self._semantic_cache = {"status": "active", "source": "local_semantic_cache"}
+            else:
+                self._semantic_cache["status"] = "stale_or_invalid"
+
+    @staticmethod
+    def _release_identity(database: Path) -> tuple[str, str, str] | None:
+        """Return the immutable-release fields shared by core and cache."""
+        uri = f"file:{database.as_posix()}?mode=ro&immutable=1"
+        try:
+            with sqlite3.connect(uri, uri=True, timeout=2.0) as connection:
+                row = connection.execute(
+                    "SELECT run_id,schema_version,source_fingerprint "
+                    "FROM pipeline_run ORDER BY created_at DESC LIMIT 1"
+                ).fetchone()
+        except sqlite3.DatabaseError:
+            return None
+        if not row or any(value is None for value in row):
+            return None
+        return tuple(str(value) for value in row)
+
+    @classmethod
+    def _same_release(cls, core: Path, cache: Path) -> bool:
+        core_identity = cls._release_identity(core)
+        return bool(core_identity and core_identity == cls._release_identity(cache))
+
+    def semantic_cache_metadata(self) -> dict[str, str]:
+        """Safe cache state for health/readiness responses; never expose paths."""
+        return dict(self._semantic_cache)
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
@@ -110,6 +147,7 @@ class ReadOnlyRepository:
             "missing_objects": missing,
             "integrity": "deferred_to_offline_audit",
             "release": release,
+            "semantic_cache": self.semantic_cache_metadata(),
         }
 
     def metadata(self, include_normal_evidence: bool = False) -> dict[str, Any]:

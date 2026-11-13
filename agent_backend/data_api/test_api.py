@@ -37,6 +37,33 @@ class ReadOnlyDataApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertNotIn(str(DATABASE), response.text)
 
+    def test_missing_semantic_cache_falls_back_to_core_database(self):
+        repository = ReadOnlyRepository(
+            DATABASE,
+            semantic_database=DATABASE.parent / "missing-semantic-cache.sqlite",
+        )
+        self.assertEqual(repository.semantic_database, repository.database)
+        self.assertEqual(repository.semantic_cache_metadata(), {
+            "status": "missing", "source": "core_database",
+        })
+
+    def test_stale_semantic_cache_falls_back_to_core_database(self):
+        with tempfile.TemporaryDirectory() as directory:
+            stale_cache = Path(directory) / "stale.sqlite"
+            with sqlite3.connect(stale_cache) as db:
+                db.execute(
+                    "CREATE TABLE pipeline_run (run_id TEXT, created_at TEXT, "
+                    "schema_version TEXT, source_fingerprint TEXT)"
+                )
+                db.execute(
+                    "INSERT INTO pipeline_run VALUES ('other', '2020-01-01', '0', 'different')"
+                )
+            repository = ReadOnlyRepository(DATABASE, semantic_database=stale_cache)
+        self.assertEqual(repository.semantic_database, repository.database)
+        self.assertEqual(repository.semantic_cache_metadata(), {
+            "status": "stale_or_invalid", "source": "core_database",
+        })
+
     def test_protected_endpoint_requires_token(self):
         self.assertEqual(self.client.get("/api/v1/metadata").status_code, 401)
 

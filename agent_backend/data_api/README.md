@@ -25,6 +25,27 @@ Check readiness from the server:
 curl -H "X-Internal-Token: $DATA_API_TOKEN" http://127.0.0.1:18100/api/ready
 ```
 
+## Optional local semantic cache
+
+Grouped semantic aggregates can use a compact cache in `/dev/shm` rather than
+the remote core SQLite volume.  The cache is strictly an optimisation: if it
+is absent, stale, malformed, or cleared after reboot, the API remains healthy
+and falls back to the configured core database.  Cache and core are matched by
+`run_id`, schema version, and source fingerprint; a mismatch is never used.
+
+The service installer creates `pc-fria-semantic-cache.service`, which rebuilds
+the cache at user-service startup only when the core release has changed and
+then restarts the data API to adopt it.  It can also be invoked manually:
+
+```bash
+systemctl --user start pc-fria-semantic-cache.service
+systemctl --user status pc-fria-semantic-cache.service --no-pager
+```
+
+`GET /api/health` and `GET /api/ready` expose only the safe status and source
+(`active/local_semantic_cache`, `missing/core_database`, or
+`stale_or_invalid/core_database`); they never disclose a filesystem path.
+
 ## Resources
 
 - `GET /api/health`

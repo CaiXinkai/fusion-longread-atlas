@@ -328,7 +328,8 @@ def create_app(
                     "atlas_counts", "latest_literature_fusion_event", "literature_gene_pairs",
                     "literature_breast_cancer_fusion_events",
                 ],
-                "rag_configured": application.state.rag_retriever is not None}
+                "rag_configured": application.state.rag_retriever is not None,
+                "semantic_cache": repo.semantic_cache_metadata()}
 
     @application.get("/api/v1/semantic-catalog")
     def semantic_catalog(_: None = Depends(authorize)) -> dict[str, Any]:
