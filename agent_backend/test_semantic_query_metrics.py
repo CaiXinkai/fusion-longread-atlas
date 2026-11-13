@@ -63,5 +63,11 @@ class SemanticQueryMetricsTests(unittest.TestCase):
         self.assertEqual(route_for({"tools_used": ["search-fusions"]}), "search-fusions")
         self.assertEqual(route_for({"tools_used": ["gene-pair-details"]}), "gene-pair-details")
 
+    def test_runner_classifies_deterministic_refusal(self):
+        treatment = {"answer": "我不能提供药物剂量或处方建议。", "tools_used": [], "evidence": {"status": "refused"}}
+        private = {"answer": "我不能导出私有患者标识信息。", "tools_used": [], "evidence": {"status": "refused"}}
+        self.assertEqual(route_for(treatment), "decline_treatment_advice")
+        self.assertEqual(route_for(private), "refuse")
+
 
 
