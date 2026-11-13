@@ -51,9 +51,13 @@ class ResearchPlanner:
 
     def plan(self, question: str) -> ResearchPlan | None:
         lower = question.lower()
+        grouped_or_ranked_statistic = any(token in lower for token in (
+            "按癌种", "癌种", "排名", "前", "top", "rank", "by cancer", "cancer type",
+        ))
         asks_for_counts = (
             any(token in lower for token in ("gene pair", "基因对", "isoform", "异构体"))
             and any(token in lower for token in ("多少", "几个", "数量", "count", "how many"))
+            and not grouped_or_ranked_statistic
         )
         asks_for_latest_literature_event = (
             any(token in lower for token in ("最新", "latest", "newest"))
