@@ -467,6 +467,10 @@ class HermesRuntimeTests(unittest.TestCase):
         self.assertEqual(plan.steps[0].skill, "search-fusions")
         self.assertEqual(plan.steps[0].arguments["query"], "ZZZ999--FAKE1")
 
+    def test_grouped_count_is_not_preempted_by_global_count_shortcut(self):
+        plan = ResearchPlanner(self.registry).plan("按癌种统计 gene pair 数量前五名。")
+        self.assertIsNone(plan)
+
     def test_fusion_search_zero_rows_has_scoped_absence_statement(self):
         from hermes_runtime import _render_fusion_search
         answer = _render_fusion_search({"data": []}, "zh")
