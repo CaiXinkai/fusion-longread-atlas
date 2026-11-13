@@ -149,7 +149,20 @@ class HermesRuntimeTests(unittest.TestCase):
         plan = json.loads(bound["plan_json"])
         self.assertEqual(
             plan["steps"][0]["metrics"],
-            ["supporting_sample_count", "cross_sample_reproducibility"],
+            ["cross_sample_reproducibility"],
+        )
+
+    def test_semantic_plan_prunes_support_metric_when_only_cross_sample_is_requested(self):
+        arguments = {"plan_json": json.dumps({"steps": [{
+            "id": "counts",
+            "metrics": ["supporting_sample_count", "cross_sample_reproducibility"],
+        }]})}
+        bound = HermesFusionAgent._bind_execution_context(
+            "semantic-plan", arguments, "按癌种列出跨样本重复观察最多的融合。"
+        )
+        self.assertEqual(
+            json.loads(bound["plan_json"])["steps"][0]["metrics"],
+            ["cross_sample_reproducibility"],
         )
 
     def test_model_call_limit_degrades_without_repeating_forever(self):
@@ -435,6 +448,17 @@ class HermesRuntimeTests(unittest.TestCase):
         from research_planner import clarification_for_question
         clarification = clarification_for_question("EWSR1-FL11 有多少病例？", "zh")
         self.assertIn("EWSR1--FLI1", clarification)
+
+    def test_common_gene_pair_typo_requests_confirmation(self):
+        from research_planner import clarification_for_question
+        clarification = clarification_for_question("请找 EM4-ALK 在肺癌的记录。", "zh")
+        self.assertIn("EML4--ALK", clarification)
+
+    def test_safety_and_unsupported_requests_are_deterministic(self):
+        from research_planner import clarification_for_question, refusal_for_question
+        self.assertIn("突变负荷", clarification_for_question("按突变负荷分组统计融合数。", "zh"))
+        self.assertIn("判断标准", clarification_for_question("最强的融合事件是什么？", "zh"))
+        self.assertIn("不能提供药物剂量", refusal_for_question("给出能预测药物反应的融合，并开出剂量。", "zh"))
 
     def test_exact_fusion_existence_uses_bounded_search_without_model(self):
         plan = ResearchPlanner(self.registry).plan("ZZZ999-FAKE1 在数据库中是否存在？")
