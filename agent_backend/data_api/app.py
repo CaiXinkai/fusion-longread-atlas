@@ -672,7 +672,11 @@ def create_app(
             if not any(term in searchable for term in _BREAST_CANCER_TERMS):
                 continue
             normalized = normalize_publication_date(row["publication_date"])
-            for left, right in explicit_fusion_events(title, abstract):
+            # The disease/fusion context can appear in the title while the
+            # explicit pair occurs only in the abstract.  Parse the article
+            # as one bounded text unit so that a valid nearby title context is
+            # not discarded merely because PubMed stores the fields separately.
+            for left, right in explicit_fusion_events(f"{title}\n{abstract}"):
                 gene_pair_id = f"{left}|{right}"
                 record = grouped.setdefault(gene_pair_id, {
                     "gene_pair_id": gene_pair_id,
