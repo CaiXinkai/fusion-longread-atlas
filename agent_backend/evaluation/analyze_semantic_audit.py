@@ -62,7 +62,7 @@ def main() -> int:
                         default=Path("results/agent-audit/semantic-query-audit.jsonl"))
     parser.add_argument("--runtime-log", type=Path,
                         default=Path("results/agent-audit/semantic-runtime-audit.jsonl"))
-    parser.add_argument("--run-source", choices=("production", "evaluation", "mixed_legacy"),
+    parser.add_argument("--run-source", choices=("production", "evaluation", "test", "mixed_legacy"),
                         help="Restrict the report to one auditable traffic source. Missing legacy fields are mixed_legacy.")
     parser.add_argument("--evaluation-run-id",
                         help="Further restrict evaluation traffic to one opaque evaluation run ID.")

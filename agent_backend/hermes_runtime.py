@@ -796,11 +796,14 @@ class HermesFusionAgent:
 
     def handle(
         self, message: str, language: str, history: list[dict[str, str]] | None = None,
-        request_id: str | None = None, run_source: str = "production",
+        request_id: str | None = None, run_source: str = "test",
         evaluation_run_id: str | None = None,
     ) -> HermesTurn:
-        if run_source not in {"production", "evaluation"}:
-            run_source = "production"
+        # The HTTP application always supplies an explicit production/evaluation
+        # source. Direct calls are predominantly unit tests, so isolate them
+        # instead of contaminating production observations.
+        if run_source not in {"production", "evaluation", "test"}:
+            run_source = "test"
         request_id, history = request_id or str(uuid.uuid4()), history or []
         question = self._resolve_follow_up(message.strip(), history)
         turn_started = time.monotonic()

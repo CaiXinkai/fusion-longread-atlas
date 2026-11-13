@@ -170,7 +170,7 @@ class SemanticPlanRequest(BaseModel):
     data_release: str = Field(default="current", max_length=160)
     question_hash: str = Field(default="", max_length=128)
     replanned: bool = False
-    run_source: str = Field(default="production", pattern="^(production|evaluation)$")
+    run_source: str = Field(default="production", pattern="^(production|evaluation|test)$")
     evaluation_run_id: str | None = Field(default=None, max_length=128)
     steps: list[dict[str, Any]] = Field(min_length=1, max_length=4)
 
