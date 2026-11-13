@@ -35,8 +35,10 @@ SQL、Cypher、Shell 命令或修改数据库。模型仅负责生成受约束�
 - `total_supporting_reads`：样本层面支持读段总和；
 - `mean_reconstructed_ffpm`：可评估记录的平均重构 FFPM，非 TPM/FPKM。
 
-每个指标都有适用实体、单位和固定定义。`cancer`、`cell_line`、`project`、
-`platform`、`cohort` 与仅适用于 isoform 的 `splice_type` 也是目录字段。验证器同时
+每个指标都有适用实体、单位、分母和去重规则。目录还返回实体—指标—分组—筛选的
+兼容性矩阵；`cancer`、`cell_line`、`project`、`platform`、`cohort` 与仅适用于
+isoform 的 `splice_type` 都是受控字段。默认不隐含 cohort：除非计划显式筛选，否则
+结果覆盖当前版本中所有已表示队列。验证器同时
 检查格式和语义兼容性；例如 gene pair 不能按 `splice_type` 分组。失败时返回稳定的
 机器可读错误，如 `INVALID_METRIC_FILTER_COMBINATION`，其中包含 `step_id`、`field`
 和可选的 `allowed_values`，供有限次数的重规划或一次性澄清使用。
@@ -57,6 +59,24 @@ SQL、Cypher、Shell 命令或修改数据库。模型仅负责生成受约束�
 
 这份日志是后续扩展目录、选择 Neo4j/RAG 优先级、评估路由质量的依据；它不能保存
 原始用户问题、原始样本信息或未裁剪的大结果集。
+
+## 受控执行循环与上下文状态
+
+复杂问题可进入有限的计划—执行—观察循环，但模型不能直接执行数据库语言。每轮只能
+选择 `execute`、`revise`、`clarify`、`degrade` 或 `final`：其中 `revise` 只允许在
+收到机器可读目录错误后修改 `semantic-plan` 参数，不能新增未审核的执行能力。
+
+- **L0：** 单步计划校验并返回非空结果时，确定性渲染，不反思；
+- **L1：** 目录错误或执行错误触发定向修复；修复次数由
+  `HERMES_MAX_SEMANTIC_PLAN_REPAIRS` 控制，硬上限为 3，超过后一次性澄清或降级；
+- **L2：** 观察到有效空结果时，记录该信号但不擅自放宽范围；模型可选择受控降级，
+  只返回当前最好结果和证据边界；
+- **L3：** 连续降级、重复失败和用户否定应进入审计与评测集，不自动无限循环。
+
+每轮的动作、修复轮数、模型调用数和终止状态会写入 `evidence_package.control_loop`
+及运行时审计。原始大结果不反复塞入模型上下文；模型上下文只保留裁剪后的观察，完整
+输出保留在执行与审计层。这是滑动窗口的兜底，而不是用丢失早期口径的纯对话截断替代
+结构化状态。
 
 ## 两阶段统计与跨源证据包
 

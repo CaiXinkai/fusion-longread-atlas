@@ -93,6 +93,28 @@ class HermesRuntimeTests(unittest.TestCase):
         self.assertEqual(len(executor.calls), 1)
         self.assertTrue(any(event.error_code == "DUPLICATE_CALL" for event in turn.events))
 
+    def test_degrade_is_a_bounded_whitelisted_terminal_action(self):
+        planner = FakePlanner(self.registry, [
+            RuntimeAction("degrade", answer="仅返回当前已验证的范围。", purpose="证据不足时受控降级"),
+        ])
+        turn = HermesFusionAgent(self.registry, FakeExecutor(self.registry), planner).handle(
+            "一个未预定义的复杂问题", "zh"
+        )
+        self.assertEqual(turn.status, "degraded")
+        self.assertEqual(turn.tools_used, [])
+        self.assertTrue(any(event.error_code == "CONTROLLED_DEGRADE" for event in turn.events))
+        self.assertEqual(turn.evidence_package["control_loop"]["terminal_status"], "degrade")
+
+    def test_revise_without_catalog_error_becomes_clarification(self):
+        planner = FakePlanner(self.registry, [
+            RuntimeAction("revise", "semantic-plan", {"plan_json": "{}"}, "无依据修复"),
+        ])
+        executor = FakeExecutor(self.registry)
+        turn = HermesFusionAgent(self.registry, executor, planner).handle("一个未预定义的复杂问题", "zh")
+        self.assertEqual(turn.status, "clarification_required")
+        self.assertEqual(executor.calls, [])
+        self.assertTrue(any(event.error_code == "INVALID_REVISE_ACTION" for event in turn.events))
+
     def test_configured_loopback_port_is_allowed_but_remote_url_is_not(self):
         self.assertEqual(validate_loopback_http_url("http://127.0.0.1:18101"), "http://127.0.0.1:18101")
         with self.assertRaises(ValueError):

@@ -415,6 +415,9 @@ class ReadOnlyDataApiTests(unittest.TestCase):
         self.assertIn("supporting_sample_count", payload["data"]["metrics"])
         self.assertIn("cross_sample_reproducibility", payload["data"]["metrics"])
         self.assertIn("not a prevalence", payload["data"]["metrics"]["cross_sample_reproducibility"]["definition"])
+        self.assertIn("compatibility_matrix", payload["data"])
+        self.assertIn("isoform", payload["data"]["compatibility_matrix"])
+        self.assertIn("denominator", payload["data"]["metrics"]["mean_reconstructed_ffpm"])
 
     def test_semantic_plan_validates_executes_and_audits_concrete_release(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -437,6 +440,7 @@ class ReadOnlyDataApiTests(unittest.TestCase):
             self.assertNotEqual(payload["meta"]["resolved_data_release"], "current")
             step = payload["data"]["steps"][0]
             self.assertIn("supporting_sample_count", step["metric_definitions"])
+            self.assertIn("denominator", step["metric_semantics"]["supporting_sample_count"])
             self.assertLessEqual(len(step["rows"]), 3)
             audit = audit_path.read_text(encoding="utf-8")
             self.assertIn('"status": "completed"', audit)

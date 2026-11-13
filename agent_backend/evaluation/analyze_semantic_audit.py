@@ -34,6 +34,11 @@ def summarize(plan_events: list[dict[str, Any]], runtime_events: list[dict[str, 
     runtime_status = Counter(str(event.get("status", "unknown")) for event in runtime_events)
     repaired = sum(bool(event.get("replan_attempted")) for event in runtime_events)
     clarified = sum(bool(event.get("clarification_returned")) for event in runtime_events)
+    degraded = sum(str(event.get("status")) == "degraded" for event in runtime_events)
+    repair_rounds = [
+        int((event.get("control_loop") or {}).get("repair_rounds", 0))
+        for event in runtime_events
+    ]
     return {
         "semantic_plan": {
             "executions": len(plan_events),
@@ -48,6 +53,8 @@ def summarize(plan_events: list[dict[str, Any]], runtime_events: list[dict[str, 
             "status_counts": dict(sorted(runtime_status.items())),
             "replan_attempt_rate": fraction(repaired, len(runtime_events)),
             "clarification_rate": fraction(clarified, len(runtime_events)),
+            "controlled_degrade_rate": fraction(degraded, len(runtime_events)),
+            "mean_repair_rounds": round(sum(repair_rounds) / len(repair_rounds), 4) if repair_rounds else None,
         },
         "interpretation": (
             "Use route_family_counts to prioritize the next adapter: a sustained graph_or_rag_evidence share supports bringing Neo4j forward; "

@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Any
 
 
-SEMANTIC_CATALOG_VERSION = "2026-11-12.2"
+SEMANTIC_CATALOG_VERSION = "2026-11-13.1"
 
 
 @dataclass
@@ -37,42 +37,70 @@ class CatalogError(ValueError):
 # signal, not an estimate of biological reproducibility or population
 # prevalence.  The explicit definition prevents an LLM from silently turning
 # it into a percentage with an arbitrary denominator.
+ENTITY_DEFINITIONS: dict[str, dict[str, str]] = {
+    "gene_pair": {
+        "definition": "One directional normalized fusion gene pair.",
+        "observation_grain": "gene_pair_sample_call",
+    },
+    "breakpoint": {
+        "definition": "One directional fusion breakpoint representation.",
+        "observation_grain": "breakpoint_sample_call",
+    },
+    "isoform": {
+        "definition": "One reconstructed fusion isoform representation.",
+        "observation_grain": "isoform_sample_call",
+    },
+}
+
+
 METRICS: dict[str, dict[str, Any]] = {
     "distinct_entities": {
         "legacy": "count_entities",
         "entities": {"gene_pair", "breakpoint", "isoform"},
         "definition": "Distinct normalized entity identifiers in the selected represented cohort.",
         "unit": "entities",
+        "denominator": "not_applicable",
+        "deduplication": "DISTINCT entity identifier",
     },
     "supporting_sample_count": {
         "legacy": "count_samples",
         "entities": {"gene_pair", "breakpoint", "isoform"},
         "definition": "Distinct represented sample identifiers supporting the entity.",
         "unit": "samples",
+        "denominator": "not_applicable",
+        "deduplication": "DISTINCT sample identifier",
     },
     "supporting_cell_line_count": {
         "legacy": "count_cell_lines",
         "entities": {"gene_pair", "breakpoint", "isoform"},
         "definition": "Distinct non-empty cancer cell-line labels supporting the entity.",
         "unit": "cell_lines",
+        "denominator": "not_applicable",
+        "deduplication": "DISTINCT non-empty cell-line label",
     },
     "cross_sample_reproducibility": {
         "legacy": "count_samples",
         "entities": {"gene_pair", "breakpoint", "isoform"},
         "definition": "Count-based cross-sample repeat-observation signal: distinct represented supporting samples; not a prevalence or biological reproducibility estimate.",
         "unit": "supporting_samples",
+        "denominator": "not_applicable",
+        "deduplication": "DISTINCT sample identifier",
     },
     "total_supporting_reads": {
         "legacy": "sum_supporting_reads",
         "entities": {"gene_pair", "breakpoint", "isoform"},
         "definition": "Sum of recorded sample-level fusion supporting reads.",
         "unit": "reads",
+        "denominator": "not_applicable",
+        "deduplication": "No deduplication; one recorded sample-level call contributes its recorded reads",
     },
     "mean_reconstructed_ffpm": {
         "legacy": "mean_reconstructed_ffpm",
         "entities": {"gene_pair", "breakpoint", "isoform"},
         "definition": "Mean reconstructed FFPM across evaluable represented sample calls; not TPM or FPKM.",
         "unit": "RECONSTRUCTED_FFPM",
+        "denominator": "evaluable represented sample calls with mapped-read depth",
+        "deduplication": "One evaluable sample-level call per aggregate input row",
     },
 }
 
@@ -88,20 +116,34 @@ DIMENSIONS: dict[str, set[str]] = {
 
 
 def catalog_document() -> dict[str, Any]:
+    compatibility_matrix = {
+        entity: {
+            "metrics": sorted(name for name, spec in METRICS.items() if entity in spec["entities"]),
+            "group_by": sorted(name for name, entities in DIMENSIONS.items() if entity in entities),
+            "filters": sorted(name for name, entities in DIMENSIONS.items() if entity in entities),
+        }
+        for entity in ENTITY_DEFINITIONS
+    }
     return {
         "version": SEMANTIC_CATALOG_VERSION,
-        "entities": ["gene_pair", "breakpoint", "isoform"],
+        # Keep the original list stable for existing Skill metadata consumers;
+        # detailed definitions are additive in the next field.
+        "entities": sorted(ENTITY_DEFINITIONS),
+        "entity_definitions": ENTITY_DEFINITIONS,
         "metrics": {
             name: {
                 "entities": sorted(spec["entities"]),
                 "definition": spec["definition"],
                 "unit": spec["unit"],
+                "denominator": spec["denominator"],
+                "deduplication": spec["deduplication"],
             }
             for name, spec in METRICS.items()
         },
         "dimensions": {name: sorted(entities) for name, entities in DIMENSIONS.items()},
+        "compatibility_matrix": compatibility_matrix,
         "defaults": {
-            "cohort": "No implicit cohort filter; the returned plan records every explicit filter.",
+            "cohort": "No implicit cohort filter: every represented cohort is included unless the plan supplies a cohort filter.",
             "deduplication": "Distinct identifiers are used for entity, sample and cell-line count metrics.",
             "data_release": "current resolves to the concrete release at execution time and is recorded in the audit event.",
             "per_group_limit": "When present, returns the leading entities within each non-entity grouping rather than a global ranking.",
@@ -154,6 +196,12 @@ def validate_aggregate_plan(step: dict[str, Any]) -> dict[str, Any]:
                 step_id, "group_by" if dimension in group_by else "filters",
                 tuple(sorted(DIMENSIONS[dimension])),
             )
+    for dimension, value in filters.items():
+        if isinstance(value, bool) or not isinstance(value, (str, int, float)) or (isinstance(value, str) and not value.strip()):
+            raise CatalogError(
+                "INVALID_FILTER_VALUE", "Each filter value must be one non-empty scalar value.",
+                step_id, "filters", (dimension,),
+            )
     limit = step.get("limit", 20)
     if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 100:
         raise CatalogError("INVALID_LIMIT", "limit must be an integer from 1 to 100.", step_id, "limit")
@@ -182,4 +230,12 @@ def validate_aggregate_plan(step: dict[str, Any]) -> dict[str, Any]:
         "limit": limit,
         "per_group_limit": per_group_limit,
         "metric_definitions": {metric: METRICS[metric]["definition"] for metric in metrics},
+        "metric_semantics": {
+            metric: {
+                "unit": METRICS[metric]["unit"],
+                "denominator": METRICS[metric]["denominator"],
+                "deduplication": METRICS[metric]["deduplication"],
+            }
+            for metric in metrics
+        },
     }

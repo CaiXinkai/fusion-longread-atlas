@@ -930,6 +930,7 @@ def create_app(
                     "operation": step["operation"],
                     "query_plan": aggregate["query_plan"],
                     "metric_definitions": step["metric_definitions"],
+                    "metric_semantics": step["metric_semantics"],
                     "rows": aggregate["rows"],
                     "result_summary": {"row_count": len(aggregate["rows"]), "truncated": len(aggregate["rows"]) >= step["limit"]},
                 })
