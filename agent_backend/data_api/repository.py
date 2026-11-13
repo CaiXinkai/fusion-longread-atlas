@@ -22,15 +22,36 @@ class QueryTimeoutError(RuntimeError):
 
 
 class ReadOnlyRepository:
-    def __init__(self, database: str | Path, query_timeout_seconds: float = 10.0):
+    def __init__(
+        self,
+        database: str | Path,
+        query_timeout_seconds: float = 10.0,
+        semantic_database: str | Path | None = None,
+    ):
         self.database = Path(database).resolve()
         self.query_timeout_seconds = max(0.1, float(query_timeout_seconds))
         if not self.database.is_file():
             raise FileNotFoundError(self.database)
+        self.semantic_database = (
+            Path(semantic_database).resolve() if semantic_database else self.database
+        )
+        if not self.semantic_database.is_file():
+            raise FileNotFoundError(self.semantic_database)
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
-        uri = f"file:{self.database.as_posix()}?mode=ro&immutable=1"
+        with self._connect_database(self.database) as connection:
+            yield connection
+
+    @contextmanager
+    def semantic_connect(self) -> Iterator[sqlite3.Connection]:
+        """Connect to the optional local cache used only for semantic aggregates."""
+        with self._connect_database(self.semantic_database) as connection:
+            yield connection
+
+    @contextmanager
+    def _connect_database(self, database: Path) -> Iterator[sqlite3.Connection]:
+        uri = f"file:{database.as_posix()}?mode=ro&immutable=1"
         connection = sqlite3.connect(uri, uri=True, timeout=2.0)
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA query_only=ON")
@@ -1251,7 +1272,7 @@ class ReadOnlyRepository:
         if per_group_limit is None:
             query = f"{aggregate_query} ORDER BY {order_metric} DESC LIMIT ?"
             query_parameters = [*parameters, limit]
-            with self.connect() as db:
+            with self.semantic_connect() as db:
                 rows = self.rows(db.execute(query, query_parameters))
                 release = self.release(db)
         else:
@@ -1279,7 +1300,7 @@ class ReadOnlyRepository:
                     f"WHERE {where}"
                 )
                 states: dict[tuple[Any, str], dict[str, Any]] = {}
-                with self.connect() as db:
+                with self.semantic_connect() as db:
                     for call in db.execute(stream_query, parameters):
                         group_value = call["_semantic_group"]
                         entity_value = str(call["entity_id"])
@@ -1336,7 +1357,7 @@ class ReadOnlyRepository:
                     f") SELECT * FROM ranked WHERE _semantic_rank<=? ORDER BY {partition_by},{grouped_order} LIMIT ?"
                 )
                 query_parameters = [*parameters, per_group_limit, limit]
-                with self.connect() as db:
+                with self.semantic_connect() as db:
                     rows = self.rows(db.execute(query, query_parameters))
                     release = self.release(db)
         for row in rows:

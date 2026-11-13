@@ -204,6 +204,7 @@ def create_app(
         # is too short on the deployed read-only volume, while thirty seconds
         # remains a strict bounded read-only budget.
         float(os.getenv("DATA_API_QUERY_TIMEOUT", "30")),
+        semantic_database=os.getenv("FUSION_SEMANTIC_DATABASE") or None,
     )
     token = os.getenv("DATA_API_TOKEN", "") if internal_token is None else internal_token
     application = FastAPI(
