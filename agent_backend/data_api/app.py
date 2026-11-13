@@ -207,6 +207,7 @@ def create_app(
         # remains a strict bounded read-only budget.
         float(os.getenv("DATA_API_QUERY_TIMEOUT", "30")),
         semantic_database=os.getenv("FUSION_SEMANTIC_DATABASE") or None,
+        local_database=os.getenv("FUSION_LOCAL_DATABASE") or None,
     )
     token = os.getenv("DATA_API_TOKEN", "") if internal_token is None else internal_token
     application = FastAPI(
@@ -331,7 +332,8 @@ def create_app(
                     "literature_breast_cancer_fusion_events",
                 ],
                 "rag_configured": application.state.rag_retriever is not None,
-                "semantic_cache": repo.semantic_cache_metadata()}
+                "semantic_cache": repo.semantic_cache_metadata(),
+                "local_core_cache": repo.local_core_cache_metadata()}
 
     @application.get("/api/v1/semantic-catalog")
     def semantic_catalog(_: None = Depends(authorize)) -> dict[str, Any]:

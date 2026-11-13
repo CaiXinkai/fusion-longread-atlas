@@ -25,7 +25,22 @@ Check readiness from the server:
 curl -H "X-Internal-Token: $DATA_API_TOKEN" http://127.0.0.1:18100/api/ready
 ```
 
-## Optional local semantic cache
+## Optional local core snapshot and semantic cache
+
+If the immutable core release is on a remote volume, all ordinary endpoint
+queries can use a byte-for-byte local snapshot in `/dev/shm`. It is verified by
+the release identity (`run_id`, schema version and source fingerprint), is
+atomically replaced, and falls back safely to the authoritative core release
+when missing or stale. The installer creates `pc-fria-local-core-cache.service`.
+
+```bash
+systemctl --user start pc-fria-local-core-cache.service
+systemctl --user status pc-fria-local-core-cache.service --no-pager
+```
+
+`GET /api/health` reports `local_core_cache` without revealing filesystem paths.
+
+Grouped semantic aggregates can additionally use the smaller semantic cache:
 
 Grouped semantic aggregates can use a compact cache in `/dev/shm` rather than
 the remote core SQLite volume.  The cache is strictly an optimisation: if it

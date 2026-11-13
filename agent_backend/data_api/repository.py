@@ -27,15 +27,34 @@ class ReadOnlyRepository:
         database: str | Path,
         query_timeout_seconds: float = 10.0,
         semantic_database: str | Path | None = None,
+        local_database: str | Path | None = None,
     ):
         self.database = Path(database).resolve()
         self.query_timeout_seconds = max(0.1, float(query_timeout_seconds))
         if not self.database.is_file():
             raise FileNotFoundError(self.database)
+        # The immutable source release can live on a slow mounted volume.  A
+        # byte-for-byte local snapshot is an optional read acceleration for
+        # all reviewed endpoints, unlike the narrower semantic aggregate
+        # cache.  It is usable only after release-identity verification.
+        self.read_database = self.database
+        self._local_core_cache = {
+            "status": "disabled" if not local_database else "unavailable",
+            "source": "core_database",
+        }
+        if local_database:
+            candidate = Path(local_database).expanduser().resolve()
+            if not candidate.is_file():
+                self._local_core_cache["status"] = "missing"
+            elif self._same_release(self.database, candidate):
+                self.read_database = candidate
+                self._local_core_cache = {"status": "active", "source": "local_core_snapshot"}
+            else:
+                self._local_core_cache["status"] = "stale_or_invalid"
         # A semantic cache is an optional performance optimisation.  It must
         # never turn a cleared /dev/shm directory into an API outage: the core
         # release remains authoritative and is always the safe fallback.
-        self.semantic_database = self.database
+        self.semantic_database = self.read_database
         self._semantic_cache = {
             "status": "disabled" if not semantic_database else "unavailable",
             "source": "core_database",
@@ -75,9 +94,13 @@ class ReadOnlyRepository:
         """Safe cache state for health/readiness responses; never expose paths."""
         return dict(self._semantic_cache)
 
+    def local_core_cache_metadata(self) -> dict[str, str]:
+        """Safe status for the optional all-endpoint local core snapshot."""
+        return dict(self._local_core_cache)
+
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
-        with self._connect_database(self.database) as connection:
+        with self._connect_database(self.read_database) as connection:
             yield connection
 
     @contextmanager
@@ -87,10 +110,10 @@ class ReadOnlyRepository:
         # /dev/shm can be cleared while an API process is alive.  A later
         # cache rebuild is atomic, but a vanished cache must not make the
         # aggregate endpoint unavailable in the meantime.
-        if database != self.database and not database.is_file():
-            self.semantic_database = self.database
+        if database != self.read_database and not database.is_file():
+            self.semantic_database = self.read_database
             self._semantic_cache = {"status": "missing", "source": "core_database"}
-            database = self.database
+            database = self.read_database
         with self._connect_database(database) as connection:
             yield connection
 

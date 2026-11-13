@@ -13,7 +13,10 @@ from data_api.app import create_app, explicit_fusion_events
 from data_api.repository import ReadOnlyRepository
 
 
-DATABASE = Path(__file__).resolve().parents[2] / "analysis" / "database" / "fusion_longread_core.sqlite"
+DATABASE = Path(os.getenv(
+    "FUSION_TEST_DATABASE",
+    str(Path(__file__).resolve().parents[2] / "analysis" / "database" / "fusion_longread_core.sqlite"),
+)).expanduser()
 
 
 class ReadOnlyDataApiTests(unittest.TestCase):
@@ -46,6 +49,26 @@ class ReadOnlyDataApiTests(unittest.TestCase):
         self.assertEqual(repository.semantic_cache_metadata(), {
             "status": "missing", "source": "core_database",
         })
+
+    def test_matching_local_core_snapshot_is_used_for_general_connections(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "source.sqlite"
+            local = Path(directory) / "local.sqlite"
+            for path in (source, local):
+                with sqlite3.connect(path) as db:
+                    db.execute(
+                        "CREATE TABLE pipeline_run (run_id TEXT, created_at TEXT, "
+                        "schema_version TEXT, source_fingerprint TEXT)"
+                    )
+                    db.execute("INSERT INTO pipeline_run VALUES ('same', '2026-01-01', '1', 'fingerprint')")
+                    db.execute("CREATE TABLE marker (value TEXT)")
+                    db.execute("INSERT INTO marker VALUES (?)", ("local" if path == local else "source",))
+            repository = ReadOnlyRepository(source, local_database=local)
+            with repository.connect() as db:
+                self.assertEqual(db.execute("SELECT value FROM marker").fetchone()[0], "local")
+            self.assertEqual(repository.local_core_cache_metadata(), {
+                "status": "active", "source": "local_core_snapshot",
+            })
 
     def test_stale_semantic_cache_falls_back_to_core_database(self):
         with tempfile.TemporaryDirectory() as directory:
