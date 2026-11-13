@@ -24,7 +24,7 @@ from skill_executor import SkillExecutionError, SkillExecutor, SkillRegistry
 from skill_llm import DeepSeekClient, OllamaClient, OllamaUnavailable
 
 
-FUSION = re.compile(r"(?<![A-Za-z0-9])([A-Za-z0-9]+)\s*(?:--|::|[-–—:/|])\s*([A-Za-z0-9]+)(?![A-Za-z0-9])")
+FUSION = re.compile(r"(?<![A-Za-z0-9])([A-Za-z0-9]+)\s*(?:--|::|[-–—:/|／])\s*([A-Za-z0-9]+)(?![A-Za-z0-9])")
 
 
 @dataclass(frozen=True)

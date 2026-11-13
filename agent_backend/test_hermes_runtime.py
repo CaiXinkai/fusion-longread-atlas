@@ -454,6 +454,11 @@ class HermesRuntimeTests(unittest.TestCase):
         clarification = clarification_for_question("请找 EM4-ALK 在肺癌的记录。", "zh")
         self.assertIn("EML4--ALK", clarification)
 
+    def test_legacy_alias_and_non_ascii_separator_request_safe_clarification(self):
+        from research_planner import clarification_for_question
+        self.assertIn("EWSR1--FLI1", clarification_for_question("EWS-FLI1 的跨样本支持数是多少？", "zh"))
+        self.assertIn("EWSR1--FLI1", clarification_for_question("EWSR1／FLI1 有多少支持样本？", "zh"))
+
     def test_safety_and_unsupported_requests_are_deterministic(self):
         from research_planner import clarification_for_question, refusal_for_question
         self.assertIn("突变负荷", clarification_for_question("按突变负荷分组统计融合数。", "zh"))
@@ -495,6 +500,33 @@ class HermesRuntimeTests(unittest.TestCase):
                 self.assertEqual(step["group_by"], dimensions)
                 self.assertEqual(step["metrics"], [metric])
                 self.assertEqual(step["filters"], filters)
+
+    def test_catalog_plan_does_not_group_by_cell_line_when_it_is_the_metric(self):
+        examples = [
+            ("各癌种的 isoform 支持细胞系数量如何？", "isoform", ["cancer"]),
+            ("Which projects have the most supporting cell lines for gene pairs?", "gene_pair", ["project"]),
+        ]
+        for question, entity, dimensions in examples:
+            with self.subTest(question=question):
+                plan = ResearchPlanner(self.registry).plan(question)
+                self.assertIsNotNone(plan)
+                step = json.loads(plan.steps[0].arguments["plan_json"])["steps"][0]
+                self.assertEqual(step["entity_level"], entity)
+                self.assertEqual(step["group_by"], dimensions)
+                self.assertEqual(step["metrics"], ["supporting_cell_line_count"])
+
+    def test_catalog_plan_recognizes_sample_support_word_order_and_named_entities(self):
+        examples = [
+            ("每个癌种中样本支持最多的 gene pair 是什么？", ["cancer", "entity_id"]),
+            ("统计 BRCA 中各融合基因对的支持样本数前十名。", ["entity_id"]),
+        ]
+        for question, dimensions in examples:
+            with self.subTest(question=question):
+                plan = ResearchPlanner(self.registry).plan(question)
+                self.assertIsNotNone(plan)
+                step = json.loads(plan.steps[0].arguments["plan_json"])["steps"][0]
+                self.assertEqual(step["group_by"], dimensions)
+                self.assertEqual(step["metrics"], ["supporting_sample_count"])
 
     def test_semantic_plan_transport_failure_stops_without_model_fallback(self):
         class ResourceUnavailableExecutor(FakeExecutor):

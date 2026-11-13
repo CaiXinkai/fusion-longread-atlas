@@ -10,7 +10,7 @@ from typing import Any
 from skill_executor import SkillRegistry
 
 
-FUSION = re.compile(r"(?<![A-Za-z0-9])([A-Za-z0-9]+)\s*(?:--|::|[-–—:/|])\s*([A-Za-z0-9]+)(?![A-Za-z0-9])")
+FUSION = re.compile(r"(?<![A-Za-z0-9])([A-Za-z0-9]+)\s*(?:--|::|[-–—:/|／])\s*([A-Za-z0-9]+)(?![A-Za-z0-9])")
 
 # This is deliberately a short, reviewed compatibility map rather than an
 # attempt to infer arbitrary gene symbols from spelling.  A broad fuzzy match
@@ -85,7 +85,7 @@ class ResearchPlanner:
                 "支持细胞系", "supporting cell line", "supporting cell lines",
             )) else
             "supporting_sample_count" if any(token in lower for token in (
-                "支持样本", "supporting sample", "supporting samples",
+                "支持样本", "样本支持", "supporting sample", "supporting samples", "sample support",
             )) else
             "distinct_entities" if any(token in lower for token in (
                 "数量", "多少", "几个", "number", "count", "how many", "最多", "最高", "most",
@@ -107,6 +107,11 @@ class ResearchPlanner:
             dimension for dimension, tokens in dimension_tokens
             if any(token in lower for token in tokens)
         ]
+        # "supporting cell-line count" names a metric, not an extra requested
+        # grouping.  Keeping cell_line here would silently change "by cancer"
+        # into a cancer-by-cell-line table.
+        if metric == "supporting_cell_line_count" and "cell_line" in group_by:
+            group_by.remove("cell_line")
         # A request for the leading named entity within another grouping needs
         # an identity dimension; a request ranking groups (e.g. cell lines)
         # does not.  The distinction avoids changing the denominator.
@@ -116,6 +121,9 @@ class ResearchPlanner:
             or (len(group_by) == 1 and group_by[0] == "cancer"
                 and any(token in lower for token in ("融合基因对", "gene pair", "fusion"))
                 and any(token in lower for token in ("最多", "最高", "top", "leading")))
+            or any(token in lower for token in (
+                "各融合基因对", "每个融合基因对", "each gene pair", "all gene pairs",
+            ))
             or ("cancer" in group_by and any(token in lower for token in (
                 "癌种和 gene pair", "cancer and gene pair", "癌种和基因对",
             )))
@@ -324,11 +332,35 @@ def clarification_for_question(question: str, language: str = "zh") -> str | Non
     if fusion_match:
         left, right = fusion_match.group(1).upper(), fusion_match.group(2).upper()
         canonical_left = LEGACY_GENE_ALIASES.get(left, left)
+        if canonical_left != left:
+            if language == "zh":
+                return (
+                    f"`{left}` 是旧基因符号；我会将其规范化为 `{canonical_left}--{right}`。"
+                    "请确认是否按该标准符号继续查询。"
+                )
+            return (
+                f"`{left}` is a legacy symbol; I would normalize it to `{canonical_left}--{right}`. "
+                "Please confirm that this is the intended canonical fusion before I query it."
+            )
         suggested = KNOWN_GENE_PAIR_TYPOS.get((canonical_left, right))
         if suggested:
             if language == "zh":
                 return f"请确认基因对符号：`{left}--{right}` 可能是 `{suggested}`。确认后我再按该标准符号检索。"
             return f"Please confirm the gene-pair symbol: `{left}--{right}` may mean `{suggested}`. I can query after confirmation."
+        if any(token in lower for token in (
+            "支持样本", "样本支持", "supporting sample", "supporting samples", "sample support",
+        )):
+            canonical_pair = f"{canonical_left}--{right}"
+            if language == "zh":
+                return (
+                    f"已识别基因对 `{canonical_pair}`。当前受控统计目录尚不支持以单一基因对直接汇总支持样本数；"
+                    "请确认是否改为查询该基因对的详细观测记录，或指定癌种后返回基因对排名。"
+                )
+            return (
+                f"I recognized `{canonical_pair}`. The current controlled statistics catalog does not yet "
+                "aggregate supporting samples for one named gene pair directly; please confirm whether to retrieve "
+                "its detailed observations or specify a cancer-specific ranking."
+            )
 
     if any(token in lower for token in ("突变负荷", "tumor mutation burden", "tmb")):
         return (
