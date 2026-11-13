@@ -71,6 +71,8 @@ def route_for(payload: dict[str, Any]) -> str:
 
 def outcome_for(payload: dict[str, Any]) -> str:
     evidence = payload.get("evidence") or {}
+    if evidence.get("status") == "resource_unavailable":
+        return "resource_unavailable"
     if evidence.get("status") == "clarification_required":
         return "clarify"
     if evidence.get("status") == "refused":

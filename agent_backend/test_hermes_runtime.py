@@ -496,6 +496,42 @@ class HermesRuntimeTests(unittest.TestCase):
                 self.assertEqual(step["metrics"], [metric])
                 self.assertEqual(step["filters"], filters)
 
+    def test_semantic_plan_transport_failure_stops_without_model_fallback(self):
+        class ResourceUnavailableExecutor(FakeExecutor):
+            def execute(self, name, parameters, execution_id):
+                from skill_executor import ExecutionRecord, SkillExecutionResult
+                self.calls.append((name, parameters))
+                return SkillExecutionResult(
+                    ExecutionRecord(execution_id, name, "fake", "completed", 0, 1, 0, 10),
+                    {
+                        "meta": {"execution": "semantic_plan_resource_unavailable", "error_code": "DATA_API_TIMEOUT"},
+                        "data": {"execution_error": {"code": "DATA_API_TIMEOUT"}},
+                    },
+                )
+
+        executor = ResourceUnavailableExecutor(self.registry)
+        turn = HermesFusionAgent(self.registry, executor, FakePlanner(self.registry, [])).handle(
+            "Show mean reconstructed FFPM by cancer for isoforms.", "zh"
+        )
+        self.assertEqual(turn.status, "resource_unavailable")
+        self.assertIn("DATA_API_TIMEOUT", turn.answer)
+        self.assertNotIn("无法给出按癌种", turn.answer)
+        self.assertEqual(len(executor.calls), 1)
+
+    def test_semantic_plan_labels_isoforms_without_claiming_they_are_gene_pairs(self):
+        from hermes_runtime import _render_semantic_plan
+        long_isoform = "A" * 240
+        answer = _render_semantic_plan({
+            "meta": {"resolved_data_release": "fixture"},
+            "data": {"steps": [{
+                "query_plan": {"entity_level": "isoform", "group_by": ["entity_id"]},
+                "rows": [{"entity_id": long_isoform, "supporting_sample_count": 3}],
+            }]},
+        }, "zh")
+        self.assertIn("异构体", answer)
+        self.assertNotIn("融合基因对 " + long_isoform, answer)
+        self.assertIn("…", answer)
+
     def test_new_ambiguous_semantic_phrases_clarify_without_model(self):
         from research_planner import clarification_for_question
         prompts = (

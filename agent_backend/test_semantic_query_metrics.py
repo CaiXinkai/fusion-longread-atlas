@@ -69,5 +69,10 @@ class SemanticQueryMetricsTests(unittest.TestCase):
         self.assertEqual(route_for(treatment), "decline_treatment_advice")
         self.assertEqual(route_for(private), "refuse")
 
+    def test_runner_keeps_resource_failure_distinct_from_success(self):
+        payload = {"answer": "no data", "tools_used": ["semantic-plan"], "evidence": {"status": "resource_unavailable"}}
+        from evaluation.run_semantic_planner_eval import outcome_for
+        self.assertEqual(outcome_for(payload), "resource_unavailable")
+
 
 

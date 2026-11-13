@@ -432,6 +432,34 @@ def _semantic_plan_validation_error(output: dict[str, Any] | None) -> dict[str, 
     return error if isinstance(error, dict) else None
 
 
+def _semantic_plan_execution_error(output: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Read an operational semantic-plan failure without treating it as repairable.
+
+    Query timeouts and unavailable local services do not say anything about
+    the user's requested observation.  Keeping them separate from catalog
+    validation errors prevents an LLM from attempting a meaningless repair or
+    fabricating a prose answer after an empty observation.
+    """
+    if not isinstance(output, dict):
+        return None
+    data = output.get("data")
+    error = data.get("execution_error") if isinstance(data, dict) else None
+    return error if isinstance(error, dict) else None
+
+
+def _semantic_plan_resource_message(error: dict[str, Any], language: str) -> str:
+    code = str(error.get("code") or "DATA_API_UNAVAILABLE")
+    if language == "zh":
+        return (
+            f"受控统计查询暂时不可用（{code}），未返回可用于回答的问题数据。"
+            "系统没有据此推断‘无记录’或生成统计结论；请稍后重试。"
+        )
+    return (
+        f"The controlled statistical query is temporarily unavailable ({code}) and returned no data. "
+        "The system did not infer absence or generate a statistical conclusion; please retry later."
+    )
+
+
 def _validation_clarification(error: dict[str, Any], language: str) -> str:
     """Turn a second failed constrained repair into one actionable question.
 
@@ -518,6 +546,13 @@ def _render_semantic_plan(output: dict[str, Any], language: str) -> str:
     steps = _semantic_plan_steps(output)
     meta = output.get("meta", {}) if isinstance(output, dict) else {}
     release = meta.get("resolved_data_release") or meta.get("data_release", {}).get("run_id")
+    entity_labels = {"gene_pair": "Fusion gene pair", "breakpoint": "Breakpoint", "isoform": "Isoform"}
+    entity_labels_zh = {"gene_pair": "融合基因对", "breakpoint": "断点", "isoform": "异构体"}
+
+    def compact_entity(value: Any) -> str:
+        text = str(value or "")
+        return text if len(text) <= 180 else f"{text[:128]}…{text[-40:]}"
+
     if language != "zh":
         lines = ["## Validated Atlas statistics"]
         if release:
@@ -535,13 +570,15 @@ def _render_semantic_plan(output: dict[str, Any], language: str) -> str:
                     f"{key}={value}" for key, value in row.items()
                     if key not in _SEMANTIC_METRIC_LABELS_ZH and key != "entity_id"
                 )
-                entity = str(row.get("entity_id", "")).replace("|", "--")
+                entity = compact_entity(row.get("entity_id", "")).replace("|", "--")
+                entity_label = entity_labels.get(str(step.get("query_plan", {}).get("entity_level", "")), "Entity")
                 metrics = "; ".join(
                     f"{key.replace('_', ' ')} {value}"
                     for key, value in row.items() if key in _SEMANTIC_METRIC_LABELS_ZH
                 )
+                rendered_entity = f"{entity_label} {entity}" if entity else ""
                 lines.append(f"- **{scope or entity or 'Result'}:** " +
-                             "; ".join(part for part in (entity, metrics) if part) + ".")
+                             "; ".join(part for part in (rendered_entity, metrics) if part) + ".")
         lines.extend(["", "---", "", "**Interpretation boundary:** Cross-sample reproducibility is a count-based repeat-observation signal, not biological reproducibility or population prevalence."])
         return "\n".join(lines)
 
@@ -562,7 +599,8 @@ def _render_semantic_plan(output: dict[str, Any], language: str) -> str:
         for row in rows:
             if not isinstance(row, dict):
                 continue
-            entity = str(row.get("entity_id", "")).replace("|", "--")
+            entity = compact_entity(row.get("entity_id", "")).replace("|", "--")
+            entity_label = entity_labels_zh.get(str(plan.get("entity_level", "")), "实体")
             scope_values = [
                 f"{key} {value}" for key, value in row.items()
                 if key not in _SEMANTIC_METRIC_LABELS_ZH and key != "entity_id"
@@ -570,7 +608,7 @@ def _render_semantic_plan(output: dict[str, Any], language: str) -> str:
             label = "；".join(scope_values) or entity or "结果"
             details = []
             if entity:
-                details.append(f"融合基因对 {entity}")
+                details.append(f"{entity_label} {entity}")
             for key, value in row.items():
                 if key in _SEMANTIC_METRIC_LABELS_ZH:
                     details.append(f"{_SEMANTIC_METRIC_LABELS_ZH[key]} {value}")
@@ -794,6 +832,20 @@ class HermesFusionAgent:
             # aggregate can be only a cancer-level coverage table and a model
             # may legitimately repair that plan once.
             semantic_output = outputs_by_skill.get("semantic-plan")
+            execution_errors = [
+                _semantic_plan_execution_error(item.get("result"))
+                for item in observations
+                if isinstance(item, dict)
+            ]
+            execution_errors = [error for error in execution_errors if error is not None]
+            if execution_errors:
+                final_answer = _semantic_plan_resource_message(execution_errors[-1], language)
+                events.append(RuntimeEvent(
+                    step, "semantic-plan", "resource_unavailable",
+                    purpose="Stop after a controlled semantic-plan operational failure.",
+                    error_code=str(execution_errors[-1].get("code") or "DATA_API_UNAVAILABLE"),
+                ))
+                break
             validation_errors = [
                 _semantic_plan_validation_error(item.get("result"))
                 for item in observations
@@ -894,7 +946,16 @@ class HermesFusionAgent:
                     _semantic_plan_validation_error(result.output)
                     if action.skill == "semantic-plan" else None
                 )
-                if validation_error:
+                execution_error = (
+                    _semantic_plan_execution_error(result.output)
+                    if action.skill == "semantic-plan" else None
+                )
+                if execution_error:
+                    events.append(RuntimeEvent(
+                        step, "semantic-plan", "resource_unavailable", action.skill, action.purpose, elapsed,
+                        str(execution_error.get("code") or "DATA_API_UNAVAILABLE"),
+                    ))
+                elif validation_error:
                     events.append(RuntimeEvent(
                         step, "semantic-plan", "validation_failed", action.skill, action.purpose, elapsed,
                         str(validation_error.get("code") or "VALIDATION_ERROR"),
@@ -919,7 +980,7 @@ class HermesFusionAgent:
         citations = citations_from_output({"data": [item.get("data") for item in raw_outputs]})
         releases = sorted({str(item.get("meta", {}).get("data_release")) for item in raw_outputs if item.get("meta", {}).get("data_release")})
         evidence_package = _build_evidence_package(raw_outputs, events, citations)
-        model_unavailable = any(event.status == "unavailable" for event in events)
+        model_unavailable = any(event.status in {"unavailable", "resource_unavailable"} for event in events)
         clarification_returned = any(event.kind == "clarification" for event in events)
         status = (
             "resource_unavailable" if model_unavailable

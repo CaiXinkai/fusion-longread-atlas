@@ -66,8 +66,14 @@ def call_data_api(
         except json.JSONDecodeError:
             pass
         raise DataApiError(f"HTTP_{exc.code}", f"Data API returned HTTP {exc.code}") from exc
+    except TimeoutError as exc:
+        raise DataApiError(
+            "DATA_API_TIMEOUT", "The local Fusion data API did not respond before the reviewed timeout.",
+        ) from exc
     except URLError as exc:
-        raise RuntimeError("Cannot connect to the local Fusion data API") from exc
+        raise DataApiError(
+            "DATA_API_UNAVAILABLE", "Cannot connect to the local Fusion data API.",
+        ) from exc
     if not isinstance(result, dict) or "data" not in result or "meta" not in result:
         raise RuntimeError("Data API returned an invalid response envelope")
     return result
