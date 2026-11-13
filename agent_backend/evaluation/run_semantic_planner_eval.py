@@ -14,6 +14,7 @@ import json
 import os
 import sys
 import time
+import uuid
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
@@ -89,9 +90,10 @@ def audit_for_question(events: list[dict[str, Any]], question: str) -> dict[str,
     return matches[-1] if matches else None
 
 
-def call_agent(url: str, case: dict[str, Any], provider: str, timeout: float) -> dict[str, Any]:
+def call_agent(url: str, case: dict[str, Any], provider: str, timeout: float, evaluation_run_id: str) -> dict[str, Any]:
     body = json.dumps({
         "message": case["question"], "language": "zh", "history": [], "model_provider": provider,
+        "run_source": "evaluation", "evaluation_run_id": evaluation_run_id,
     }, ensure_ascii=False).encode("utf-8")
     request = Request(url.rstrip("/") + "/api/chat", data=body,
                       headers={"Content-Type": "application/json"}, method="POST")
@@ -137,6 +139,8 @@ def main() -> int:
     parser.add_argument("--id", action="append")
     parser.add_argument("--semantic-audit-log", type=Path, default=DEFAULT_AUDIT)
     parser.add_argument("--timeout", type=float, default=180.0)
+    parser.add_argument("--evaluation-run-id", default=None,
+                        help="Opaque audit correlation ID; generated once per evaluation run when omitted.")
     parser.add_argument("--limit", type=int, help="Maximum selected cases; required with --execute unless --all is supplied.")
     parser.add_argument("--all", action="store_true", help="Explicitly authorize every selected case (may spend API budget).")
     parser.add_argument("--execute", action="store_true", help="Actually call the Agent; otherwise only print selection.")
@@ -147,10 +151,12 @@ def main() -> int:
         return 0
     if args.limit is None and not args.all:
         parser.error("--execute requires --limit N or explicit --all to control model/API cost")
+    evaluation_run_id = args.evaluation_run_id or f"semantic-eval-{uuid.uuid4()}"
+    print(json.dumps({"evaluation_run_id": evaluation_run_id, "selected": len(selected)}, ensure_ascii=False))
     for case in selected:
         before = read_jsonl(args.semantic_audit_log) if args.semantic_audit_log.exists() else []
         started = time.monotonic()
-        payload = call_agent(args.agent_url, case, args.provider, args.timeout)
+        payload = call_agent(args.agent_url, case, args.provider, args.timeout, evaluation_run_id)
         elapsed_ms = round((time.monotonic() - started) * 1000, 2)
         after = read_jsonl(args.semantic_audit_log) if args.semantic_audit_log.exists() else before
         audit = audit_for_question(after[len(before):], str(case["question"])) or audit_for_question(after, str(case["question"]))

@@ -62,8 +62,25 @@ def main() -> int:
                         default=Path("results/agent-audit/semantic-query-audit.jsonl"))
     parser.add_argument("--runtime-log", type=Path,
                         default=Path("results/agent-audit/semantic-runtime-audit.jsonl"))
+    parser.add_argument("--run-source", choices=("production", "evaluation", "mixed_legacy"),
+                        help="Restrict the report to one auditable traffic source. Missing legacy fields are mixed_legacy.")
+    parser.add_argument("--evaluation-run-id",
+                        help="Further restrict evaluation traffic to one opaque evaluation run ID.")
     args = parser.parse_args()
-    print(json.dumps(summarize(read_jsonl(args.semantic_plan_log), read_jsonl(args.runtime_log)), ensure_ascii=False, indent=2))
+    def selected(event: dict[str, Any]) -> bool:
+        source = str(event.get("run_source") or "mixed_legacy")
+        if args.run_source and source != args.run_source:
+            return False
+        return not args.evaluation_run_id or event.get("evaluation_run_id") == args.evaluation_run_id
+
+    plan_events = [event for event in read_jsonl(args.semantic_plan_log) if selected(event)]
+    runtime_events = [event for event in read_jsonl(args.runtime_log) if selected(event)]
+    report = summarize(plan_events, runtime_events)
+    report["filter"] = {
+        "run_source": args.run_source or "all",
+        "evaluation_run_id": args.evaluation_run_id,
+    }
+    print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0
 
 

@@ -19,6 +19,7 @@ from typing import Any
 
 from research_planner import LEGACY_GENE_ALIASES, ResearchPlanner, clarification_for_question, refusal_for_question
 from data_api.semantic_audit import write_runtime_audit_event
+from citation_verification import verify_and_sanitize
 from skill_agent import citations_from_output
 from skill_executor import SkillExecutionError, SkillExecutor, SkillRegistry
 from skill_llm import DeepSeekClient, OllamaClient, OllamaUnavailable
@@ -697,6 +698,7 @@ class HermesFusionAgent:
     @staticmethod
     def _bind_execution_context(
         skill: str | None, arguments: dict[str, Any], question: str, *, replanned: bool = False,
+        run_source: str = "production", evaluation_run_id: str | None = None,
     ) -> dict[str, Any]:
         """Attach non-user-visible audit context without expanding Skill authority."""
         if skill != "semantic-plan":
@@ -737,6 +739,9 @@ class HermesFusionAgent:
         # only this irreversible digest, never the raw question.
         plan["question_hash"] = hashlib.sha256(question.encode("utf-8")).hexdigest()
         plan["replanned"] = replanned
+        plan["run_source"] = run_source
+        if run_source == "evaluation" and evaluation_run_id:
+            plan["evaluation_run_id"] = evaluation_run_id
         return {**arguments, "plan_json": json.dumps(plan, ensure_ascii=False, separators=(",", ":"))}
 
     @staticmethod
@@ -753,6 +758,7 @@ class HermesFusionAgent:
     @staticmethod
     def _write_runtime_audit(
         question: str, turn: HermesTurn, started: float, *, model_calls: int,
+        run_source: str = "production", evaluation_run_id: str | None = None,
     ) -> None:
         """Persist operational signals, never question/answer/result content."""
         validation_errors = [
@@ -762,6 +768,8 @@ class HermesFusionAgent:
         try:
             write_runtime_audit_event({
                 "request_id": turn.request_id,
+                "run_source": run_source,
+                "evaluation_run_id": evaluation_run_id if run_source == "evaluation" else None,
                 "question_hash": hashlib.sha256(question.encode("utf-8")).hexdigest(),
                 "route_family": _runtime_family(turn.tools_used, turn.events),
                 "status": turn.status,
@@ -786,7 +794,13 @@ class HermesFusionAgent:
             return synthesizer(question, language, history, observations)
         return self.planner.next_action(question, language, history, observations, 0)
 
-    def handle(self, message: str, language: str, history: list[dict[str, str]] | None = None, request_id: str | None = None) -> HermesTurn:
+    def handle(
+        self, message: str, language: str, history: list[dict[str, str]] | None = None,
+        request_id: str | None = None, run_source: str = "production",
+        evaluation_run_id: str | None = None,
+    ) -> HermesTurn:
+        if run_source not in {"production", "evaluation"}:
+            run_source = "production"
         request_id, history = request_id or str(uuid.uuid4()), history or []
         question = self._resolve_follow_up(message.strip(), history)
         turn_started = time.monotonic()
@@ -796,7 +810,8 @@ class HermesFusionAgent:
                 refusal, request_id, [], [],
                 [RuntimeEvent(0, "refusal", "completed")], "refused",
             )
-            self._write_runtime_audit(question, turn, turn_started, model_calls=0)
+            self._write_runtime_audit(question, turn, turn_started, model_calls=0,
+                                      run_source=run_source, evaluation_run_id=evaluation_run_id)
             return turn
         clarification = clarification_for_question(question, language)
         if clarification:
@@ -804,7 +819,8 @@ class HermesFusionAgent:
                 clarification, request_id, [], [],
                 [RuntimeEvent(0, "clarification", "completed")], "clarification_required",
             )
-            self._write_runtime_audit(question, turn, turn_started, model_calls=0)
+            self._write_runtime_audit(question, turn, turn_started, model_calls=0,
+                                      run_source=run_source, evaluation_run_id=evaluation_run_id)
             return turn
 
         events: list[RuntimeEvent] = []
@@ -924,7 +940,10 @@ class HermesFusionAgent:
             )
             action = RuntimeAction(
                 action.action, action.skill,
-                self._bind_execution_context(action.skill, action.arguments, question, replanned=replanned),
+                self._bind_execution_context(
+                    action.skill, action.arguments, question, replanned=replanned,
+                    run_source=run_source, evaluation_run_id=evaluation_run_id,
+                ),
                 action.purpose, action.answer,
             )
             signature = json.dumps([action.skill, action.arguments], ensure_ascii=False, sort_keys=True)
@@ -977,9 +996,23 @@ class HermesFusionAgent:
                 pass
         final_answer = final_answer or _evidence_fallback(seed, outputs_by_skill, execution_records, observations, language)
         final_answer = _humanize_answer(final_answer, language)
+        final_answer, citation_verification = verify_and_sanitize(final_answer, raw_outputs)
+        if citation_verification["degraded"]:
+            events.append(RuntimeEvent(
+                step + 1, "citation_verification", "degraded",
+                purpose="Removed unverified DOI/PMID identifiers without asking the model to repair them.",
+                error_code=("CITATION_PAIR_MISMATCH" if citation_verification["mismatched_pair_count"]
+                            else "CITATION_IDENTIFIER_UNVERIFIED"),
+            ))
+        else:
+            events.append(RuntimeEvent(
+                step + 1, "citation_verification", "completed",
+                purpose="Verified DOI/PMID identifiers against this turn's source outputs.",
+            ))
         citations = citations_from_output({"data": [item.get("data") for item in raw_outputs]})
         releases = sorted({str(item.get("meta", {}).get("data_release")) for item in raw_outputs if item.get("meta", {}).get("data_release")})
         evidence_package = _build_evidence_package(raw_outputs, events, citations)
+        evidence_package["citation_verification"] = citation_verification
         model_unavailable = any(event.status in {"unavailable", "resource_unavailable"} for event in events)
         clarification_returned = any(event.kind == "clarification" for event in events)
         status = (
@@ -988,7 +1021,8 @@ class HermesFusionAgent:
             else "completed" if tools_used else "model_unavailable"
         )
         turn = HermesTurn(final_answer, request_id, tools_used, citations, events, status, releases, evidence_package)
-        self._write_runtime_audit(question, turn, turn_started, model_calls=model_calls)
+        self._write_runtime_audit(question, turn, turn_started, model_calls=model_calls,
+                                  run_source=run_source, evaluation_run_id=evaluation_run_id)
         return turn
 
 

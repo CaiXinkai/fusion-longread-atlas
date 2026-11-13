@@ -170,6 +170,8 @@ class SemanticPlanRequest(BaseModel):
     data_release: str = Field(default="current", max_length=160)
     question_hash: str = Field(default="", max_length=128)
     replanned: bool = False
+    run_source: str = Field(default="production", pattern="^(production|evaluation)$")
+    evaluation_run_id: str | None = Field(default=None, max_length=128)
     steps: list[dict[str, Any]] = Field(min_length=1, max_length=4)
 
 
@@ -877,6 +879,8 @@ def create_app(
         audit_base = {
             "request_id": str(uuid.uuid4()),
             "question_hash": body.question_hash or None,
+            "run_source": body.run_source,
+            "evaluation_run_id": body.evaluation_run_id if body.run_source == "evaluation" else None,
             "requested_data_release": body.data_release,
             "catalog_version": SEMANTIC_QUERY_CATALOG_VERSION,
         }

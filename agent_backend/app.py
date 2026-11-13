@@ -116,6 +116,10 @@ class ChatRequest(BaseModel):
     language: Literal["zh", "en"] = "zh"
     history: list[Message] = Field(default_factory=list, max_length=12)
     model_provider: Literal["ollama", "deepseek"] | None = None
+    # Evaluation traffic must identify itself so privacy-preserving runtime
+    # analytics never treat benchmark prompts as production demand.
+    run_source: Literal["production", "evaluation"] = "production"
+    evaluation_run_id: str | None = Field(default=None, max_length=128)
 
 
 class Citation(BaseModel):
@@ -422,6 +426,7 @@ def hermes_agent_answer(request: ChatRequest) -> ChatResponse:
     turn = hermes_agent_instance(provider).handle(
         message=request.message, language=request.language,
         history=[{"role": item.role, "content": item.content} for item in request.history[-8:]],
+        run_source=request.run_source, evaluation_run_id=request.evaluation_run_id,
     )
     return ChatResponse(
         answer=turn.answer, citations=[Citation(**item) for item in turn.citations],
