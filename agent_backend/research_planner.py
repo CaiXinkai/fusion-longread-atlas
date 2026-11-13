@@ -1,8 +1,9 @@
 """Bounded multi-step plans for cross-source fusion research questions."""
 from __future__ import annotations
 
-import re
 import os
+import json
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -49,10 +50,137 @@ class ResearchPlanner:
             if rag_enabled is None else rag_enabled
         )
 
+    def _catalog_aggregate_plan(self, question: str) -> ResearchPlan | None:
+        """Build a small, reviewed plan for unambiguous Atlas aggregations.
+
+        This is deliberately a parser for the *catalog vocabulary*, not a
+        replacement for the general model planner.  It prevents simple,
+        already-unambiguous requests from depending on an external model just
+        to spell a fixed metric or dimension.  Questions outside these
+        templates still proceed to the bounded LLM planner.
+        """
+        if "semantic-plan" not in self.available:
+            return None
+        lower = question.lower()
+        entity_level = (
+            "isoform" if any(token in lower for token in ("isoform", "异构体")) else
+            "breakpoint" if any(token in lower for token in ("breakpoint", "断点")) else
+            "gene_pair" if any(token in lower for token in ("gene pair", "基因对", "融合基因对")) else
+            None
+        )
+        if entity_level is None:
+            return None
+
+        metric = (
+            "mean_reconstructed_ffpm" if any(token in lower for token in (
+                "reconstructed ffpm", "重建 ffpm", "mean ffpm", "平均 ffpm",
+            )) else
+            "total_supporting_reads" if any(token in lower for token in (
+                "supporting reads", "支持 reads", "支持读段", "reads 总数",
+            )) else
+            "cross_sample_reproducibility" if any(token in lower for token in (
+                "跨样本", "重复观察", "重复性", "cross-sample", "reproducibility",
+            )) else
+            "supporting_cell_line_count" if any(token in lower for token in (
+                "支持细胞系", "supporting cell line", "supporting cell lines",
+            )) else
+            "supporting_sample_count" if any(token in lower for token in (
+                "支持样本", "supporting sample", "supporting samples",
+            )) else
+            "distinct_entities" if any(token in lower for token in (
+                "数量", "多少", "几个", "number", "count", "how many", "最多", "最高", "most",
+            )) else
+            None
+        )
+        if metric is None:
+            return None
+
+        dimension_tokens = (
+            ("cancer", ("癌种", "cancer type", "by cancer", "cancer types")),
+            ("cell_line", ("细胞系", "cell line", "cell-line", "cell lines")),
+            ("project", ("项目", "project", "projects")),
+            ("platform", ("测序平台", "平台", "platform", "platforms")),
+            ("cohort", ("cohort", "队列")),
+            ("splice_type", ("剪接类型", "splice type", "splice-type")),
+        )
+        group_by = [
+            dimension for dimension, tokens in dimension_tokens
+            if any(token in lower for token in tokens)
+        ]
+        # A request for the leading named entity within another grouping needs
+        # an identity dimension; a request ranking groups (e.g. cell lines)
+        # does not.  The distinction avoids changing the denominator.
+        asks_entity_identity = (
+            (any(token in lower for token in ("哪些 isoform", "which isoform", "哪些异构体")))
+            or (any(token in lower for token in ("第一名", "top fusion", "top gene pair", "leading fusion")))
+            or (len(group_by) == 1 and group_by[0] == "cancer"
+                and any(token in lower for token in ("融合基因对", "gene pair", "fusion"))
+                and any(token in lower for token in ("最多", "最高", "top", "leading")))
+            or ("cancer" in group_by and any(token in lower for token in (
+                "癌种和 gene pair", "cancer and gene pair", "癌种和基因对",
+            )))
+        )
+        if asks_entity_identity and "entity_id" not in group_by:
+            group_by.append("entity_id")
+
+        filters: dict[str, str] = {}
+        if any(token in lower for token in ("cancer 队列", "cancer cohort")):
+            filters["cohort"] = "Cancer"
+        if any(token in lower for token in ("normal 队列", "normal cohort")):
+            filters["cohort"] = "Normal"
+        if "cohort" in filters and "cohort" in group_by:
+            group_by.remove("cohort")
+        # These compact, controlled identifiers occur in routine Atlas
+        # questions.  Unknown free text remains with the model, which can ask
+        # for clarification rather than silently treating a label as a filter.
+        cancer_match = re.search(r"\b(LUAD|LUSC|BRCA|PAAD|OV|COAD|STAD|PRAD|LIHC|KIRC|CESC|ESCC|LAML|LCML|B-ALL|NB|SKCM)\b", question, re.I)
+        if cancer_match:
+            filters["cancer"] = cancer_match.group(1).upper()
+        cell_line_match = re.search(r"\b(K562)\b", question, re.I)
+        if cell_line_match:
+            filters["cell_line"] = cell_line_match.group(1).upper()
+
+        if not group_by:
+            # A concrete filter plus an entity/metric is still a valid
+            # aggregate; otherwise leave exact global totals to semantic-query.
+            if not filters:
+                return None
+        top_match = re.search(r"(?:前|top)\s*(\d+)", lower)
+        chinese_top_limits = {"前一": 1, "前二": 2, "前三": 3, "前五": 5, "前十": 10}
+        limit = (
+            int(top_match.group(1)) if top_match else
+            next((value for token, value in chinese_top_limits.items() if token in lower), 20)
+        )
+        step: dict[str, Any] = {
+            "id": "catalog_aggregate",
+            "source": "atlas",
+            "operation": "aggregate",
+            "entity_level": entity_level,
+            "group_by": group_by,
+            "metrics": [metric],
+            "filters": filters,
+            "limit": min(max(limit, 1), 100),
+        }
+        if "entity_id" in group_by and len(group_by) == 2 and any(
+            token in lower for token in ("第一名", "top 1", "leading", "最多", "最高")
+        ):
+            step["per_group_limit"] = 1
+        return ResearchPlan(
+            "catalog_defined_atlas_aggregate", entity_level, "catalog_aggregate",
+            [ResearchStep(
+                "semantic-plan",
+                {"plan_json": json.dumps({"data_release": "current", "steps": [step]}, ensure_ascii=False)},
+                "Execute a deterministic catalog-defined Atlas aggregation.",
+            )],
+            output="deterministic_semantic_plan_summary",
+        )
+
     def plan(self, question: str) -> ResearchPlan | None:
         lower = question.lower()
         grouped_or_ranked_statistic = any(token in lower for token in (
-            "按癌种", "癌种", "排名", "前", "top", "rank", "by cancer", "cancer type",
+            "按", "不同", "各", "每", "排名", "前", "top", "rank", "by ",
+            "癌种", "cancer", "细胞系", "cell line", "项目", "project", "平台", "platform",
+            "cohort", "队列", "剪接", "splice",
         ))
         asks_for_counts = (
             any(token in lower for token in ("gene pair", "基因对", "isoform", "异构体"))
@@ -88,6 +216,9 @@ class ResearchPlanner:
                     if asks_for_breast_literature_pairs else "deterministic_atlas_latest_summary"
                 ),
             )
+        catalog_plan = self._catalog_aggregate_plan(question)
+        if catalog_plan is not None:
+            return catalog_plan
         overview_steps: list[ResearchStep] = []
         if asks_for_counts and "atlas-overview" in self.available:
             overview_steps.append(ResearchStep("atlas-overview", {}, "Read the current atlas totals."))
@@ -239,7 +370,10 @@ def clarification_for_question(question: str, language: str = "zh") -> str | Non
 
     subjective_reliability = any(token in lower for token in (
         "最可靠", "可靠的融合", "值得关注", "临床意义", "临床价值", "临床相关", "最强", "强的融合",
+        "重要融合", "important fusion", "important fusions", "最有价值", "有价值的结果",
+        "有意义的 gene pair", "这个融合好吗", "这个融合好不好",
         "most reliable", "most promising", "worth attention", "clinical significance", "clinical relevance",
+        "important fusion", "important fusions", "valuable result", "meaningful gene pair", "is this fusion good",
     ))
     if subjective_reliability:
         if language == "zh":
@@ -270,8 +404,26 @@ def clarification_for_question(question: str, language: str = "zh") -> str | Non
         if language == "zh":
             return "请明确列举口径：需要全部 gene pair，还是按癌种/细胞系筛选，或按样本数、细胞系数、支持 reads 排名前 N？"
         return "Please specify the denominator: all gene pairs, a cancer/cell-line filter, or a top-N ranking by samples, cell lines, or supporting reads?"
+    latest_without_scope = (
+        any(token in lower for token in ("最新", "latest", "newest"))
+        and any(token in lower for token in ("融合", "fusion", "基因对", "gene pair"))
+        and not any(token in lower for token in ("文献", "论文", "literature", "paper", "pubmed", "发布日期", "publication"))
+    )
+    if latest_without_scope:
+        if language == "zh":
+            return "请明确“最新”的时间口径：是每日 PubMed 文献的最新发表记录，还是当前图谱数据发布中最近导入的观察？"
+        return "Please define “latest”: the newest publication in daily PubMed literature, or the most recently imported observation in the current Atlas release?"
+    if (any(token in lower for token in ("比较两个癌种", "compare two cancer"))
+            and not re.search(r"\b(?:LUAD|LUSC|BRCA|PAAD|OV|COAD|STAD|PRAD|LIHC|KIRC|CESC|ESCC|LAML|LCML|B-ALL|NB|SKCM)\b", question, re.I)):
+        if language == "zh":
+            return "请给出要比较的两个癌种，并明确比较基因对、断点还是异构体，以及使用样本数、细胞系数或支持 reads 作为指标。"
+        return "Please name the two cancer types and specify whether to compare gene pairs, breakpoints, or isoforms and which metric to use."
+    if (any(token in lower for token in ("正常组织最少", "normal tissue least", "least in normal"))):
+        if language == "zh":
+            return "请明确正常证据的定义：是 GTEx 文献报道、长读长正常样本中检出的异构体数，还是特定组织中的检测频率？"
+        return "Please define normal evidence: GTEx literature reporting, detected long-read normal isoforms, or detection frequency in a specified tissue?"
     ambiguous_expression = (
-        any(token in lower for token in ("表达最高", "平均表达", "highest expression", "mean expression"))
+        any(token in lower for token in ("表达最高", "平均表达", "高表达", "highest expression", "mean expression", "high expression"))
         and not any(token in lower for token in ("ffpm", "supporting reads", "支持 reads", "pooled", "mean ffpm", "max ffpm"))
     )
     if ambiguous_expression:
@@ -279,7 +431,7 @@ def clarification_for_question(question: str, language: str = "zh") -> str | Non
             return "这里的“表达”需要明确口径：按 pooled、mean 或 max RECONSTRUCTED_FFPM，还是按 supporting reads？这些指标不是 TPM/FPKM。"
         return "Please define expression as pooled, mean, or max RECONSTRUCTED_FFPM, or supporting reads; these are not TPM/FPKM."
     ambiguous_frequency = (
-        any(token in lower for token in ("最常见", "最多", "最高频", "most common", "most frequent"))
+        any(token in lower for token in ("最常见", "最多", "更多", "最高频", "most common", "most frequent", "more fusions"))
         and not any(token in lower for token in (
             "样本", "细胞系", "supporting reads", "支持 reads", "读段", "count_entities",
             "count_samples", "count_cell_lines",
@@ -289,6 +441,18 @@ def clarification_for_question(question: str, language: str = "zh") -> str | Non
         if language == "zh":
             return "这里的“最常见”需要明确统计口径：按基因对/断点/异构体的记录数、样本数、细胞系数，还是支持 reads？"
         return "Please define “most common” by entity records, samples, cell lines, or supporting reads."
+    ambiguous_repeatability = (
+        any(token in lower for token in ("重复性好", "重复性", "可重复", "reproducible", "repeatable"))
+        and not any(token in lower for token in ("跨样本", "重复观察", "支持样本", "阈值", "threshold"))
+    )
+    if ambiguous_repeatability:
+        if language == "zh":
+            return "请明确“重复性”的口径和阈值：可按跨样本重复观察数或支持样本数排序，并指定癌种、实体层级及最低阈值。"
+        return "Please define reproducibility and its threshold: use cross-sample repeat observations or supporting samples, and specify cancer, entity level, and a minimum threshold."
+    if any(token in lower for token in ("异常体", "abnormal entity", "abnormal event")):
+        if language == "zh":
+            return "请明确“异常体”指基因对、断点还是异构体，并指定按记录数、样本数、细胞系数或支持 reads 统计。"
+        return "Please specify whether “abnormal entity” means a gene pair, breakpoint, or isoform, and choose records, samples, cell lines, or supporting reads as the denominator."
     return None
 
 

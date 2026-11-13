@@ -469,7 +469,44 @@ class HermesRuntimeTests(unittest.TestCase):
 
     def test_grouped_count_is_not_preempted_by_global_count_shortcut(self):
         plan = ResearchPlanner(self.registry).plan("按癌种统计 gene pair 数量前五名。")
-        self.assertIsNone(plan)
+        self.assertIsNotNone(plan)
+        self.assertEqual(plan.steps[0].skill, "semantic-plan")
+        step = json.loads(plan.steps[0].arguments["plan_json"])["steps"][0]
+        self.assertEqual(step["entity_level"], "gene_pair")
+        self.assertEqual(step["group_by"], ["cancer"])
+        self.assertEqual(step["metrics"], ["distinct_entities"])
+        self.assertEqual(step["limit"], 5)
+
+    def test_catalog_plan_covers_grouping_metric_and_equality_filter(self):
+        examples = [
+            ("K562 中按剪接类型统计 isoform 数量。", "isoform", ["splice_type"], "distinct_entities", {"cell_line": "K562"}),
+            ("不同测序平台中 gene pair 的数量分别是多少？", "gene_pair", ["platform"], "distinct_entities", {}),
+            ("Show mean reconstructed FFPM by cancer for isoforms.", "isoform", ["cancer"], "mean_reconstructed_ffpm", {}),
+            ("Cancer 队列里哪些细胞系支持的融合基因对最多？", "gene_pair", ["cell_line"], "distinct_entities", {"cohort": "Cancer"}),
+            ("在 LUAD 中，哪些 isoform 有最多支持样本？", "isoform", ["entity_id"], "supporting_sample_count", {"cancer": "LUAD"}),
+        ]
+        for question, entity, dimensions, metric, filters in examples:
+            with self.subTest(question=question):
+                plan = ResearchPlanner(self.registry).plan(question)
+                self.assertIsNotNone(plan)
+                self.assertEqual(plan.output, "deterministic_semantic_plan_summary")
+                step = json.loads(plan.steps[0].arguments["plan_json"])["steps"][0]
+                self.assertEqual(step["entity_level"], entity)
+                self.assertEqual(step["group_by"], dimensions)
+                self.assertEqual(step["metrics"], [metric])
+                self.assertEqual(step["filters"], filters)
+
+    def test_new_ambiguous_semantic_phrases_clarify_without_model(self):
+        from research_planner import clarification_for_question
+        prompts = (
+            "哪个癌种融合更多？", "哪些 gene pair 重复性好？", "Find important fusions.",
+            "我想看最有价值的结果。", "样本里最常见的异常体是什么？", "哪个融合在正常组织最少？",
+            "列出高表达融合。", "最新的 fusion 有哪些？", "这个融合好吗？",
+            "比较两个癌种的融合差异。", "帮我筛选有意义的 gene pair。",
+        )
+        for question in prompts:
+            with self.subTest(question=question):
+                self.assertIsNotNone(clarification_for_question(question, "zh"))
 
     def test_fusion_search_zero_rows_has_scoped_absence_statement(self):
         from hermes_runtime import _render_fusion_search
