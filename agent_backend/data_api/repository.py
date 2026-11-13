@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 import time
 from collections import defaultdict
 from contextlib import contextmanager
@@ -35,6 +36,15 @@ class ReadOnlyRepository:
         connection.execute("PRAGMA query_only=ON")
         deadline = time.monotonic() + self.query_timeout_seconds
         connection.set_progress_handler(lambda: int(time.monotonic() > deadline), 10_000)
+        # The progress handler runs only between SQLite VM instructions.  A
+        # query reading from the deployed network-mounted immutable database
+        # can spend substantial wall-clock time inside an individual read,
+        # during which the handler is not called.  Interrupt from a daemon
+        # timer as well, so the API's reviewed budget is a real wall-clock
+        # bound rather than merely an instruction-count approximation.
+        interrupt_timer = threading.Timer(self.query_timeout_seconds, connection.interrupt)
+        interrupt_timer.daemon = True
+        interrupt_timer.start()
         try:
             yield connection
         except sqlite3.OperationalError as exc:
@@ -42,6 +52,7 @@ class ReadOnlyRepository:
                 raise QueryTimeoutError("Database query exceeded its time limit") from exc
             raise
         finally:
+            interrupt_timer.cancel()
             connection.set_progress_handler(None, 0)
             connection.close()
 
@@ -1159,9 +1170,15 @@ class ReadOnlyRepository:
             "breakpoint": ("breakpoint_sample_call", "breakpoint", "breakpoint_id"),
             "isoform": ("isoform_sample_call", "isoform", "isoform_id"),
         }
+        call_sample_indexes = {
+            "gene_pair": "idx_gp_call_sample",
+            "breakpoint": "idx_bp_call_sample",
+            "isoform": "idx_iso_call_sample",
+        }
         if entity_level not in specs:
             raise ValueError("Unsupported semantic entity level")
         calls, entity_table, identifier = specs[entity_level]
+        call_sample_index = call_sample_indexes[entity_level]
         dimensions = {
             "entity_id": f"c.{identifier}",
             "cancer": "s.cancer", "cell_line": "s.cell_line", "project": "s.project",
@@ -1221,9 +1238,16 @@ class ReadOnlyRepository:
         # random reads without changing the result.
         needs_entity_join = "splice_type" in group_by or "splice_type" in filters
         entity_join = f" JOIN {entity_table} e ON e.{identifier}=c.{identifier}" if needs_entity_join else ""
-        aggregate_query = (
-            f"SELECT {select} FROM {calls} c JOIN sample s ON s.sample_id=c.sample_id{entity_join} WHERE {where}{grouping}"
+        # There are few samples but many call rows.  Starting with ``sample``
+        # and using the reviewed call-table sample index avoids a full remote
+        # call-table scan followed by random sample lookups.  CROSS JOIN
+        # deliberately fixes this join order in SQLite; it is equivalent to
+        # the inner join here because the ON condition remains explicit.
+        sample_first_from = (
+            f"sample AS s CROSS JOIN {calls} AS c INDEXED BY {call_sample_index} "
+            "ON c.sample_id=s.sample_id"
         )
+        aggregate_query = f"SELECT {select} FROM {sample_first_from}{entity_join} WHERE {where}{grouping}"
         if per_group_limit is None:
             query = f"{aggregate_query} ORDER BY {order_metric} DESC LIMIT ?"
             query_parameters = [*parameters, limit]
@@ -1251,7 +1275,7 @@ class ReadOnlyRepository:
                     f"c.{identifier} AS entity_id,c.sample_id AS _sample_id,"
                     "c.sample_support_reads AS _support_reads,s.cell_line AS _cell_line,"
                     "s.mapped_reads AS _mapped_reads "
-                    f"FROM {calls} AS c NOT INDEXED JOIN sample AS s ON s.sample_id=c.sample_id "
+                    f"FROM {sample_first_from} "
                     f"WHERE {where}"
                 )
                 states: dict[tuple[Any, str], dict[str, Any]] = {}
