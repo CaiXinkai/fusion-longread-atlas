@@ -18,7 +18,6 @@ from pathlib import Path
 from typing import Any
 
 from research_planner import LEGACY_GENE_ALIASES, ResearchPlanner, clarification_for_question, refusal_for_question
-from research_orchestrator import ResearchExecution, synthesize_research_execution
 from data_api.semantic_audit import write_runtime_audit_event
 from citation_verification import verify_and_sanitize
 from skill_agent import citations_from_output
@@ -452,9 +451,6 @@ def _evidence_fallback(seed: Any, outputs: dict[str, dict[str, Any]], records: l
         return "\n".join(lines)
     if seed is not None and getattr(seed, "output", "") == "deterministic_fusion_search_summary":
         return _render_fusion_search(outputs.get("search-fusions", {}), language)
-    has_literature = "literature-understanding" in outputs or "literature-claim-search" in outputs
-    if seed is not None and "research-brief" in outputs and has_literature:
-        return synthesize_research_execution(ResearchExecution(seed, outputs, records), language)
     return _fallback_summary(observations, language)
 
 
