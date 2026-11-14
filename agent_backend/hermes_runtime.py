@@ -1118,8 +1118,11 @@ class HermesFusionAgent:
             events.append(RuntimeEvent(
                 step + 1, "citation_verification", "degraded",
                 purpose="Removed unverified DOI/PMID identifiers without asking the model to repair them.",
-                error_code=("CITATION_PAIR_MISMATCH" if citation_verification["mismatched_pair_count"]
-                            else "CITATION_IDENTIFIER_UNVERIFIED"),
+                error_code=(
+                    "CITATION_PAIR_MISMATCH" if citation_verification["mismatched_pair_count"]
+                    else "CITATION_IDENTIFIER_UNVERIFIED" if citation_verification["hallucinated_identifier_count"]
+                    else "CITATION_EXTERNAL_LINK_REMOVED"
+                ),
             ))
         else:
             events.append(RuntimeEvent(
