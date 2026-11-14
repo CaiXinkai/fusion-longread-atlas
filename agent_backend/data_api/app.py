@@ -920,21 +920,38 @@ def create_app(
                         step_id, "source", ("atlas/aggregate",),
                     )
                 step = validate_aggregate_plan(raw_step)
+                binding_steps = {binding["from_step"] for binding in step["input_bindings"]}
+                if binding_steps - set(dependencies):
+                    raise CatalogError("UNDECLARED_BINDING_DEPENDENCY", "Each input binding source must also be listed in depends_on.", step_id, "input_bindings", tuple(dependencies))
                 step["depends_on"] = dependencies
                 normalized_steps.append(step)
                 completed.add(step_id)
 
             step_results: list[dict[str, Any]] = []
+            rows_by_step: dict[str, list[dict[str, Any]]] = {}
             release: dict[str, Any] = {}
             for step in normalized_steps:
+                execution_step = {**step, "filters": dict(step["filters"])}
+                resolved_bindings: list[dict[str, Any]] = []
+                for binding in step["input_bindings"]:
+                    values = {row.get(binding["from_field"]) for row in rows_by_step.get(binding["from_step"], []) if isinstance(row, dict) and row.get(binding["from_field"]) is not None}
+                    if not values:
+                        raise CatalogError("EMPTY_DEPENDENCY_RESULT", "The earlier step returned no usable value for this input binding.", step["id"], "input_bindings", (binding["from_field"],))
+                    if len(values) != 1:
+                        raise CatalogError("AMBIGUOUS_DEPENDENCY_RESULT", "The earlier step returned multiple values; narrow it before binding a later filter.", step["id"], "input_bindings", (binding["from_field"],))
+                    value = next(iter(values))
+                    execution_step["filters"][binding["filter"]] = value
+                    resolved_bindings.append({**binding, "value": value})
                 aggregate, release = repo.semantic_aggregate(
-                    step["entity_level"], step["group_by"], step["metrics"], step["filters"], step["limit"], step["per_group_limit"],
+                    execution_step["entity_level"], execution_step["group_by"], execution_step["metrics"], execution_step["filters"], execution_step["limit"], execution_step["per_group_limit"],
                 )
+                rows_by_step[step["id"]] = aggregate["rows"]
                 step_results.append({
                     "id": step["id"],
                     "source": step["source"],
                     "operation": step["operation"],
                     "query_plan": aggregate["query_plan"],
+                    "resolved_input_bindings": resolved_bindings,
                     "metric_definitions": step["metric_definitions"],
                     "metric_semantics": step["metric_semantics"],
                     "rows": aggregate["rows"],

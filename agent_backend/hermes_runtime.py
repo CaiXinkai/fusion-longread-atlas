@@ -310,6 +310,46 @@ def _bounded_observation(skill: str, output: dict[str, Any], max_chars: int) -> 
     return {"skill": skill, "result": output if len(encoded) <= max_chars else encoded[:max_chars], "truncated": len(encoded) > max_chars}
 
 
+def _control_state_summary(skill: str, output: dict[str, Any]) -> dict[str, Any]:
+    """Keep a fixed, non-sensitive state record independent of the chat window."""
+    meta = output.get("meta", {}) if isinstance(output, dict) else {}
+    data = output.get("data") if isinstance(output, dict) else None
+    if isinstance(data, dict) and isinstance(data.get("steps"), list):
+        row_count = sum(len(item.get("rows", [])) for item in data["steps"] if isinstance(item, dict) and isinstance(item.get("rows"), list))
+        result_kind, step_count = "steps", len(data["steps"])
+    elif isinstance(data, list):
+        row_count, result_kind, step_count = len(data), "list", None
+    elif isinstance(data, dict):
+        row_count, result_kind, step_count = (0 if not data else 1), "dict", None
+    else:
+        row_count, result_kind, step_count = None, type(data).__name__, None
+    return {"skill": skill, "source_family": str(meta.get("workflow") or meta.get("execution") or "reviewed_skill"), "data_release": meta.get("data_release"), "result_kind": result_kind, "step_count": step_count, "row_count": row_count, "empty": row_count == 0}
+
+
+def _user_negates_prior_answer(message: str, history: list[dict[str, str]]) -> bool:
+    if not any(item.get("role") == "assistant" for item in history):
+        return False
+    return any(token in message.lower() for token in ("不对", "答错", "错误", "重新检查", "不是这样", "不准确", "wrong", "incorrect", "that is not", "check again"))
+
+
+def _explicit_boolean_claims(output: dict[str, Any]) -> set[tuple[str, bool]]:
+    """Find only explicit structured pair-level flags, never prose inferences."""
+    claims: set[tuple[str, bool]] = set()
+    def visit(value: Any) -> None:
+        if isinstance(value, dict):
+            pair = value.get("gene_pair_id")
+            for key in ("is_collected", "reported"):
+                if isinstance(pair, str) and isinstance(value.get(key), bool):
+                    claims.add((f"{key}:{pair}", value[key]))
+            for child in value.values():
+                visit(child)
+        elif isinstance(value, list):
+            for child in value:
+                visit(child)
+    visit(output.get("data") if isinstance(output, dict) else None)
+    return claims
+
+
 def _fallback_summary(observations: list[dict[str, Any]], language: str) -> str:
     names = [item["skill"] for item in observations if "result" in item]
     if language == "zh":
@@ -848,7 +888,13 @@ class HermesFusionAgent:
             "max_tool_steps": self.max_calls,
             "max_repair_rounds": self.max_semantic_plan_repairs,
             "transitions": [],
+            "completed_steps": [],
+            "l2_signals": [],
         }
+        if _user_negates_prior_answer(message, history):
+            control_loop["trigger_level"] = "L2_user_negation"
+            control_loop["l2_signals"].append("USER_NEGATION")
+            observations.append({"control_state": {"trigger": "USER_NEGATION", "instruction": "Re-check reviewed evidence; clarify or degrade if the prior scope cannot be recovered."}})
         while step < self.max_calls:
             step += 1
             if time.monotonic() - turn_started >= self.turn_timeout:
@@ -1008,6 +1054,8 @@ class HermesFusionAgent:
                 outputs_by_skill[action.skill or ""] = result.output
                 execution_records.append(result.record)
                 observations.append(_bounded_observation(action.skill or "", result.output, self.max_observation_chars))
+                control_loop["completed_steps"].append(_control_state_summary(action.skill or "", result.output))
+                observations.append({"control_state": {"completed_steps": control_loop["completed_steps"][-8:]}})
                 validation_error = (
                     _semantic_plan_validation_error(result.output)
                     if action.skill == "semantic-plan" else None
@@ -1035,11 +1083,21 @@ class HermesFusionAgent:
                         ]
                         if rows and not any(rows):
                             control_loop["trigger_level"] = "L2_empty_result"
+                            control_loop["l2_signals"].append("EMPTY_RESULT_OBSERVED")
                             events.append(RuntimeEvent(
                                 step, "reflection", "completed",
                                 purpose="A validated empty result is retained as an observed zero, not broadened by guesswork.",
                                 error_code="EMPTY_RESULT_OBSERVED",
                             ))
+                claims = _explicit_boolean_claims(result.output)
+                prior_claims = {claim for item in raw_outputs[:-1] for claim in _explicit_boolean_claims(item)}
+                conflicts = sorted({key for key, value in claims if (key, not value) in prior_claims})
+                if conflicts:
+                    control_loop["trigger_level"] = "L2_cross_source_conflict"
+                    control_loop["l2_signals"].append("CROSS_SOURCE_CONFLICT")
+                    control_loop["cross_source_conflicts"] = conflicts
+                    observations.append({"control_state": {"trigger": "CROSS_SOURCE_CONFLICT", "conflicting_claim_keys": conflicts, "instruction": "Do not reconcile conflicting sources by guesswork; clarify or degrade with both provenances."}})
+                    events.append(RuntimeEvent(step, "reflection", "completed", purpose="Structured sources disagreed on an explicit boolean claim.", error_code="CROSS_SOURCE_CONFLICT"))
             except SkillExecutionError as exc:
                 elapsed = round((time.monotonic() - started) * 1000, 2)
                 observations.append({"skill": action.skill, "error": exc.code})

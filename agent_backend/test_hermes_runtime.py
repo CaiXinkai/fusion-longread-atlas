@@ -105,6 +105,24 @@ class HermesRuntimeTests(unittest.TestCase):
         self.assertTrue(any(event.error_code == "CONTROLLED_DEGRADE" for event in turn.events))
         self.assertEqual(turn.evidence_package["control_loop"]["terminal_status"], "degrade")
 
+    def test_control_loop_keeps_fixed_step_summaries_not_raw_observations(self):
+        planner = FakePlanner(self.registry, [
+            RuntimeAction("execute", "research-brief", {"gene_pair_id": "BCR|ABL1"}, "检索概要"),
+            RuntimeAction("final", answer="已基于返回证据作答。"),
+        ])
+        turn = HermesFusionAgent(self.registry, FakeExecutor(self.registry), planner).handle("BCR-ABL1 有哪些研究？", "zh")
+        completed = turn.evidence_package["control_loop"]["completed_steps"]
+        self.assertEqual(completed[0]["skill"], "research-brief")
+        self.assertNotIn("gene_pair_id", completed[0])
+        self.assertNotIn("doi", completed[0])
+
+    def test_user_negation_is_a_machine_triggered_l2_signal(self):
+        planner = FakePlanner(self.registry, [RuntimeAction("final", answer="已重新核对。")])
+        turn = HermesFusionAgent(self.registry, FakeExecutor(self.registry), planner).handle(
+            "这个答案不对，请重新检查。", "zh", history=[{"role": "assistant", "content": "先前回答"}],
+        )
+        self.assertIn("USER_NEGATION", turn.evidence_package["control_loop"]["l2_signals"])
+
     def test_revise_without_catalog_error_becomes_clarification(self):
         planner = FakePlanner(self.registry, [
             RuntimeAction("revise", "semantic-plan", {"plan_json": "{}"}, "无依据修复"),

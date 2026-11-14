@@ -147,6 +147,7 @@ def catalog_document() -> dict[str, Any]:
             "deduplication": "Distinct identifiers are used for entity, sample and cell-line count metrics.",
             "data_release": "current resolves to the concrete release at execution time and is recorded in the audit event.",
             "per_group_limit": "When present, returns the leading entities within each non-entity grouping rather than a global ranking.",
+            "input_bindings": "A later Atlas step may bind one filter from one earlier step's single distinct dimension value. The binding must name the earlier step in depends_on; arbitrary result-to-query interpolation is not supported.",
         },
     }
 
@@ -202,6 +203,27 @@ def validate_aggregate_plan(step: dict[str, Any]) -> dict[str, Any]:
                 "INVALID_FILTER_VALUE", "Each filter value must be one non-empty scalar value.",
                 step_id, "filters", (dimension,),
             )
+    input_bindings = step.get("input_bindings", [])
+    if not isinstance(input_bindings, list) or len(input_bindings) > 2:
+        raise CatalogError("INVALID_INPUT_BINDINGS", "input_bindings must be a list with at most two reviewed bindings.", step_id, "input_bindings")
+    normalized_bindings: list[dict[str, str]] = []
+    seen_bound_filters: set[str] = set()
+    for binding in input_bindings:
+        if not isinstance(binding, dict):
+            raise CatalogError("INVALID_INPUT_BINDING", "Each input binding must be an object.", step_id, "input_bindings")
+        target, source_step, source_field = binding.get("filter"), binding.get("from_step"), binding.get("from_field")
+        if not all(isinstance(value, str) and value for value in (target, source_step, source_field)):
+            raise CatalogError("INVALID_INPUT_BINDING", "A binding requires non-empty filter, from_step and from_field strings.", step_id, "input_bindings")
+        if target not in DIMENSIONS or source_field not in DIMENSIONS:
+            raise CatalogError("UNSUPPORTED_BINDING_DIMENSION", "Bindings may use only reviewed catalog dimensions.", step_id, "input_bindings", tuple(sorted(DIMENSIONS)))
+        if entity_level not in DIMENSIONS[target] or entity_level not in DIMENSIONS[source_field]:
+            raise CatalogError("INVALID_BINDING_ENTITY_COMBINATION", "A binding dimension is unavailable for this entity level.", step_id, "input_bindings")
+        if target != source_field:
+            raise CatalogError("UNSAFE_BINDING_TRANSFORMATION", "A binding may only copy the same reviewed dimension into a filter.", step_id, "input_bindings", (target,))
+        if target in filters or target in seen_bound_filters:
+            raise CatalogError("DUPLICATE_BOUND_FILTER", "A filter may be supplied either directly or by one binding, not both.", step_id, "input_bindings", (target,))
+        seen_bound_filters.add(target)
+        normalized_bindings.append({"filter": target, "from_step": source_step, "from_field": source_field})
     limit = step.get("limit", 20)
     if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 100:
         raise CatalogError("INVALID_LIMIT", "limit must be an integer from 1 to 100.", step_id, "limit")
@@ -227,6 +249,7 @@ def validate_aggregate_plan(step: dict[str, Any]) -> dict[str, Any]:
         "group_by": group_by,
         "metrics": metrics,
         "filters": filters,
+        "input_bindings": normalized_bindings,
         "limit": limit,
         "per_group_limit": per_group_limit,
         "metric_definitions": {metric: METRICS[metric]["definition"] for metric in metrics},

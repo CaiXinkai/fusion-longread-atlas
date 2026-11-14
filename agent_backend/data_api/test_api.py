@@ -492,6 +492,28 @@ class ReadOnlyDataApiTests(unittest.TestCase):
             for row in rows
         ))
 
+    def test_semantic_plan_binds_one_unique_reviewed_dimension_from_prior_step(self):
+        response = self.client.post("/api/v1/semantic-plan", headers=self.headers(), json={
+            "data_release": "current", "steps": [
+                {"id": "selected-cancer", "source": "atlas", "operation": "aggregate", "entity_level": "gene_pair", "group_by": ["cancer"], "metrics": ["distinct_entities"], "filters": {"cancer": "LUAD"}, "limit": 2},
+                {"id": "luad-pairs", "source": "atlas", "operation": "aggregate", "entity_level": "gene_pair", "group_by": ["entity_id"], "metrics": ["supporting_sample_count"], "filters": {}, "limit": 2, "depends_on": ["selected-cancer"], "input_bindings": [{"filter": "cancer", "from_step": "selected-cancer", "from_field": "cancer"}]},
+            ],
+        })
+        self.assertEqual(response.status_code, 200)
+        later = response.json()["data"]["steps"][1]
+        self.assertEqual(later["resolved_input_bindings"][0]["value"], "LUAD")
+        self.assertEqual(later["query_plan"]["filters"]["cancer"], "LUAD")
+
+    def test_semantic_plan_rejects_undeclared_binding_dependency(self):
+        response = self.client.post("/api/v1/semantic-plan", headers=self.headers(), json={
+            "data_release": "current", "steps": [{
+                "id": "bad-binding", "source": "atlas", "operation": "aggregate", "entity_level": "gene_pair", "group_by": [], "metrics": ["distinct_entities"], "filters": {}, "limit": 2,
+                "input_bindings": [{"filter": "cancer", "from_step": "missing", "from_field": "cancer"}],
+            }],
+        })
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(response.json()["error"]["code"], "UNDECLARED_BINDING_DEPENDENCY")
+
     def test_semantic_plan_returns_machine_readable_compatibility_error(self):
         body = {
             "steps": [{
