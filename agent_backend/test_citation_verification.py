@@ -25,6 +25,16 @@ class CitationVerificationTests(unittest.TestCase):
         self.assertTrue(report["degraded"])
         self.assertEqual(report["hallucinated_identifier_count"], 2)
 
+    def test_strips_model_authored_external_markdown_link(self):
+        answer, report = verify_and_sanitize(
+            "候选证据 [svg](https://www.sci-hub.vg/10.1000/alpha)。",
+            self.outputs,
+        )
+        self.assertNotIn("sci-hub", answer)
+        self.assertNotIn("[svg]", answer)
+        self.assertTrue(report["degraded"])
+        self.assertEqual(report["removed_external_link_count"], 1)
+
     def test_removes_incorrect_doi_pmid_pair(self):
         answer, report = verify_and_sanitize("结果（DOI 10.1000/alpha；PMID 22222222）。", self.outputs)
         self.assertNotIn("10.1000/alpha", answer)
