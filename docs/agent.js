@@ -44,10 +44,16 @@
   let progressMessage=null;
 
   function safeHref(value){
-    const href=String(value||'');
-    const hasScheme=/^[a-z][a-z0-9+.-]*:/i.test(href);
-    if(!href||(hasScheme&&!/^https?:/i.test(href)))return '#';
-    return href;
+    const href=String(value||'').trim();
+    if(!href)return '#';
+    if(!/^[a-z][a-z0-9+.-]*:/i.test(href))return href.startsWith('/')||href.startsWith('fusion.html?')?href:'#';
+    try{
+      const url=new URL(href);
+      const allowed=url.protocol==='https:'&&(
+        url.hostname==='doi.org'||url.hostname==='www.doi.org'||url.hostname==='pubmed.ncbi.nlm.nih.gov'
+      );
+      return allowed?href:'#';
+    }catch(_){return '#'}
   }
 
   function appendInlineMarkdown(parent,value){
