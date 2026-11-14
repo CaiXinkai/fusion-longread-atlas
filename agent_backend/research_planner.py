@@ -57,6 +57,28 @@ def cancer_scope_from_question(question: str) -> str | None:
     return None
 
 
+CELL_LINE_IDENTIFIER = re.compile(
+    r"(?<![A-Za-z0-9])([A-Za-z]{1,8}(?:[-_ ]?\d{1,5}[A-Za-z]?))(?![A-Za-z0-9])"
+)
+
+
+def cell_line_scope_from_question(question: str) -> str | None:
+    """Extract a cell-line-like identifier only in an explicit cell-line scope."""
+    if FUSION.search(question):
+        return None
+    lower = question.lower()
+    for match in CELL_LINE_IDENTIFIER.finditer(question):
+        before = lower[max(0, match.start() - 18):match.start()]
+        after = lower[match.end():match.end() + 12]
+        if (
+            "cell line" in before or "细胞系" in before
+            or after.startswith("中") or after.startswith("细胞")
+            or after.startswith(" cells") or before.rstrip().endswith("in")
+        ):
+            return match.group(1)
+    return None
+
+
 @dataclass(frozen=True)
 class ResearchStep:
     skill: str
@@ -255,6 +277,55 @@ class ResearchPlanner:
             output="research_brief_with_citations",
         )
 
+    def _cell_line_scoped_evidence_plan(self, question: str) -> ResearchPlan | None:
+        """Plan bounded Atlas and literature evidence for an explicit cell line."""
+        cell_line = cell_line_scope_from_question(question)
+        lower = question.lower()
+        fusion_topic = any(token in lower for token in (
+            "融合", "fusion", "gene pair", "基因对", "融合基因",
+        ))
+        evidence_topic = any(token in lower for token in (
+            "报道", "文献", "论文", "证据", "相关", "关联", "通路", "机制",
+            "临床", "致癌", "immune", "immun", "interferon", "cytokine",
+            "inflamm", "pathway", "mechanism", "resistance", "functional",
+            "clinical", "oncogen",
+        ))
+        if not (cell_line and fusion_topic and evidence_topic):
+            return None
+        if not (self.rag_enabled and {"semantic-plan", "fusion-rag-search"} <= self.available):
+            return None
+        plan = {
+            "data_release": "current",
+            "steps": [{
+                "id": "cell_line_fusions",
+                "source": "atlas",
+                "operation": "aggregate",
+                "entity_level": "gene_pair",
+                "group_by": ["entity_id"],
+                "metrics": ["supporting_sample_count"],
+                "filters": {"cell_line": cell_line},
+                "limit": 100,
+            }],
+        }
+        return ResearchPlan(
+            "cell_line_scoped_fusion_evidence",
+            "cell_line",
+            cell_line,
+            [
+                ResearchStep(
+                    "semantic-plan",
+                    {"plan_json": json.dumps(plan, ensure_ascii=False)},
+                    "List up to 100 Atlas fusion gene pairs observed in the requested cell line.",
+                ),
+                ResearchStep(
+                    "fusion-rag-search",
+                    {"query": question, "gene_pair_id": None, "top_k": 20},
+                    "Retrieve bounded literature passages about the requested clinical or pathway evidence.",
+                ),
+            ],
+            output="research_brief_with_citations",
+        )
+
     def plan(self, question: str) -> ResearchPlan | None:
         lower = question.lower()
         grouped_or_ranked_statistic = (
@@ -305,6 +376,9 @@ class ResearchPlanner:
         cancer_evidence_plan = self._cancer_scoped_evidence_plan(question)
         if cancer_evidence_plan is not None:
             return cancer_evidence_plan
+        cell_line_evidence_plan = self._cell_line_scoped_evidence_plan(question)
+        if cell_line_evidence_plan is not None:
+            return cell_line_evidence_plan
         catalog_plan = self._catalog_aggregate_plan(question)
         if catalog_plan is not None:
             return catalog_plan
@@ -507,7 +581,8 @@ def clarification_for_question(question: str, language: str = "zh") -> str | Non
             return "当前受控统计目录不能以“支持样本数阈值”直接筛选 gene pair。请改为按癌种返回排名结果，或说明是否接受仅按目录支持的细胞系阈值筛选。"
         return "The current controlled statistics catalog cannot filter gene pairs by a supporting-sample threshold. Please request a cancer-specific ranking instead, or state whether a catalog-supported cell-line threshold is acceptable."
     broad_pairs = any(token in lower for token in (
-        "有哪些基因对", "有哪些融合", "列出所有融合", "which fusions", "list gene pairs",
+        "有哪些基因对", "有哪些融合", "融合基因有哪些", "哪些融合基因", "列出所有融合",
+        "which fusions", "list gene pairs",
     ))
     scoped = any(token in lower for token in (
         "癌种", "细胞系", "样本", "伙伴", "top", "排名", "文献", "证据", "正常", "全部", "all",
@@ -515,6 +590,7 @@ def clarification_for_question(question: str, language: str = "zh") -> str | Non
     scoped = (
         scoped
         or cancer_scope_from_question(question) is not None
+        or cell_line_scope_from_question(question) is not None
         or re.search(r"前\s*\d+", lower) is not None
     )
     if broad_pairs and not scoped:
