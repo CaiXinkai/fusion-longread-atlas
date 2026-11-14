@@ -12,6 +12,8 @@ from typing import Any
 
 DOI = re.compile(r"10\.\d{4,9}/[-._;()/:a-z0-9]+", re.IGNORECASE)
 PMID = re.compile(r"\bPMID\s*[:：]?\s*(\d{5,10})\b", re.IGNORECASE)
+MARKDOWN_LINK = re.compile(r"\[([^\]]*)\]\((https?://[^)\s]+)\)", re.IGNORECASE)
+RAW_HTTP_URL = re.compile(r"(?<![\w(])(https?://[^\s)>]+)", re.IGNORECASE)
 
 
 def _normal_doi(value: Any) -> str:
@@ -59,12 +61,28 @@ def _remove_pair(answer: str, doi: str, pmid: str) -> str:
     return re.sub(rf"\bPMID\s*[:：]?\s*{escaped_pmid}\b", "", answer, flags=re.IGNORECASE)
 
 
+def _remove_model_external_links(answer: str) -> tuple[str, int]:
+    """Strip model-authored web links; the UI renders verified DOI/PMID links."""
+    removed = 0
+
+    def replace_markdown(match: re.Match[str]) -> str:
+        nonlocal removed
+        removed += 1
+        label = match.group(1).strip()
+        return "" if label.casefold() in {"", "svg", "link", "source", "来源"} else label
+
+    sanitized = MARKDOWN_LINK.sub(replace_markdown, answer)
+    sanitized, raw_count = RAW_HTTP_URL.subn("", sanitized)
+    return sanitized, removed + raw_count
+
+
 def verify_and_sanitize(answer: str, outputs: list[dict[str, Any]]) -> tuple[str, dict[str, Any]]:
     """Verify citations and remove unsupported identifiers deterministically.
 
     The returned report intentionally contains counts and error classes only:
     raw question, answer, claim text and identifiers stay out of audit logs.
     """
+    answer, removed_external_link_count = _remove_model_external_links(answer)
     records = source_records(outputs)
     available_dois = {doi for doi, _ in records if doi}
     available_pmids = {pmid for _, pmid in records if pmid}
@@ -104,5 +122,6 @@ def verify_and_sanitize(answer: str, outputs: list[dict[str, Any]]) -> tuple[str
         "verified_identifier_count": verified,
         "hallucinated_identifier_count": len(hallucinated_dois) + len(hallucinated_pmids),
         "mismatched_pair_count": len(mismatched),
-        "degraded": bool(hallucinated_dois or hallucinated_pmids or mismatched),
+        "removed_external_link_count": removed_external_link_count,
+        "degraded": bool(hallucinated_dois or hallucinated_pmids or mismatched or removed_external_link_count),
     }
