@@ -339,6 +339,40 @@ class HermesRuntimeTests(unittest.TestCase):
         self.assertIn("跨样本重复观察数 9", turn.answer)
         self.assertFalse(any(event.error_code == "DUPLICATE_CALL" for event in turn.events))
 
+    def test_cross_source_seed_waits_for_rag_before_rendering_semantic_table(self):
+        class CrossSourceExecutor(FakeExecutor):
+            def execute(self, name, parameters, execution_id):
+                from skill_executor import ExecutionRecord, SkillExecutionResult
+                self.calls.append((name, parameters))
+                if name == "semantic-plan":
+                    output = {
+                        "meta": {"resolved_data_release": "fixture-release"},
+                        "data": {"steps": [{
+                            "id": "cell_line_fusions",
+                            "query_plan": {"entity_level": "gene_pair", "group_by": ["entity_id"]},
+                            "rows": [{"entity_id": "BCAS4|BCAS3", "supporting_sample_count": 9}],
+                        }]},
+                    }
+                else:
+                    output = {
+                        "meta": {"data_release": "fixture-release"},
+                        "data": {"passages": [{"doi": "10.1/example", "text": "Clinical evidence candidate."}]},
+                    }
+                return SkillExecutionResult(
+                    ExecutionRecord(execution_id, name, "fake", "completed", 0, 1, 0, 10), output
+                )
+
+        planner = FakePlanner(self.registry, [
+            RuntimeAction("final", answer="已完成 Atlas 与文献证据的交叉综合。"),
+        ])
+        executor = CrossSourceExecutor(self.registry)
+        agent = HermesFusionAgent(self.registry, executor, planner)
+        agent.bootstrap = ResearchPlanner(self.registry, rag_enabled=True)
+        turn = agent.handle("数据库收录的MCF7中的融合基因，哪些被报道于临床致癌研究？", "zh")
+        self.assertEqual([name for name, _ in executor.calls], ["semantic-plan", "fusion-rag-search"])
+        self.assertEqual(turn.answer, "已完成 Atlas 与文献证据的交叉综合。")
+        self.assertEqual(turn.tools_used, ["semantic-plan", "fusion-rag-search"])
+
     def test_catalog_error_triggers_one_repair_with_structured_context(self):
         class RepairExecutor(FakeExecutor):
             def execute(self, name, parameters, execution_id):
