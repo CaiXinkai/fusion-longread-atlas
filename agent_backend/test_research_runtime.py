@@ -108,6 +108,20 @@ class ResearchRuntimeTests(unittest.TestCase):
         self.assertEqual(plan.intent, "cancer_scoped_fusion_evidence")
         self.assertEqual(plan.entity_id, "LUAD")
 
+    def test_cell_line_alias_uses_cross_source_evidence_plan(self):
+        question = "数据库收录的MCF7中的融合基因，哪些被报道于临床致癌研究？"
+        plan = self.planner.plan(question)
+        self.assertIsNotNone(plan)
+        self.assertEqual(plan.intent, "cell_line_scoped_fusion_evidence")
+        self.assertEqual(plan.entity_id, "MCF7")
+        self.assertEqual([step.skill for step in plan.steps], ["semantic-plan", "fusion-rag-search"])
+        atlas_plan = __import__("json").loads(plan.steps[0].arguments["plan_json"])
+        self.assertEqual(atlas_plan["steps"][0]["filters"]["cell_line"], "MCF7")
+
+    def test_unscoped_immune_fusion_list_requires_clarification(self):
+        prompt = clarification_for_question("和免疫通路相关的融合基因有哪些？数据库有收录吗？", "zh")
+        self.assertIn("口径", prompt)
+
     def test_ambiguous_scope_requests_clarification(self):
         prompt = clarification_for_question("目前知识图谱有哪些基因对？", "zh")
         self.assertIn("口径", prompt)
