@@ -470,6 +470,21 @@ class ReadOnlyDataApiTests(unittest.TestCase):
             self.assertIn('"question_hash": "hashed-question-only"', audit)
             self.assertNotIn("raw user question", audit)
 
+    def test_semantic_plan_normalizes_cell_line_filter(self):
+        response = self.client.post(
+            "/api/v1/semantic-plan", headers=self.headers(), json={
+                "data_release": "current",
+                "steps": [{
+                    "id": "mcf7-pairs", "source": "atlas", "operation": "aggregate",
+                    "entity_level": "gene_pair", "group_by": ["entity_id"],
+                    "metrics": ["supporting_sample_count"],
+                    "filters": {"cell_line": "MCF7"}, "limit": 5,
+                }],
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()["data"]["steps"][0]["rows"])
+
     def test_semantic_plan_returns_top_entity_within_each_cancer(self):
         response = self.client.post(
             "/api/v1/semantic-plan", headers=self.headers(), json={
