@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import threading
 import time
@@ -15,6 +16,16 @@ from .semantic_catalog import METRICS
 
 MAX_PAGE_SIZE = 100
 MAX_COMPARE_IDS = 10
+
+
+def _normalized_cell_line(value: Any) -> str:
+    """Return the shared punctuation-insensitive cell-line comparison key."""
+    return re.sub(r"[\s_\-–—]+", "", str(value or "")).casefold()
+
+
+CELL_LINE_NORMALIZED_SQL = (
+    "LOWER(REPLACE(REPLACE(REPLACE(REPLACE(s.cell_line,'-',''),' ',''),'–',''),'—',''))"
+)
 
 
 class QueryTimeoutError(RuntimeError):
@@ -1298,8 +1309,14 @@ class ReadOnlyRepository:
         for key, value in filters.items():
             if key not in dimensions:
                 raise ValueError("Filter is unavailable for this entity level")
-            clauses.append(f"{dimensions[key]} = ? COLLATE NOCASE")
-            parameters.append(value)
+            if key == "cell_line":
+                # Apply the same identifier normalization used by the cell-line
+                # profile and comparison endpoints to every semantic aggregate.
+                clauses.append(f"{CELL_LINE_NORMALIZED_SQL} = ?")
+                parameters.append(_normalized_cell_line(value))
+            else:
+                clauses.append(f"{dimensions[key]} = ? COLLATE NOCASE")
+                parameters.append(value)
         dimension_select = [f"{dimensions[item]} AS {item}" for item in group_by]
         # Multiple catalog metrics can intentionally share one primitive (for
         # example supporting_sample_count and the conservative
