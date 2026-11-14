@@ -257,14 +257,14 @@ class ResearchPlanner:
 
     def plan(self, question: str) -> ResearchPlan | None:
         lower = question.lower()
-        cancer_evidence_plan = self._cancer_scoped_evidence_plan(question)
-        if cancer_evidence_plan is not None:
-            return cancer_evidence_plan
-        grouped_or_ranked_statistic = any(token in lower for token in (
-            "按", "不同", "各", "每", "排名", "前", "top", "rank", "by ",
-            "癌种", "cancer", "细胞系", "cell line", "项目", "project", "平台", "platform",
-            "cohort", "队列", "剪接", "splice",
-        ))
+        grouped_or_ranked_statistic = (
+            any(token in lower for token in (
+                "按", "不同", "各", "每", "排名", "top", "rank", "by ",
+                "癌种", "cancer", "细胞系", "cell line", "项目", "project", "平台", "platform",
+                "cohort", "队列", "剪接", "splice",
+            ))
+            or re.search(r"前\s*(?:\d+|一|二|三|五|十)", lower) is not None
+        )
         asks_for_counts = (
             any(token in lower for token in ("gene pair", "基因对", "isoform", "异构体"))
             and any(token in lower for token in ("多少", "几个", "数量", "count", "how many"))
@@ -299,6 +299,12 @@ class ResearchPlanner:
                     if asks_for_breast_literature_pairs else "deterministic_atlas_latest_summary"
                 ),
             )
+        # Dedicated, fully deterministic semantic operations retain priority.
+        # The broader evidence route is only for questions that need both the
+        # cancer-scoped Atlas observations and retrieved literature passages.
+        cancer_evidence_plan = self._cancer_scoped_evidence_plan(question)
+        if cancer_evidence_plan is not None:
+            return cancer_evidence_plan
         catalog_plan = self._catalog_aggregate_plan(question)
         if catalog_plan is not None:
             return catalog_plan
