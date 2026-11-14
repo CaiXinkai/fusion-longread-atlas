@@ -27,15 +27,21 @@ if ! flock -n 9; then
 fi
 
 NEO4J_BIN="${NEO4J_BIN:-$HOME/neo4j-pc-fria/bin/neo4j}"
-if [[ -x "$NEO4J_BIN" ]] && ! "$NEO4J_BIN" status >/dev/null 2>&1; then
+
+# A running Neo4j can be managed by an earlier user-service instance.
+# The Bolt listener is the authoritative readiness check for this workflow.
+neo4j_bolt_ready() {
+  (exec 3<>/dev/tcp/127.0.0.1/7687) >/dev/null 2>&1
+}
+if [[ -x "$NEO4J_BIN" ]] && ! neo4j_bolt_ready; then
   "$NEO4J_BIN" start
   for _ in $(seq 1 30); do
     sleep 2
-    "$NEO4J_BIN" status >/dev/null 2>&1 && break
+    neo4j_bolt_ready && break
   done
 fi
 
-if [[ -x "$NEO4J_BIN" ]] && ! "$NEO4J_BIN" status >/dev/null 2>&1; then
+if [[ -x "$NEO4J_BIN" ]] && ! neo4j_bolt_ready; then
   echo "ERROR: Neo4j is unavailable; daily import was not started." >&2
   exit 1
 fi
