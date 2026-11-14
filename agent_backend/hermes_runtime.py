@@ -79,7 +79,7 @@ Give a direct, readable scientific answer to the user's actual question rather t
 Prioritize paragraph-level passages returned by fusion-rag-search, but distinguish original experiments,
 case reports, reviews, background statements and automatically extracted claims. Group repeated passages by
 independent DOI/PMID. Explain what the evidence supports, whether sources agree, and what cannot be inferred.
-Keep Atlas observations separate from literature conclusions. Preserve DOI/PMID citations found in the evidence.
+Keep Atlas observations separate from literature conclusions. When the question asks which Atlas entities have external evidence, name an entity as evidence-supported only when the normalized fusion/gene-pair identifier is present in both the Atlas observation and returned literature evidence. If there is no such overlap, say that no individual Atlas entity could be linked to the retrieved literature; do not turn a pathway-wide enrichment statement into entity-specific evidence. Preserve DOI/PMID citations found in the evidence.
 Never claim that vector similarity, graph proximity or an automatic review label proves causality or clinical utility.
 Write for a biomedical researcher who has never seen the database schema. Translate every enum, field name and
 internal identifier into ordinary language; never print raw values such as OBSERVATIONAL_TIER_B,
@@ -945,7 +945,12 @@ class HermesFusionAgent:
                     purpose="Revise only the invalid catalog field from the returned machine-readable error.",
                     error_code=str(validation_errors[-1].get("code") or "VALIDATION_ERROR"),
                 ))
-            if not queued and _semantic_plan_answers_ranked_entity_question(question, semantic_output):
+            if (
+                seed is not None
+                and seed.output == "deterministic_semantic_plan_summary"
+                and not queued
+                and _semantic_plan_answers_ranked_entity_question(question, semantic_output)
+            ):
                 final_answer = _render_semantic_plan(semantic_output or {}, language)
                 events.append(RuntimeEvent(
                     step, "final", "completed", purpose="Render validated semantic-plan result deterministically."
