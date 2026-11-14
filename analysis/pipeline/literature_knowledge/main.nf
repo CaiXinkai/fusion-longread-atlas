@@ -8,6 +8,13 @@ params.mode            = 'live'
 params.fixture_dir     = "${projectDir}/fixtures"
 params.grobid_url      = ''
 params.gene_dictionary = "${projectDir}/resources/gene_dictionary.tsv"
+params.daily            = false
+params.date_from        = ''
+params.date_to          = ''
+params.screen_provider  = 'rules'
+params.neo4j_export     = false
+params.rag_embedding_model = 'bge-m3'
+params.core_database       = ''
 
 process DISCOVER_LITERATURE {
     tag "${params.query}"
@@ -16,15 +23,21 @@ process DISCOVER_LITERATURE {
     output:
     path 'articles.jsonl', emit: articles
     path 'discovery_events.jsonl', emit: events
+    path 'daily_updates.sqlite', optional: true, emit: daily_database
 
     script:
     def fixture = params.mode == 'fixture' ? "--fixture-dir '${params.fixture_dir}'" : ''
+    def dateArgs = (params.date_from ? "--date-from '${params.date_from}'" : '') + (params.date_to ? " --date-to '${params.date_to}'" : '')
+    def dailyMode = params.daily instanceof Boolean ? params.daily : params.daily.toString().toBoolean()
+    def discovery = dailyMode ? """python '${projectDir}/bin/daily_updates.py' \\
+      --query '${params.query.replace("'", "'\\''")}' --max-results ${params.max_results} \\
+      --email '${params.email}' ${dateArgs} \\
+      --screen-provider '${params.screen_provider}' --database daily_updates.sqlite \\
+      --articles articles.jsonl --events discovery_events.jsonl""" : """python '${projectDir}/bin/discover.py' \\
+      --query '${params.query.replace("'", "'\\''")}' --max-results ${params.max_results} \\
+      --email '${params.email}' ${fixture} --articles articles.jsonl --events discovery_events.jsonl"""
     """
-    python '${projectDir}/bin/discover.py' \\
-      --query '${params.query.replace("'", "'\\''")}' \\
-      --max-results ${params.max_results} \\
-      --email '${params.email}' ${fixture} \\
-      --articles articles.jsonl --events discovery_events.jsonl
+    ${discovery}
     """
 }
 
@@ -161,13 +174,37 @@ process VALIDATE_KNOWLEDGE_BASE {
     path 'validation_report.json'
 
     script:
+    def dailyMode = params.daily instanceof Boolean ? params.daily : params.daily.toString().toBoolean()
+    def emptyArg = dailyMode ? '--allow-empty' : ''
     """
     python '${projectDir}/bin/validate_knowledge_base.py' \\
-      --database '${database}' --output validation_report.json --fail-on-error
+      --database '${database}' --output validation_report.json --fail-on-error ${emptyArg}
+    """
+}
+
+process EXPORT_NEO4J_RAG {
+    publishDir params.outdir, mode: 'copy', overwrite: true
+
+    input:
+    path database
+    path validation_report
+
+    output:
+    path 'neo4j_export_report.json'
+
+    script:
+    def coreArg = params.core_database ? "--core-database '${params.core_database}'" : ''
+    """
+    python '${projectDir}/bin/export_neo4j.py' \\
+      --database '${database}' \\
+      ${coreArg} \\
+      --embedding-model '${params.rag_embedding_model}' \\
+      --report neo4j_export_report.json
     """
 }
 
 workflow {
+    def neo4jEnabled = params.neo4j_export instanceof Boolean ? params.neo4j_export : params.neo4j_export.toString().toBoolean()
     DISCOVER_LITERATURE()
     ACQUIRE_OPEN_FULLTEXT(DISCOVER_LITERATURE.out.articles)
     PARSE_DOCUMENTS(
@@ -194,4 +231,10 @@ workflow {
         EXTRACT_CLAIMS.out.claims
     )
     VALIDATE_KNOWLEDGE_BASE(BUILD_KNOWLEDGE_BASE.out.database)
+    if (neo4jEnabled) {
+        EXPORT_NEO4J_RAG(
+            BUILD_KNOWLEDGE_BASE.out.database,
+            VALIDATE_KNOWLEDGE_BASE.out
+        )
+    }
 }

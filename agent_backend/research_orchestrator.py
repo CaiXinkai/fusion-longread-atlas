@@ -56,7 +56,7 @@ ZH_TIER = {
 ZH_NORMAL = {
     "DETECTED_EXACT_ISOFORM": "检测到完全匹配的正常组织异构体",
     "RELATED_EVIDENCE_ONLY": "仅有相关正常背景证据",
-    "NOT_DETECTED_IN_TESTED_NORMAL_DATA": "在已测试正常数据中未检出",
+    "NOT_DETECTED_IN_TESTED_NORMAL_DATA": "在本数据库收集的正常数据中未检测出该融合",
     "UNTESTED": "尚未评估正常背景",
 }
 
@@ -166,12 +166,20 @@ def synthesize_research_execution(execution: ResearchExecution, language: str) -
             + "\n\nInterpretation boundary: atlas observations and literature claims are separate. Rule-derived claims require source review; counts do not establish mechanism, pathogenicity, prevalence, or clinical actionability."
         )
     context_text = "、".join(str(item.get("cancer")) for item in contexts[:5] if item.get("cancer")) or "当前返回结果未提供"
-    normal_text = "；".join(
-        f"{ZH_NORMAL.get(item.get('evidence_status'), item.get('evidence_status'))} {item.get('isoform_count')} 个异构体"
-        for item in normal
-    ) or "当前没有正常背景注释"
-    evidence_type_text = _zh_counts(counts, ZH_EVIDENCE_TYPE)
+    normal_parts = []
+    for item in normal:
+        status = item.get("evidence_status")
+        label_text = ZH_NORMAL.get(status, status)
+        if status == "NOT_DETECTED_IN_TESTED_NORMAL_DATA":
+            normal_parts.append(label_text)
+        else:
+            normal_parts.append(f"{label_text} {item.get('isoform_count')} 个异构体")
+    normal_text = "；".join(normal_parts) or "当前没有正常背景注释"
     role_text = _zh_counts(role_counts, ZH_ROLE)
+    evidence_rows = "\n".join(
+        f"| {ZH_EVIDENCE_TYPE.get(key, '其他')} | {value} |"
+        for key, value in counts.items() if value
+    ) or "| 暂无可分类记录 | 0 |"
     tier_text = ZH_TIER.get(evidence.get("evidence_tier"), "当前无法分级")
     if negated:
         consistency = (
@@ -181,27 +189,29 @@ def synthesize_research_execution(execution: ResearchExecution, language: str) -
     elif affirmed:
         consistency = (
             f"返回记录中有 {affirmed} 条肯定候选，未检出明确否定候选，方向上暂未看到直接冲突。"
-            "但多数记录属于一般提及、方法或样本检测，不能据此认定功能机制已经获得一致验证。"
         )
     else:
         consistency = "当前返回结果不足以判断研究结论是否一致。"
     return (
         f"{label}：多来源研究简报\n\n"
-        f"总体判断\n{consistency}\n\n"
+        f"总体判断\n{consistency}\n\n---\n\n"
         f"1. 图谱中的观测证据\n"
-        f"当前为{tier_text}：在 {evidence.get('cancer_sample_count', 0)} 个癌症样本、"
-        f"{evidence.get('cancer_cell_line_count', 0)} 个细胞系中观测到，共整理为 "
-        f"{structure.get('breakpoint_count', 0)} 个融合断点和 {structure.get('isoform_count', 0)} 个融合转录本异构体。"
-        f"涉及的数据库癌种背景为 {context_text}。正常背景方面，{normal_text}；"
-        "“未检出”仅限已纳入的正常数据，不能证明癌症特异性。\n\n"
+        "| 项目 | 当前图谱结果 |\n|---|---|\n"
+        f"| 观察范围 | {tier_text} |\n"
+        f"| 癌症样本 | {evidence.get('cancer_sample_count', 0)} 个 |\n"
+        f"| 细胞系 | {evidence.get('cancer_cell_line_count', 0)} 个 |\n"
+        f"| 融合断点 | {structure.get('breakpoint_count', 0)} 个 |\n"
+        f"| 融合转录本 | {structure.get('isoform_count', 0)} 个 |\n"
+        f"| 癌种背景 | {context_text} |\n"
+        f"| 正常组织背景 | {normal_text} |\n\n---\n\n"
         f"2. 文献证据构成\n"
         f"当前库中共匹配 {total_candidate_count} 条自动分类候选；本次取前 {returned_claim_count} 条进行综合，归并为 "
         f"{study_summary.get('independent_study_count', len(sources))} 篇独立文献；一句话或一个 Claim 不按一项独立研究计算。\n"
-        f"• 按内容：{evidence_type_text}。\n"
-        f"• 按句子在论文中的作用：{role_text}。\n"
-        f"• 方向性：肯定候选 {affirmed} 条，否定候选 {negated} 条，明确标记为不确定 {uncertain} 条。\n\n"
+        "| 证据类别 | 候选记录数 |\n|---|---:|\n"
+        f"{evidence_rows}\n\n"
+        f"论文语境包括：{role_text}。方向性为：肯定 {affirmed} 条、否定 {negated} 条、明确不确定 {uncertain} 条。\n\n---\n\n"
         "3. 代表性原文证据\n" + ("\n".join(claim_details) or "当前未返回可分类的文献证据。")
-        + "\n\n4. 如何解读\n"
+        + "\n\n---\n\n4. 证据边界\n"
         f"其中有 {study_summary.get('studies_with_paragraph_context', 0)} 篇文献至少有一条 Claim 关联到原文段落；"
         f"按 Claim 计，有 {readiness.get('paragraph_linked_claims', 0)} 条关联到原文段落，"
         f"{readiness.get('sentence_only_claims', len(claims))} 条仍只有句子上下文；"
@@ -210,3 +220,4 @@ def synthesize_research_execution(execution: ResearchExecution, language: str) -
         "临床相关性描述和功能实验属于不同证据层级，不能合并为同一种“研究支持”。"
         "只有回看全文中的实验设计、对照、样本和结果后，功能实验候选才能升级为经审核的功能或机制证据。"
     )
+

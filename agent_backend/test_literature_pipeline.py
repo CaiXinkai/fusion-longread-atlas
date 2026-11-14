@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+import sqlite3
 import unittest
 from pathlib import Path
 
@@ -9,6 +10,7 @@ BIN = Path(__file__).resolve().parents[1] / "analysis" / "pipeline" / "literatur
 sys.path.insert(0, str(BIN))
 from extract_claims import CELL_MODEL, classify, deduplicate_claims  # noqa: E402
 from extract_passages import paragraphs, section_type  # noqa: E402
+from daily_updates import initialize  # noqa: E402
 
 
 class LiteratureUnderstandingPipelineTests(unittest.TestCase):
@@ -43,6 +45,13 @@ class LiteratureUnderstandingPipelineTests(unittest.TestCase):
     def test_generic_cells_do_not_imply_a_cell_line(self):
         self.assertIsNone(CELL_MODEL.search("malignant myeloid cells have a survival advantage"))
         self.assertIsNotNone(CELL_MODEL.search("the experiment used K562 cells"))
+
+    def test_daily_index_supports_chinese_titles(self):
+        database = sqlite3.connect(":memory:")
+        initialize(database)
+        columns = {row[1] for row in database.execute("PRAGMA table_info(daily_paper)")}
+        self.assertIn("title_zh", columns)
+        database.close()
 
 
 if __name__ == "__main__":

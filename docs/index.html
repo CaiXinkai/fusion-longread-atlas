@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="description" content="Cancer cell-line long-read fusion atlas with gene-pair, breakpoint and isoform evidence">
-  <title>Pan-Cancer Fusion RNA Isoform Atlas</title><link rel="icon" href="database-icon.svg?v=20261005-logo2" type="image/svg+xml"><link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="frontend-overrides.css?v=20261015-rna-hero-v11">
+  <title>Pan-Cancer Fusion RNA Isoform Atlas</title><link rel="icon" href="database-icon.svg?v=20261005-logo2" type="image/svg+xml"><link rel="stylesheet" href="styles.css?v=20261106-daily-literature-v4"><link rel="stylesheet" href="frontend-overrides.css?v=20261106-agent-layout-v4">
 </head>
 <body data-page="home">
   <header class="topbar">
@@ -25,11 +25,17 @@
       <div class="section-heading"><div><p class="eyebrow" data-i18n="tissueEyebrow">TISSUE LANDSCAPE</p><h2 id="tissue-title" data-i18n="tissueTitle">Explore cancer models by tissue</h2></div><p data-i18n="tissueHint">Hover or focus an organ to inspect cell lines and fusion counts.</p></div>
       <div class="anatomy-layout"><div class="anatomy-stage" id="anatomyStage" aria-label="Interactive tissue diagram"></div><aside class="organ-panel" id="organPanel" aria-live="polite"><p class="eyebrow" id="organCode">OVERVIEW</p><h3 id="organName">Cancer cell-line atlas</h3><p id="organSummary" class="muted">Select an organ to inspect its models.</p><div id="organCellLines" class="organ-lines"></div></aside></div>
     </section>
+    <section class="daily-literature" aria-labelledby="daily-literature-title">
+      <div class="section-heading"><div><p class="eyebrow" data-i18n="dailyEyebrow">DAILY PUBMED UPDATE</p><h2 id="daily-literature-title" data-i18n="dailyTitle">New fusion literature</h2></div></div>
+      <p class="muted" id="dailyLiteratureStatus" data-i18n="dailyLoading">Loading screened PubMed records…</p>
+      <div id="dailyLiteratureList" class="daily-literature-grid"></div>
+    </section>
     <section id="methods" class="method-section" aria-labelledby="methods-title">
       <div><p class="eyebrow" data-i18n="dataModelEyebrow">DATA MODEL</p><h2 id="methods-title" data-i18n="traceable">A traceable three-level hierarchy</h2></div>
       <div class="method-grid"><article><span>01</span><h3 data-i18n="genePair">Gene pair</h3><p data-i18n="genePairMethod">Direction-preserving gene combinations, independent of breakpoint differences.</p></article><article><span>02</span><h3 data-i18n="breakpoint">Breakpoint</h3><p data-i18n="breakpointMethod">Fusion coordinates clustered within the configured tolerance.</p></article><article><span>03</span><h3 data-i18n="isoform">Isoform</h3><p data-i18n="isoformMethod">Splice type and orientation-normalized internal junction chain.</p></article></div>
       <p class="footnote" data-i18n="normalCaveat">Normal-tissue evidence is an external annotation from Singh et al. 2020 GTEx recurrent fusions. Absence from that reference does not prove cancer specificity.</p>
     </section>
   </main>
-  <div id="toast" class="toast" role="status" aria-live="polite"></div><script src="app.js?v=20261019-normal-evidence-v4" defer></script>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div><script src="app.js?v=20261109-publication-order-v1" defer></script>
 </body></html>
+

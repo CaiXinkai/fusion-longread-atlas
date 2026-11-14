@@ -1,0 +1,12 @@
+[Unit]
+Description=Run the PC-FRIA literature update every day
+
+[Timer]
+OnCalendar=*-*-* 03:15:00 UTC
+Persistent=true
+RandomizedDelaySec=20m
+Unit=pc-fria-literature-daily.service
+
+[Install]
+WantedBy=timers.target
+

@@ -3,10 +3,14 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 import time
+from collections import defaultdict
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
+
+from .semantic_catalog import METRICS
 
 
 MAX_PAGE_SIZE = 100
@@ -18,20 +22,118 @@ class QueryTimeoutError(RuntimeError):
 
 
 class ReadOnlyRepository:
-    def __init__(self, database: str | Path, query_timeout_seconds: float = 10.0):
+    def __init__(
+        self,
+        database: str | Path,
+        query_timeout_seconds: float = 10.0,
+        semantic_database: str | Path | None = None,
+        local_database: str | Path | None = None,
+    ):
         self.database = Path(database).resolve()
         self.query_timeout_seconds = max(0.1, float(query_timeout_seconds))
         if not self.database.is_file():
             raise FileNotFoundError(self.database)
+        # The immutable source release can live on a slow mounted volume.  A
+        # byte-for-byte local snapshot is an optional read acceleration for
+        # all reviewed endpoints, unlike the narrower semantic aggregate
+        # cache.  It is usable only after release-identity verification.
+        self.read_database = self.database
+        self._local_core_cache = {
+            "status": "disabled" if not local_database else "unavailable",
+            "source": "core_database",
+        }
+        if local_database:
+            candidate = Path(local_database).expanduser().resolve()
+            if not candidate.is_file():
+                self._local_core_cache["status"] = "missing"
+            elif self._same_release(self.database, candidate):
+                self.read_database = candidate
+                self._local_core_cache = {"status": "active", "source": "local_core_snapshot"}
+            else:
+                self._local_core_cache["status"] = "stale_or_invalid"
+        # A semantic cache is an optional performance optimisation.  It must
+        # never turn a cleared /dev/shm directory into an API outage: the core
+        # release remains authoritative and is always the safe fallback.
+        self.semantic_database = self.read_database
+        self._semantic_cache = {
+            "status": "disabled" if not semantic_database else "unavailable",
+            "source": "core_database",
+        }
+        if semantic_database:
+            candidate = Path(semantic_database).expanduser().resolve()
+            if not candidate.is_file():
+                self._semantic_cache["status"] = "missing"
+            elif self._same_release(self.database, candidate):
+                self.semantic_database = candidate
+                self._semantic_cache = {"status": "active", "source": "local_semantic_cache"}
+            else:
+                self._semantic_cache["status"] = "stale_or_invalid"
+
+    @staticmethod
+    def _release_identity(database: Path) -> tuple[str, str, str] | None:
+        """Return the immutable-release fields shared by core and cache."""
+        uri = f"file:{database.as_posix()}?mode=ro&immutable=1"
+        try:
+            with sqlite3.connect(uri, uri=True, timeout=2.0) as connection:
+                row = connection.execute(
+                    "SELECT run_id,schema_version,source_fingerprint "
+                    "FROM pipeline_run ORDER BY created_at DESC LIMIT 1"
+                ).fetchone()
+        except sqlite3.DatabaseError:
+            return None
+        if not row or any(value is None for value in row):
+            return None
+        return tuple(str(value) for value in row)
+
+    @classmethod
+    def _same_release(cls, core: Path, cache: Path) -> bool:
+        core_identity = cls._release_identity(core)
+        return bool(core_identity and core_identity == cls._release_identity(cache))
+
+    def semantic_cache_metadata(self) -> dict[str, str]:
+        """Safe cache state for health/readiness responses; never expose paths."""
+        return dict(self._semantic_cache)
+
+    def local_core_cache_metadata(self) -> dict[str, str]:
+        """Safe status for the optional all-endpoint local core snapshot."""
+        return dict(self._local_core_cache)
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
-        uri = f"file:{self.database.as_posix()}?mode=ro&immutable=1"
+        with self._connect_database(self.read_database) as connection:
+            yield connection
+
+    @contextmanager
+    def semantic_connect(self) -> Iterator[sqlite3.Connection]:
+        """Connect to the optional local cache used only for semantic aggregates."""
+        database = self.semantic_database
+        # /dev/shm can be cleared while an API process is alive.  A later
+        # cache rebuild is atomic, but a vanished cache must not make the
+        # aggregate endpoint unavailable in the meantime.
+        if database != self.read_database and not database.is_file():
+            self.semantic_database = self.read_database
+            self._semantic_cache = {"status": "missing", "source": "core_database"}
+            database = self.read_database
+        with self._connect_database(database) as connection:
+            yield connection
+
+    @contextmanager
+    def _connect_database(self, database: Path) -> Iterator[sqlite3.Connection]:
+        uri = f"file:{database.as_posix()}?mode=ro&immutable=1"
         connection = sqlite3.connect(uri, uri=True, timeout=2.0)
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA query_only=ON")
         deadline = time.monotonic() + self.query_timeout_seconds
         connection.set_progress_handler(lambda: int(time.monotonic() > deadline), 10_000)
+        # The progress handler runs only between SQLite VM instructions.  A
+        # query reading from the deployed network-mounted immutable database
+        # can spend substantial wall-clock time inside an individual read,
+        # during which the handler is not called.  Interrupt from a daemon
+        # timer as well, so the API's reviewed budget is a real wall-clock
+        # bound rather than merely an instruction-count approximation.
+        interrupt_timer = threading.Timer(self.query_timeout_seconds, connection.interrupt)
+        interrupt_timer.daemon = True
+        interrupt_timer.start()
         try:
             yield connection
         except sqlite3.OperationalError as exc:
@@ -39,6 +141,7 @@ class ReadOnlyRepository:
                 raise QueryTimeoutError("Database query exceeded its time limit") from exc
             raise
         finally:
+            interrupt_timer.cancel()
             connection.set_progress_handler(None, 0)
             connection.close()
 
@@ -75,9 +178,10 @@ class ReadOnlyRepository:
             "missing_objects": missing,
             "integrity": "deferred_to_offline_audit",
             "release": release,
+            "semantic_cache": self.semantic_cache_metadata(),
         }
 
-    def metadata(self) -> dict[str, Any]:
+    def metadata(self, include_normal_evidence: bool = False) -> dict[str, Any]:
         with self.connect() as db:
             counts = {
                 table: db.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]
@@ -91,23 +195,25 @@ class ReadOnlyRepository:
                 "SELECT COUNT(DISTINCT cell_line) FROM sample "
                 "WHERE cohort='Cancer' AND COALESCE(cell_line,'')<>''"
             ).fetchone()[0]
-            # Do not aggregate the normal-evidence view here.  The view expands
-            # every isoform through a LEFT JOIN, which is disproportionately
-            # expensive when the database lives on shared/network storage.
-            # isoform_normal_annotation is one row per annotated isoform, so the
-            # missing rows can be derived from the two table counts directly.
-            annotated_states = dict(db.execute(
-                "SELECT CASE "
-                "WHEN normal_detected=1 THEN 'DETECTED_EXACT_ISOFORM' "
-                "WHEN normal_match_level<>'NOT_DETECTED' THEN 'RELATED_EVIDENCE_ONLY' "
-                "ELSE 'NOT_DETECTED_IN_TESTED_NORMAL_DATA' END evidence_status, "
-                "COUNT(*) FROM isoform_normal_annotation GROUP BY evidence_status"
-            ).fetchall())
-            annotated_total = sum(annotated_states.values())
-            normal_states = dict(annotated_states)
-            untested = counts["isoform"] - annotated_total
-            if untested:
-                normal_states["UNTESTED"] = untested
+            normal_states: dict[str, int] = {}
+            if include_normal_evidence:
+                # Do not aggregate the normal-evidence view here.  The view expands
+                # every isoform through a LEFT JOIN, which is disproportionately
+                # expensive when the database lives on shared/network storage.
+                # isoform_normal_annotation is one row per annotated isoform, so the
+                # missing rows can be derived from the two table counts directly.
+                annotated_states = dict(db.execute(
+                    "SELECT CASE "
+                    "WHEN normal_detected=1 THEN 'DETECTED_EXACT_ISOFORM' "
+                    "WHEN normal_match_level<>'NOT_DETECTED' THEN 'RELATED_EVIDENCE_ONLY' "
+                    "ELSE 'NOT_DETECTED_IN_TESTED_NORMAL_DATA' END evidence_status, "
+                    "COUNT(*) FROM isoform_normal_annotation GROUP BY evidence_status"
+                ).fetchall())
+                annotated_total = sum(annotated_states.values())
+                normal_states = dict(annotated_states)
+                untested = counts["isoform"] - annotated_total
+                if untested:
+                    normal_states["UNTESTED"] = untested
             release = self.release(db)
         return {
             "release": release,
@@ -123,6 +229,7 @@ class ReadOnlyRepository:
         cancer: str = "",
         min_cell_lines: int = 0,
         normal_status: str | None = None,
+        gene_type: str = "",
         limit: int = 10,
         offset: int = 0,
     ) -> tuple[list[dict[str, Any]], int, dict[str, Any]]:
@@ -137,6 +244,12 @@ class ReadOnlyRepository:
             )
             token = f"%{query.strip()}%"
             candidate_params.extend([token] * 4)
+        if gene_type.strip():
+            candidate_clauses.append(
+                "EXISTS (SELECT 1 FROM gene_function_annotation gf "
+                "WHERE gf.function_type=? AND gf.gene_symbol IN (g.left_gene,g.right_gene))"
+            )
+            candidate_params.append(gene_type.strip().upper())
         clauses = ["1=1"]
         params: list[Any] = []
         if cancer.strip():
@@ -189,6 +302,8 @@ class ReadOnlyRepository:
         where = " AND ".join(clauses)
         select = f"""
             SELECT g.gene_pair_id,g.fusion_name,g.left_gene,g.right_gene,
+                   (SELECT GROUP_CONCAT(function_type) FROM gene_function_annotation WHERE gene_symbol=g.left_gene) left_gene_types,
+                   (SELECT GROUP_CONCAT(function_type) FROM gene_function_annotation WHERE gene_symbol=g.right_gene) right_gene_types,
                    st.breakpoint_count,st.isoform_count,
                    COALESCE(obs.cancer_sample_count,0) cancer_sample_count,
                    COALESCE(obs.cancer_cell_line_count,0) cancer_cell_line_count,
@@ -788,6 +903,39 @@ class ReadOnlyRepository:
             ) else "IMPORTED",
         }, release
 
+    def literature_gene_pairs(self, limit: int = 100) -> tuple[dict[str, Any], dict[str, Any]]:
+        """List gene pairs represented by imported literature annotations."""
+        limit = max(1, min(int(limit), 500))
+        with self.connect() as db:
+            rows = self.rows(db.execute(
+                "SELECT g.gene_pair_id,g.fusion_name,g.left_gene,g.right_gene,"
+                "COUNT(a.annotation_id) annotation_count,"
+                "COUNT(DISTINCT a.source_record_id) source_record_count,"
+                "SUM(CASE WHEN a.annotation_type='LITERATURE_CLAIM' THEN 1 ELSE 0 END) claim_count,"
+                "SUM(CASE WHEN a.annotation_type='LITERATURE_MENTION' THEN 1 ELSE 0 END) mention_count "
+                "FROM gene_pair g JOIN entity_annotation a "
+                "ON a.entity_type='gene_pair' AND a.entity_id=g.gene_pair_id COLLATE NOCASE "
+                "WHERE a.annotation_type IN ('LITERATURE_MENTION','LITERATURE_CLAIM') "
+                "GROUP BY g.gene_pair_id,g.fusion_name,g.left_gene,g.right_gene "
+                "ORDER BY source_record_count DESC,annotation_count DESC,g.gene_pair_id LIMIT ?",
+                (limit,),
+            ))
+            total = db.execute(
+                "SELECT COUNT(DISTINCT entity_id) FROM entity_annotation "
+                "WHERE entity_type='gene_pair' AND annotation_type IN "
+                "('LITERATURE_MENTION','LITERATURE_CLAIM')"
+            ).fetchone()[0]
+            release = self.release(db)
+        return {
+            "gene_pair_count": total,
+            "gene_pairs": rows,
+            "scope": {
+                "annotation_types": ["LITERATURE_MENTION", "LITERATURE_CLAIM"],
+                "returned": len(rows), "limit": limit, "truncated": total > len(rows),
+                "counts_are_imported_records_not_independent_experiments": True,
+            },
+        }, release
+
     def literature_mentions(
         self, gene_pair_id: str, limit: int = 25
     ) -> tuple[dict[str, Any] | None, dict[str, Any]]:
@@ -1104,6 +1252,7 @@ class ReadOnlyRepository:
         metrics: list[str],
         filters: dict[str, str | int | float],
         limit: int = 20,
+        per_group_limit: int | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         """Execute a small declarative analytics DSL without accepting SQL."""
         specs = {
@@ -1111,23 +1260,33 @@ class ReadOnlyRepository:
             "breakpoint": ("breakpoint_sample_call", "breakpoint", "breakpoint_id"),
             "isoform": ("isoform_sample_call", "isoform", "isoform_id"),
         }
+        call_sample_indexes = {
+            "gene_pair": "idx_gp_call_sample",
+            "breakpoint": "idx_bp_call_sample",
+            "isoform": "idx_iso_call_sample",
+        }
         if entity_level not in specs:
             raise ValueError("Unsupported semantic entity level")
         calls, entity_table, identifier = specs[entity_level]
+        call_sample_index = call_sample_indexes[entity_level]
         dimensions = {
+            "entity_id": f"c.{identifier}",
             "cancer": "s.cancer", "cell_line": "s.cell_line", "project": "s.project",
             "platform": "s.platform", "cohort": "s.cohort",
         }
         if entity_level == "isoform":
             dimensions["splice_type"] = "e.splice_type"
         metric_sql = {
-            "count_entities": f"COUNT(DISTINCT e.{identifier})",
+            "count_entities": f"COUNT(DISTINCT c.{identifier})",
             "count_samples": "COUNT(DISTINCT c.sample_id)",
             "count_cell_lines": "COUNT(DISTINCT CASE WHEN COALESCE(s.cell_line,'')<>'' THEN s.cell_line END)",
             "sum_supporting_reads": "COALESCE(SUM(c.sample_support_reads),0)",
             "mean_reconstructed_ffpm": "ROUND(AVG(CASE WHEN s.mapped_reads>0 THEN c.sample_support_reads*1000000.0/s.mapped_reads END),6)",
         }
-        if not metrics or any(metric not in metric_sql for metric in metrics):
+        # The public semantic catalog uses domain names.  Legacy metric names
+        # remain accepted by this repository route for backwards compatibility.
+        normalized_metrics = [METRICS.get(metric, {}).get("legacy", metric) for metric in metrics]
+        if not metrics or any(metric not in metric_sql for metric in normalized_metrics):
             raise ValueError("Unsupported or empty semantic metric list")
         if len(group_by) > 2 or any(item not in dimensions for item in group_by):
             raise ValueError("Unsupported semantic grouping")
@@ -1142,25 +1301,143 @@ class ReadOnlyRepository:
             clauses.append(f"{dimensions[key]} = ? COLLATE NOCASE")
             parameters.append(value)
         dimension_select = [f"{dimensions[item]} AS {item}" for item in group_by]
-        metric_select = [f"{metric_sql[item]} AS {item}" for item in metrics]
+        # Multiple catalog metrics can intentionally share one primitive (for
+        # example supporting_sample_count and the conservative
+        # cross_sample_reproducibility signal).  Ask SQLite to calculate the
+        # DISTINCT aggregate once, then mirror the result into the requested
+        # aliases below.  This matters on the deployed cold read-only volume.
+        selected_metrics: list[tuple[str, str]] = []
+        duplicate_metric_aliases: dict[str, str] = {}
+        first_alias_for_legacy: dict[str, str] = {}
+        for metric, legacy in zip(metrics, normalized_metrics):
+            first_alias = first_alias_for_legacy.get(legacy)
+            if first_alias is None:
+                first_alias_for_legacy[legacy] = metric
+                selected_metrics.append((metric, legacy))
+            else:
+                duplicate_metric_aliases[metric] = first_alias
+        metric_select = [f"{metric_sql[legacy]} AS {metric}" for metric, legacy in selected_metrics]
         select = ",".join([*dimension_select, *metric_select])
         where = " AND ".join(clauses) if clauses else "1=1"
         grouping = " GROUP BY " + ",".join(dimensions[item] for item in group_by) if group_by else ""
         order_metric = metrics[0]
         limit = max(1, min(int(limit), 100))
-        query = (
-            f"SELECT {select} FROM {calls} c JOIN sample s ON s.sample_id=c.sample_id "
-            f"JOIN {entity_table} e ON e.{identifier}=c.{identifier} WHERE {where}{grouping} "
-            f"ORDER BY {order_metric} DESC LIMIT ?"
+        # Entity-table access is needed only for isoform splice_type.  All
+        # initial catalog counts are defined from call identifiers and sample
+        # observations, so an unconditional entity join merely causes remote
+        # random reads without changing the result.
+        needs_entity_join = "splice_type" in group_by or "splice_type" in filters
+        entity_join = f" JOIN {entity_table} e ON e.{identifier}=c.{identifier}" if needs_entity_join else ""
+        # There are few samples but many call rows.  Starting with ``sample``
+        # and using the reviewed call-table sample index avoids a full remote
+        # call-table scan followed by random sample lookups.  CROSS JOIN
+        # deliberately fixes this join order in SQLite; it is equivalent to
+        # the inner join here because the ON condition remains explicit.
+        sample_first_from = (
+            f"sample AS s CROSS JOIN {calls} AS c INDEXED BY {call_sample_index} "
+            "ON c.sample_id=s.sample_id"
         )
-        with self.connect() as db:
-            rows = self.rows(db.execute(query, [*parameters, limit]))
-            release = self.release(db)
+        aggregate_query = f"SELECT {select} FROM {sample_first_from}{entity_join} WHERE {where}{grouping}"
+        if per_group_limit is None:
+            query = f"{aggregate_query} ORDER BY {order_metric} DESC LIMIT ?"
+            query_parameters = [*parameters, limit]
+            with self.semantic_connect() as db:
+                rows = self.rows(db.execute(query, query_parameters))
+                release = self.release(db)
+        else:
+            per_group_limit = max(1, min(int(per_group_limit), 20))
+            partition_dimensions = [item for item in group_by if item != "entity_id"]
+            if not partition_dimensions or "entity_id" not in group_by:
+                raise ValueError("per_group_limit requires entity_id and another grouping dimension")
+            # SQLite's GROUP BY plus window-function plan creates temporary
+            # B-trees across the full call table.  On the deployed network
+            # volume that can exceed the bounded request budget even though a
+            # cancer-scoped call table is small.  For the common, catalogued
+            # shape ``[one sample dimension, entity_id]`` stream the compact
+            # call rows once and calculate the reviewed aggregate in memory.
+            # This remains read-only and uses exactly the same distinct-sample
+            # definitions as the SQL path, while avoiding a remote temp sort.
+            can_stream_rank = len(partition_dimensions) == 1 and not needs_entity_join
+            if can_stream_rank:
+                partition_dimension = partition_dimensions[0]
+                stream_query = (
+                    f"SELECT {dimensions[partition_dimension]} AS _semantic_group,"
+                    f"c.{identifier} AS entity_id,c.sample_id AS _sample_id,"
+                    "c.sample_support_reads AS _support_reads,s.cell_line AS _cell_line,"
+                    "s.mapped_reads AS _mapped_reads "
+                    f"FROM {sample_first_from} "
+                    f"WHERE {where}"
+                )
+                states: dict[tuple[Any, str], dict[str, Any]] = {}
+                with self.semantic_connect() as db:
+                    for call in db.execute(stream_query, parameters):
+                        group_value = call["_semantic_group"]
+                        entity_value = str(call["entity_id"])
+                        state = states.setdefault((group_value, entity_value), {
+                            "samples": set(), "cell_lines": set(), "support_reads": 0,
+                            "ffpm_total": 0.0, "ffpm_count": 0,
+                        })
+                        state["samples"].add(call["_sample_id"])
+                        cell_line = str(call["_cell_line"] or "").strip()
+                        if cell_line:
+                            state["cell_lines"].add(cell_line)
+                        reads = call["_support_reads"] or 0
+                        state["support_reads"] += reads
+                        mapped_reads = call["_mapped_reads"] or 0
+                        if mapped_reads > 0:
+                            state["ffpm_total"] += reads * 1000000.0 / mapped_reads
+                            state["ffpm_count"] += 1
+                    release = self.release(db)
+
+                ranked: dict[Any, list[dict[str, Any]]] = defaultdict(list)
+                for (group_value, entity_value), state in states.items():
+                    row: dict[str, Any] = {
+                        partition_dimension: group_value,
+                        "entity_id": entity_value,
+                    }
+                    for metric, legacy in selected_metrics:
+                        if legacy == "count_entities":
+                            row[metric] = 1
+                        elif legacy == "count_samples":
+                            row[metric] = len(state["samples"])
+                        elif legacy == "count_cell_lines":
+                            row[metric] = len(state["cell_lines"])
+                        elif legacy == "sum_supporting_reads":
+                            row[metric] = state["support_reads"]
+                        elif legacy == "mean_reconstructed_ffpm":
+                            row[metric] = (
+                                round(state["ffpm_total"] / state["ffpm_count"], 6)
+                                if state["ffpm_count"] else None
+                            )
+                    ranked[group_value].append(row)
+                rows = []
+                for group_value in sorted(ranked, key=lambda value: "" if value is None else str(value)):
+                    ranked[group_value].sort(
+                        key=lambda row: (-(row.get(order_metric) or 0), str(row["entity_id"]))
+                    )
+                    rows.extend(ranked[group_value][:per_group_limit])
+                rows = rows[:limit]
+            else:
+                partition_by = ",".join(partition_dimensions)
+                grouped_order = f"{order_metric} DESC,entity_id ASC"
+                query = (
+                    f"WITH grouped AS ({aggregate_query}), ranked AS ("
+                    f"SELECT grouped.*,ROW_NUMBER() OVER (PARTITION BY {partition_by} ORDER BY {grouped_order}) AS _semantic_rank FROM grouped"
+                    f") SELECT * FROM ranked WHERE _semantic_rank<=? ORDER BY {partition_by},{grouped_order} LIMIT ?"
+                )
+                query_parameters = [*parameters, per_group_limit, limit]
+                with self.semantic_connect() as db:
+                    rows = self.rows(db.execute(query, query_parameters))
+                    release = self.release(db)
+        for row in rows:
+            row.pop("_semantic_rank", None)
+            for alias, source_alias in duplicate_metric_aliases.items():
+                row[alias] = row[source_alias]
         return {
             "rows": rows,
             "query_plan": {
                 "entity_level": entity_level, "group_by": group_by,
-                "metrics": metrics, "filters": filters, "limit": limit,
+                "metrics": metrics, "filters": filters, "limit": limit, "per_group_limit": per_group_limit,
                 "ordering": {"metric": order_metric, "direction": "descending"},
             },
         }, release

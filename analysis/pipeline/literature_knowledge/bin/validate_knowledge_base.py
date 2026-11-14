@@ -8,7 +8,7 @@ REQUIRED = {"article","acquisition","parsed_document","passage","entity","mentio
 
 
 def main() -> int:
-    ap=argparse.ArgumentParser(); ap.add_argument("--database",type=Path,required=True); ap.add_argument("--output",type=Path,required=True); ap.add_argument("--fail-on-error",action="store_true"); args=ap.parse_args()
+    ap=argparse.ArgumentParser(); ap.add_argument("--database",type=Path,required=True); ap.add_argument("--output",type=Path,required=True); ap.add_argument("--fail-on-error",action="store_true"); ap.add_argument("--allow-empty",action="store_true",help="Allow a valid incremental window with no retained articles"); args=ap.parse_args()
     db=sqlite3.connect(args.database); errors=[]; warnings=[]
     try:
         integrity=db.execute("PRAGMA integrity_check").fetchone()[0]
@@ -18,7 +18,9 @@ def main() -> int:
         tables={x[0] for x in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         if REQUIRED-tables: errors.append("missing tables: "+", ".join(sorted(REQUIRED-tables)))
         counts={t:db.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in REQUIRED if t in tables}
-        if counts.get("article", 0) == 0: errors.append("knowledge base contains no articles")
+        if counts.get("article", 0) == 0:
+            if args.allow_empty: warnings.append("incremental window contains no retained articles")
+            else: errors.append("knowledge base contains no articles")
         if counts.get("knowledge_release", 0) != 1: errors.append("expected exactly one knowledge release")
         no_source=db.execute("SELECT COUNT(*) FROM relation r LEFT JOIN article a USING(article_id) WHERE a.article_id IS NULL").fetchone()[0]
         if no_source: errors.append(f"relations without article source: {no_source}")

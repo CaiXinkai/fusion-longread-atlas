@@ -31,6 +31,21 @@ class NL2SQLSecurityTests(unittest.TestCase):
     def setUp(self):
         self.validator = SQLValidator()
 
+    @staticmethod
+    def statistics_plan(filters=None, metrics=None):
+        return json.dumps({
+            "action": "query", "trusted_views": ["cancer_observations"],
+            "entity_level": "gene_pair", "filters": filters or ["left_gene=EML4", "cohort=Cancer"],
+            "group_by": [], "metrics": metrics or ["count_entities"],
+            "denominator": "distinct normalized gene_pair_id in the Cancer cohort",
+            "assumptions": ["direction preserved"], "message": "",
+        })
+
+    @staticmethod
+    def sql_plan(sql, parameters, interpretation="direction-preserving left partner search"):
+        return json.dumps({"sql": sql, "parameters": parameters, "interpretation": interpretation})
+
+    @unittest.skipUnless(DATABASE.is_file(), "core SQLite fixture is not present in this checkout")
     def test_safe_parameterized_select_executes_read_only(self):
         query = self.validator.validate(
             "SELECT g.fusion_name,COUNT(DISTINCT c.sample_id) AS observations "
@@ -63,6 +78,7 @@ class NL2SQLSecurityTests(unittest.TestCase):
         with self.assertRaises(SQLValidationError):
             self.validator.validate("SELECT fusion_name FROM gene_pair WHERE left_gene=?", [["ALK"]])
 
+    @unittest.skipUnless(DATABASE.is_file(), "core SQLite fixture is not present in this checkout")
     def test_sqlite_authorizer_is_a_second_defense(self):
         forged = ValidatedSQL(
             "SELECT input_fastq FROM sample", (), ("sample",), "forged"
@@ -70,6 +86,7 @@ class NL2SQLSecurityTests(unittest.TestCase):
         with self.assertRaises(NL2SQLExecutionError):
             ReadOnlySQLExecutor(DATABASE).execute(forged)
 
+    @unittest.skipUnless(DATABASE.is_file(), "core SQLite fixture is not present in this checkout")
     def test_executor_enforces_row_limit(self):
         query = self.validator.validate("SELECT gene_pair_id FROM gene_pair ORDER BY gene_pair_id", [])
         result = ReadOnlySQLExecutor(DATABASE, max_rows=3).execute(query)
@@ -77,55 +94,40 @@ class NL2SQLSecurityTests(unittest.TestCase):
         self.assertTrue(result.truncated)
 
     def test_planner_validates_model_sql_before_returning(self):
-        response = json.dumps({
-            "action": "query",
-            "sql": "SELECT fusion_name FROM gene_pair WHERE left_gene=? ORDER BY fusion_name",
-            "parameters": ["EML4"],
-            "interpretation": "EML4 as the left fusion partner",
-            "assumptions": ["direction preserved"],
-            "message": "",
-        })
-        planner = NL2SQLPlanner(FakeClient([response]))
+        planner = NL2SQLPlanner(FakeClient([
+            self.statistics_plan(),
+            self.sql_plan("SELECT fusion_name FROM gene_pair WHERE left_gene=? ORDER BY fusion_name", ["EML4"], "EML4 as the left fusion partner"),
+        ]))
         plan = planner.plan("EML4作为左侧基因时有哪些融合？", "zh")
         self.assertEqual(plan.action, "query")
         self.assertEqual(plan.query.parameters, ("EML4",))
+        self.assertEqual(plan.statistical_plan["entity_level"], "gene_pair")
 
     def test_planner_repairs_quoted_cohort_into_parameter(self):
-        invalid = json.dumps({
-            "action": "query",
-            "sql": "SELECT platform FROM sample WHERE cohort='Cancer'",
-            "parameters": [], "interpretation": "cancer platforms",
-            "assumptions": [], "message": "",
-        })
-        repaired = json.dumps({
-            "action": "query",
-            "sql": "SELECT platform FROM sample WHERE cohort=?",
-            "parameters": ["Cancer"], "interpretation": "cancer platforms",
-            "assumptions": [], "message": "",
-        })
-        client = FakeClient([invalid, repaired])
+        invalid = self.sql_plan("SELECT fusion_name FROM gene_pair WHERE left_gene='EML4'", ["EML4"])
+        repaired = self.sql_plan("SELECT fusion_name FROM gene_pair WHERE left_gene=?", ["EML4"])
+        client = FakeClient([self.statistics_plan(), invalid, repaired])
         plan = NL2SQLPlanner(client).plan("癌症队列的平台", "zh")
-        self.assertEqual(plan.query.parameters, ("Cancer",))
-        self.assertIn("String values must use placeholders", client.calls[1][0][-1]["content"])
+        self.assertEqual(plan.query.parameters, ("EML4",))
+        self.assertIn("String values must use placeholders", client.calls[2][0][-1]["content"])
 
+    @unittest.skipUnless(DATABASE.is_file(), "core SQLite fixture is not present in this checkout")
     def test_end_to_end_nl2sql_returns_grounded_result(self):
-        planner_response = json.dumps({
-            "action": "query",
-            "sql": "SELECT fusion_name FROM gene_pair WHERE left_gene=? ORDER BY fusion_name",
-            "parameters": ["EML4"],
-            "interpretation": "direction-preserving left partner search",
-            "assumptions": [],
-            "message": "",
-        })
-        client = FakeClient([planner_response, "基于只读查询，发现若干 EML4 左侧融合。"])
+        client = FakeClient([
+            self.statistics_plan(),
+            self.sql_plan("SELECT fusion_name FROM gene_pair WHERE left_gene=? ORDER BY fusion_name", ["EML4"]),
+            "基于只读查询，发现若干 EML4 左侧融合。",
+        ])
         agent = NL2SQLAgent(NL2SQLPlanner(client), ReadOnlySQLExecutor(DATABASE, max_rows=10), client)
         outcome = agent.handle("EML4作为左侧基因时有哪些融合？", "zh")
         self.assertEqual(outcome.status, "completed")
         self.assertEqual(outcome.tools_used, ["nl2sql"])
         self.assertTrue(outcome.rows)
         self.assertEqual(outcome.evidence["tables"], ["gene_pair"])
+        self.assertEqual(outcome.evidence["statistical_plan"]["entity_level"], "gene_pair")
         self.assertNotIn("sql", outcome.evidence)
 
+    @unittest.skipUnless(DATABASE.is_file(), "core SQLite fixture is not present in this checkout")
     def test_resource_failure_is_distinct_from_permission_denial(self):
         client = FakeClient([OllamaUnavailable("busy"), OllamaUnavailable("busy")])
         agent = NL2SQLAgent(NL2SQLPlanner(client), ReadOnlySQLExecutor(DATABASE), client)
@@ -134,12 +136,10 @@ class NL2SQLSecurityTests(unittest.TestCase):
         self.assertEqual(outcome.evidence["error_code"], "MODEL_RESOURCE_UNAVAILABLE")
         self.assertEqual(outcome.answer, "后台语言模型的计算资源当前繁忙或不可用，请稍后重试。")
 
+    @unittest.skipUnless(DATABASE.is_file(), "core SQLite fixture is not present in this checkout")
     def test_policy_failure_has_permission_specific_message(self):
-        invalid = json.dumps({
-            "action": "query", "sql": "SELECT input_fastq FROM sample",
-            "parameters": [], "interpretation": "private path", "assumptions": [], "message": "",
-        })
-        client = FakeClient([invalid, invalid])
+        invalid = self.sql_plan("SELECT input_fastq FROM sample", [])
+        client = FakeClient([self.statistics_plan(), invalid, invalid])
         agent = NL2SQLAgent(NL2SQLPlanner(client), ReadOnlySQLExecutor(DATABASE), client)
         outcome = agent.handle("读取原始文件路径", "zh")
         self.assertEqual(outcome.status, "permission_denied")
@@ -149,3 +149,4 @@ class NL2SQLSecurityTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

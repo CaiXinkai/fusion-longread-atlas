@@ -38,9 +38,49 @@ Description=PC-FRIA read-only data API
 Type=simple
 WorkingDirectory=${BACKEND_DIR}
 EnvironmentFile=${ENV_FILE}
+Environment=FUSION_LOCAL_DATABASE=/dev/shm/pc-fria/fusion-longread-core.sqlite
+Environment=FUSION_SEMANTIC_DATABASE=/dev/shm/pc-fria/semantic-aggregate.sqlite
 ExecStart=${PYTHON_BIN} ${BACKEND_DIR}/run_data_api.py
 Restart=on-failure
 RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=default.target
+EOF
+
+cat > "${UNIT_DIR}/pc-fria-semantic-cache.service" <<EOF
+[Unit]
+Description=PC-FRIA local semantic aggregate cache
+
+[Service]
+Type=oneshot
+WorkingDirectory=${BACKEND_DIR}
+EnvironmentFile=${ENV_FILE}
+Environment=SEMANTIC_CACHE_PATH=/dev/shm/pc-fria/semantic-aggregate.sqlite
+ExecStart=${BACKEND_DIR}/deployment/rebuild_semantic_cache.sh ${ENV_FILE}
+Nice=10
+TimeoutStartSec=infinity
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=default.target
+EOF
+
+cat > "${UNIT_DIR}/pc-fria-local-core-cache.service" <<EOF
+[Unit]
+Description=PC-FRIA local immutable core database snapshot
+
+[Service]
+Type=oneshot
+WorkingDirectory=${BACKEND_DIR}
+EnvironmentFile=${ENV_FILE}
+Environment=LOCAL_CORE_SNAPSHOT_PATH=/dev/shm/pc-fria/fusion-longread-core.sqlite
+ExecStart=${BACKEND_DIR}/deployment/rebuild_local_core_snapshot.sh ${ENV_FILE}
+Nice=10
+TimeoutStartSec=infinity
 NoNewPrivileges=true
 PrivateTmp=true
 
@@ -68,7 +108,14 @@ PrivateTmp=true
 WantedBy=default.target
 EOF
 
-chmod 600 "${UNIT_DIR}/pc-fria-data-api.service" "${UNIT_DIR}/pc-fria-agent.service"
+chmod 600 "${UNIT_DIR}/pc-fria-data-api.service" "${UNIT_DIR}/pc-fria-agent.service" "${UNIT_DIR}/pc-fria-semantic-cache.service" "${UNIT_DIR}/pc-fria-local-core-cache.service"
 systemctl --user daemon-reload
 systemctl --user enable --now pc-fria-data-api.service pc-fria-agent.service
-echo "Installed user services. Check with: systemctl --user status pc-fria-data-api pc-fria-agent"
+systemctl --user enable pc-fria-semantic-cache.service
+systemctl --user enable pc-fria-local-core-cache.service
+# Building a fresh cache can take much longer than service installation.  Keep
+# the API available on its core-database fallback while this background job
+# builds (or validates) the cache.
+systemctl --user start --no-block pc-fria-semantic-cache.service
+systemctl --user start --no-block pc-fria-local-core-cache.service
+echo "Installed user services. Check with: systemctl --user status pc-fria-data-api pc-fria-agent pc-fria-semantic-cache pc-fria-local-core-cache"

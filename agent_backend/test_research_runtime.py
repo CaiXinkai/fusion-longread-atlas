@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 from analysis_sandbox import AnalysisSandbox, SandboxViolation
+from hermes_runtime import HermesPlanner
 from research_planner import ResearchPlanner, clarification_for_question
 from skill_executor import SkillRegistry
 
@@ -15,7 +16,7 @@ class ResearchRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.registry = SkillRegistry(SKILLS)
-        cls.planner = ResearchPlanner(cls.registry)
+        cls.planner = ResearchPlanner(cls.registry, rag_enabled=True)
 
     def test_synthesis_question_builds_bounded_multi_skill_plan(self):
         plan = self.planner.plan("综合说明BCR-ABL1目前有哪些研究支持")
@@ -23,10 +24,72 @@ class ResearchRuntimeTests(unittest.TestCase):
         self.assertEqual(plan.entity_id, "BCR|ABL1")
         self.assertGreaterEqual(len(plan.steps), 2)
         self.assertLessEqual(len(plan.steps), 4)
-        self.assertEqual({step.skill for step in plan.steps}, {"research-brief", "literature-understanding"})
+        self.assertEqual(
+            {step.skill for step in plan.steps},
+            {"research-brief", "fusion-rag-search", "literature-understanding"},
+        )
+
+    def test_claim_paragraph_summary_uses_deterministic_research_plan(self):
+        plan = self.planner.plan(
+            "请基于 Neo4j 图谱和原文段落，总结 EML4-ALK 的文献 Claim，"
+            "并区分样本检测、临床关联与功能实验。"
+        )
+        self.assertIsNotNone(plan)
+        self.assertEqual(plan.entity_id, "EML4|ALK")
+        self.assertEqual(
+            {step.skill for step in plan.steps},
+            {"research-brief", "fusion-rag-search", "literature-understanding"},
+        )
 
     def test_plain_literature_lookup_does_not_trigger_multi_step_plan(self):
         self.assertIsNone(self.planner.plan("BCR-ABL1有哪些文献记录？"))
+
+    def test_rag_step_is_absent_when_feature_is_disabled(self):
+        plan = ResearchPlanner(self.registry, rag_enabled=False).plan("综合说明BCR-ABL1目前有哪些研究支持")
+        self.assertNotIn("fusion-rag-search", {step.skill for step in plan.steps})
+
+    def test_graph_neighborhood_is_not_duplicated_when_rag_is_enabled(self):
+        plan = self.planner.plan("请综合说明 EML4-ALK 的图谱关系和研究支持")
+        self.assertNotIn("graph-neighborhood", {step.skill for step in plan.steps})
+
+    def test_legacy_graph_neighborhood_remains_available_without_rag(self):
+        plan = ResearchPlanner(self.registry, rag_enabled=False).plan(
+            "请综合说明 EML4-ALK 的图谱关系和研究支持"
+        )
+        self.assertIn("graph-neighborhood", {step.skill for step in plan.steps})
+
+    def test_corpus_literature_question_does_not_require_one_gene_pair(self):
+        plan = self.planner.plan("目前的文献涉及哪些基因对？")
+        self.assertIsNotNone(plan)
+        self.assertEqual(plan.intent, "list_literature_gene_pairs")
+        self.assertEqual([step.skill for step in plan.steps], ["literature-gene-pairs"])
+
+    def test_counts_and_latest_literature_event_use_a_deterministic_plan(self):
+        plan = self.planner.plan(
+            "1、数据库中有多少个 gene pair 和 isoform？2、目前文献最新的融合事件是哪一个融合？数据库是否收录了"
+        )
+        self.assertIsNotNone(plan)
+        self.assertEqual(plan.output, "deterministic_atlas_latest_summary")
+        self.assertEqual(
+            [step.skill for step in plan.steps],
+            ["semantic-query"],
+        )
+        self.assertEqual(
+            plan.steps[0].arguments["operations"],
+            ["atlas_counts", "latest_literature_fusion_event"],
+        )
+
+    def test_counts_and_breast_literature_pairs_use_one_semantic_query(self):
+        plan = self.planner.plan(
+            "数据库中有多少个 gene pair 和 isoform？文献中提到的乳腺癌相关的融合基因对都有哪些？"
+        )
+        self.assertIsNotNone(plan)
+        self.assertEqual(plan.output, "deterministic_semantic_query_summary")
+        self.assertEqual([step.skill for step in plan.steps], ["semantic-query"])
+        self.assertEqual(
+            plan.steps[0].arguments["operations"],
+            ["atlas_counts", "literature_breast_cancer_fusion_events"],
+        )
 
     def test_ambiguous_scope_requests_clarification(self):
         prompt = clarification_for_question("目前知识图谱有哪些基因对？", "zh")
@@ -45,6 +108,30 @@ class ResearchRuntimeTests(unittest.TestCase):
         with self.assertRaises(SandboxViolation):
             AnalysisSandbox().run("result = open('secret').read()", [])
 
+    def test_final_synthesis_requires_an_answer_and_preserves_rag_context(self):
+        class Client:
+            def __init__(self):
+                self.messages = None
+
+            def chat(self, messages, schema):
+                self.messages = messages
+                self.assert_schema = schema
+                return '{"answer":"RAG-grounded synthesis"}'
+
+        client = Client()
+        planner = HermesPlanner(self.registry, client)
+        action = planner.final_synthesis(
+            "Explain EML4-ALK resistance", "en", [],
+            [{"skill": "fusion-rag-search", "result": {"passages": [{"doi": "10.1/example", "text": "evidence"}]}}],
+        )
+
+        self.assertEqual(action.action, "final")
+        self.assertEqual(action.answer, "RAG-grounded synthesis")
+        prompt = client.messages[-1]["content"]
+        self.assertIn("fusion-rag-search", prompt)
+        self.assertIn("10.1/example", prompt)
+
 
 if __name__ == "__main__":
     unittest.main()
+

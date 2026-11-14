@@ -8,7 +8,7 @@
       scopeText:'High-confidence detection is not pathogenicity. Absence from normal references does not prove cancer specificity.',
       placeholder:'Ask about a fusion, isoform or database method…',send:'Send',
       disclaimer:'Research use only. The assistant does not provide clinical diagnosis or treatment advice.',
-      welcome:'I query the current atlas through reviewed Skills and a guarded read-only NL2SQL fallback. Ask standard questions or define a custom research aggregation; ambiguous metrics will be clarified.',
+      welcome:'Query and analyze PC-FRIA data, or search for more information about fusion events.',
       connecting:'Connecting…',online:'Atlas assistant connected',local:'Local query mode',offline:'Atlas assistant disconnected',
       error:'The Agent could not complete this request safely. Check the service status and retry.',
       clear:'Clear',download:'Download',you:'You',agent:'Atlas Agent',
@@ -24,7 +24,7 @@
       scopeText:'高置信检出不等于致病性；正常参考中未检出不能证明癌症特异性。',
       placeholder:'询问融合、异构体或数据库方法…',send:'发送',
       disclaimer:'仅供科研使用；本助手不提供临床诊断或治疗建议。',
-      welcome:'我通过已审核 Skill 和受限只读 NL2SQL 查询当前图谱。你可以提出常规问题或自定义科研统计；关键口径不明确时，我会先要求澄清。',
+      welcome:'可以进行查询和分析PC-FRIA数据，或搜索更多融合事件相关信息。',
       connecting:'正在连接…',online:'图谱助手已连接',local:'本地查询模式',offline:'图谱助手未连接',
       error:'Agent 未能安全完成本次请求，请检查服务状态后重试。',
       clear:'清空',download:'下载',you:'你',agent:'图谱助手',
@@ -48,6 +48,69 @@
     const hasScheme=/^[a-z][a-z0-9+.-]*:/i.test(href);
     if(!href||(hasScheme&&!/^https?:/i.test(href)))return '#';
     return href;
+  }
+
+  function appendInlineMarkdown(parent,value){
+    const text=String(value||'').replace(/\\([*_-])/g,'$1');
+    const leadingLabel=text.match(/^([^：:]{1,28}[：:])\s*(.+)$/);
+    if(leadingLabel&&/^(结论|总体判断|文献主要发现|图谱观察|Atlas\s*观察|局限|证据构成|如何解读|Conclusion|Summary|Limitations)[：:]$/i.test(leadingLabel[1])){
+      const strong=document.createElement('strong');strong.textContent=leadingLabel[1];parent.append(strong,document.createTextNode(` ${leadingLabel[2]}`));return;
+    }
+    const pattern=/\*\*(.+?)\*\*/g;
+    let cursor=0;let match;
+    while((match=pattern.exec(text))!==null){
+      if(match.index>cursor)parent.append(document.createTextNode(text.slice(cursor,match.index)));
+      const strong=document.createElement('strong');strong.textContent=match[1];parent.append(strong);
+      cursor=pattern.lastIndex;
+    }
+    if(cursor<text.length)parent.append(document.createTextNode(text.slice(cursor)));
+  }
+
+  function renderSafeMarkdown(value){
+    const root=document.createElement('div');root.className='agent-message-text';
+    const rawLines=String(value??'').replace(/\r\n?/g,'\n').split('\n');
+    const isPipeLine=line=>/^\s*\\?\|/.test(String(line||''));
+    const lines=rawLines.filter((line,index,all)=>{
+      if(line.trim())return true;
+      let previous=index-1;while(previous>=0&&!all[previous].trim())previous-=1;
+      let next=index+1;while(next<all.length&&!all[next].trim())next+=1;
+      return !(previous>=0&&next<all.length&&isPipeLine(all[previous])&&isPipeLine(all[next]));
+    }).map(line=>line.replace(/\\\|/g,'|').replace(/^\s*\\---+\s*$/,'---'));
+    let list=null;
+    const closeList=()=>{list=null};
+    const tableCells=line=>line.trim().replace(/^\||\|$/g,'').split('|').map(cell=>cell.trim());
+    const tableDivider=line=>/^\s*\|?(?:\s*:?-{3,}:?\s*\|)+(?:\s*:?-{3,}:?\s*)\|?\s*$/.test(line);
+    for(let index=0;index<lines.length;index+=1){
+      const raw=lines[index];
+      const line=raw.trimEnd();
+      if(!line.trim()){closeList();continue}
+      if(/^\s*---+\s*$/.test(line)){
+        closeList();const divider=document.createElement('hr');divider.className='agent-section-divider';root.append(divider);continue;
+      }
+      if(isPipeLine(line)&&index+1<lines.length&&tableDivider(lines[index+1])){
+        closeList();const wrap=document.createElement('div');wrap.className='agent-table-wrap';
+        const table=document.createElement('table');const thead=document.createElement('thead');const headRow=document.createElement('tr');
+        tableCells(line).forEach(value=>{const th=document.createElement('th');appendInlineMarkdown(th,value);headRow.append(th)});
+        thead.append(headRow);table.append(thead);const tbody=document.createElement('tbody');index+=2;
+        while(index<lines.length&&isPipeLine(lines[index])){
+          if(!tableDivider(lines[index])){const row=document.createElement('tr');tableCells(lines[index]).forEach(value=>{const td=document.createElement('td');appendInlineMarkdown(td,value);row.append(td)});tbody.append(row)}
+          index+=1;
+        }
+        index-=1;table.append(tbody);wrap.append(table);root.append(wrap);continue;
+      }
+      const bullet=line.match(/^\s*(?:[-*•]|\d+[.)])\s+(.+)$/);
+      if(bullet){
+        if(!list){list=document.createElement('ul');root.append(list)}
+        const item=document.createElement('li');appendInlineMarkdown(item,bullet[1]);list.append(item);continue;
+      }
+      closeList();
+      const heading=line.match(/^\s*#{1,4}\s+(.+)$/);
+      const plainHeading=!heading&&/^(?:文献主要发现|图谱观察(?:（[^）]*）)?|Atlas\s*观察(?:（[^）]*）)?|证据类型计数(?:（[^）]*）)?|局限|总体判断|如何解读|Conclusion|Summary|Limitations)[：:]?$/i.test(line.trim());
+      const node=document.createElement(heading||plainHeading?'strong':'p');
+      if(heading||plainHeading)node.className='agent-markdown-heading';
+      appendInlineMarkdown(node,heading?heading[1]:line.trim());root.append(node);
+    }
+    return root;
   }
 
   function setCopy(){
@@ -103,7 +166,7 @@
     const article=document.createElement('article');article.className=`agent-message ${role}`;
     const badge=document.createElement('span');badge.textContent=role==='user'?copy.you:copy.agent;
     const body=document.createElement('div');
-    const content=document.createElement('p');content.className='agent-message-text';content.textContent=String(text??'');body.append(content);
+    body.append(renderSafeMarkdown(text));
     const rows=metadataRows(metadata);
     if(rows.length){
       const details=document.createElement('div');details.className='agent-evidence-meta';
@@ -195,3 +258,4 @@
   $('agentInput').addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();$('agentForm').requestSubmit()}});
   loadProviders();health();setInterval(health,30000);
 })();
+

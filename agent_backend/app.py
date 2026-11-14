@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import sqlite3
 from pathlib import Path
 from typing import Any, Literal
 from urllib.error import HTTPError, URLError
@@ -22,6 +24,56 @@ from skill_agent import SkillAgent
 ROOT = Path(__file__).resolve().parents[1]
 DATABASE = Path(os.getenv("FUSION_DATABASE", ROOT / "analysis/database/fusion_longread_core.sqlite"))
 SKILLS_ROOT = Path(__file__).resolve().parent / "skills"
+
+
+_PUBLICATION_MONTHS = {
+    name: index
+    for index, name in enumerate(
+        ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"),
+        start=1,
+    )
+}
+
+
+def normalized_publication_date(value: str | None) -> str:
+    """Return an ISO sort/display date for PubMed's variable publication dates.
+
+    PubMed records may contain a year, a year and month, or a complete date.
+    Missing components use the first possible day so every record has one
+    deterministic publication-date position without using its import time.
+    """
+    text = str(value or "").strip()
+    match = re.fullmatch(
+        r"(?P<year>\d{4})(?:[-\s](?P<month>\d{1,2}|[A-Za-z]{3,9})(?:[-\s](?P<day>\d{1,2}))?)?",
+        text,
+    )
+    if not match:
+        return "0000-00-00"
+    year = int(match["year"])
+    raw_month = match["month"]
+    if not raw_month:
+        return f"{year:04d}-01-01"
+    month = int(raw_month) if raw_month.isdigit() else _PUBLICATION_MONTHS.get(raw_month[:3].lower())
+    if not month or not 1 <= month <= 12:
+        return "0000-00-00"
+    day = int(match["day"] or 1)
+    if not 1 <= day <= 31:
+        return "0000-00-00"
+    # Lexicographic ISO ordering only needs a valid, padded date.  Clamp an
+    # occasional malformed day rather than silently falling back to import time.
+    if month == 2:
+        day = min(day, 29)
+    elif month in {4, 6, 9, 11}:
+        day = min(day, 30)
+    return f"{year:04d}-{month:02d}-{day:02d}"
+
+
+def public_daily_relevance_reason(value: str | None) -> str:
+    """Avoid exposing provider failures through the public literature feed."""
+    reason = (value or "").strip()
+    if re.search(r"(?:httperror|http error|payment required|screen_error|api key)", reason, re.IGNORECASE):
+        return ""
+    return reason
 
 
 class LazyFusionTools:
@@ -64,6 +116,10 @@ class ChatRequest(BaseModel):
     language: Literal["zh", "en"] = "zh"
     history: list[Message] = Field(default_factory=list, max_length=12)
     model_provider: Literal["ollama", "deepseek"] | None = None
+    # Evaluation traffic must identify itself so privacy-preserving runtime
+    # analytics never treat benchmark prompts as production demand.
+    run_source: Literal["production", "evaluation"] = "production"
+    evaluation_run_id: str | None = Field(default=None, max_length=128)
 
 
 class Citation(BaseModel):
@@ -370,6 +426,7 @@ def hermes_agent_answer(request: ChatRequest) -> ChatResponse:
     turn = hermes_agent_instance(provider).handle(
         message=request.message, language=request.language,
         history=[{"role": item.role, "content": item.content} for item in request.history[-8:]],
+        run_source=request.run_source, evaluation_run_id=request.evaluation_run_id,
     )
     return ChatResponse(
         answer=turn.answer, citations=[Citation(**item) for item in turn.citations],
@@ -527,4 +584,47 @@ def chat(request: ChatRequest) -> ChatResponse:
 def model_providers() -> dict[str, Any]:
     """Expose provider availability without returning models, URLs or credentials."""
     return available_model_providers()
+
+
+@app.get("/api/daily-literature")
+def daily_literature(limit: int = 12, offset: int = 0) -> dict[str, Any]:
+    """Return screened PubMed updates; abstracts and excluded records stay private."""
+    limit = max(1, min(limit, 50))
+    offset = max(0, offset)
+    database = Path(os.getenv(
+        "LITERATURE_DAILY_DATABASE",
+        ROOT / "results/literature-daily/daily_updates.sqlite",
+    ))
+    if not database.is_file():
+        return {"papers": [], "total": 0, "last_updated": None}
+    connection = sqlite3.connect(f"file:{database.as_posix()}?mode=ro", uri=True)
+    connection.row_factory = sqlite3.Row
+    connection.create_function("normalized_publication_date", 1, normalized_publication_date)
+    try:
+        total = connection.execute(
+            "SELECT COUNT(*) FROM daily_paper WHERE relevance_status LIKE '%RELEVANT'"
+        ).fetchone()[0]
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(daily_paper)")}
+        title_zh_select = "title_zh" if "title_zh" in columns else "'' AS title_zh"
+        records = connection.execute(f"""
+            SELECT pmid,doi,title,{title_zh_select},journal,publication_date,retrieved_at,
+                   normalized_publication_date(publication_date) AS display_date,
+                   relevance_reason,summary_en,summary_zh
+            FROM daily_paper
+            WHERE relevance_status LIKE '%RELEVANT'
+            ORDER BY normalized_publication_date(publication_date) DESC, pmid DESC
+            LIMIT ? OFFSET ?
+        """, (limit, offset)).fetchall()
+        updated = connection.execute(
+            "SELECT MAX(ended_at) FROM daily_run WHERE status='COMPLETED'"
+        ).fetchone()[0]
+    finally:
+        connection.close()
+    papers = []
+    for record in records:
+        paper = dict(record)
+        paper["relevance_reason"] = public_daily_relevance_reason(paper.get("relevance_reason"))
+        papers.append(paper)
+    return {"papers": papers, "total": total, "last_updated": updated}
+
 

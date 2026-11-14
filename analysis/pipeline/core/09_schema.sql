@@ -310,6 +310,20 @@ CREATE TABLE entity_annotation (
     UNIQUE (source_id, entity_type, entity_id, annotation_type, annotation_value, source_record_id)
 );
 
+-- Curated, source-versioned gene roles used by the public search interface.
+-- A gene can carry several roles and every assignment retains its provenance.
+CREATE TABLE gene_function_annotation (
+    gene_symbol TEXT NOT NULL,
+    function_type TEXT NOT NULL CHECK (function_type IN (
+        'KINASE','TRANSCRIPTION_FACTOR','LNCRNA','TUMOR_SUPPRESSOR',
+        'ONCOGENE','EPIGENETIC_MODIFIER')),
+    source_id TEXT NOT NULL REFERENCES annotation_source(source_id),
+    source_record_id TEXT,
+    evidence_detail TEXT,
+    imported_at TEXT NOT NULL,
+    PRIMARY KEY (gene_symbol, function_type, source_id)
+);
+
 CREATE INDEX idx_sample_cohort_cancer ON sample(cohort, cancer);
 CREATE INDEX idx_sample_cell_line ON sample(cell_line);
 CREATE INDEX idx_data_asset_sample_role ON data_asset(sample_id, asset_role);
@@ -333,6 +347,7 @@ CREATE INDEX idx_isoform_sequence_object ON isoform_sequence(sequence_id);
 CREATE INDEX idx_excluded_call_sample ON excluded_call(sample_id);
 CREATE INDEX idx_excluded_call_category ON excluded_call(exclusion_category);
 CREATE INDEX idx_entity_annotation_entity ON entity_annotation(entity_type, entity_id);
+CREATE INDEX idx_gene_function_type_symbol ON gene_function_annotation(function_type, gene_symbol);
 CREATE INDEX idx_entity_annotation_source ON entity_annotation(source_id);
 
 CREATE VIEW v_gene_pair_burden_by_sample AS
