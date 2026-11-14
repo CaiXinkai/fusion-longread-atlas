@@ -22,6 +22,40 @@ KNOWN_GENE_PAIR_TYPOS = {
     ("EM4", "ALK"): "EML4--ALK",
 }
 
+# Cancer labels are normalized only through this reviewed vocabulary. The
+# planner never treats arbitrary disease prose as a database filter.
+CANCER_SCOPE_ALIASES = {
+    "乳腺癌": "BRCA", "breast cancer": "BRCA", "breast carcinoma": "BRCA", "mammary carcinoma": "BRCA",
+    "肺腺癌": "LUAD", "lung adenocarcinoma": "LUAD",
+    "肺鳞癌": "LUSC", "lung squamous cell carcinoma": "LUSC",
+    "胰腺癌": "PAAD", "pancreatic cancer": "PAAD",
+    "卵巢癌": "OV", "ovarian cancer": "OV",
+    "结直肠癌": "COAD", "colon cancer": "COAD",
+    "胃癌": "STAD", "gastric cancer": "STAD",
+    "前列腺癌": "PRAD", "prostate cancer": "PRAD",
+    "肝癌": "LIHC", "hepatocellular carcinoma": "LIHC",
+    "肾透明细胞癌": "KIRC", "renal clear cell carcinoma": "KIRC",
+    "宫颈癌": "CESC", "cervical cancer": "CESC",
+    "黑色素瘤": "SKCM", "melanoma": "SKCM",
+}
+CANCER_CODES = tuple(sorted(set(CANCER_SCOPE_ALIASES.values()), key=len, reverse=True))
+
+
+def cancer_scope_from_question(question: str) -> str | None:
+    """Resolve only reviewed cancer names/codes to Atlas cancer labels."""
+    code_match = re.search(
+        r"\b(" + "|".join(re.escape(code) for code in CANCER_CODES) + r")\b",
+        question,
+        re.I,
+    )
+    if code_match:
+        return code_match.group(1).upper()
+    lower = question.lower()
+    for alias, code in sorted(CANCER_SCOPE_ALIASES.items(), key=lambda item: len(item[0]), reverse=True):
+        if alias in lower:
+            return code
+    return None
+
 
 @dataclass(frozen=True)
 class ResearchStep:
@@ -183,8 +217,49 @@ class ResearchPlanner:
             output="deterministic_semantic_plan_summary",
         )
 
+    def _cancer_scoped_evidence_plan(self, question: str) -> ResearchPlan | None:
+        """Plan a bounded Atlas-plus-literature answer for a named cancer."""
+        cancer = cancer_scope_from_question(question)
+        lower = question.lower()
+        fusion_topic = any(token in lower for token in (
+            "融合", "fusion", "gene pair", "基因对", "融合基因",
+        ))
+        evidence_topic = any(token in lower for token in (
+            "报道", "文献", "论文", "证据", "相关", "关联", "通路", "机制",
+            "immune", "immun", "interferon", "cytokine", "inflamm",
+            "pathway", "mechanism", "resistance", "functional",
+        ))
+        if not (cancer and fusion_topic and evidence_topic):
+            return None
+        if not (self.rag_enabled and {"search-fusions", "fusion-rag-search"} <= self.available):
+            return None
+        return ResearchPlan(
+            "cancer_scoped_fusion_evidence",
+            "cancer",
+            cancer,
+            [
+                ResearchStep(
+                    "search-fusions",
+                    {
+                        "query": "", "cancer": cancer, "min_cell_lines": 0,
+                        "normal_status": None, "limit": 100, "offset": 0,
+                    },
+                    "List up to 100 Atlas fusion gene pairs observed in the requested cancer scope.",
+                ),
+                ResearchStep(
+                    "fusion-rag-search",
+                    {"query": question, "gene_pair_id": None, "top_k": 20},
+                    "Retrieve bounded literature passages about the requested pathway or mechanism.",
+                ),
+            ],
+            output="research_brief_with_citations",
+        )
+
     def plan(self, question: str) -> ResearchPlan | None:
         lower = question.lower()
+        cancer_evidence_plan = self._cancer_scoped_evidence_plan(question)
+        if cancer_evidence_plan is not None:
+            return cancer_evidence_plan
         grouped_or_ranked_statistic = any(token in lower for token in (
             "按", "不同", "各", "每", "排名", "前", "top", "rank", "by ",
             "癌种", "cancer", "细胞系", "cell line", "项目", "project", "平台", "platform",
@@ -431,7 +506,11 @@ def clarification_for_question(question: str, language: str = "zh") -> str | Non
     scoped = any(token in lower for token in (
         "癌种", "细胞系", "样本", "伙伴", "top", "排名", "文献", "证据", "正常", "全部", "all",
     ))
-    scoped = scoped or re.search(r"前\s*\d+", lower) is not None
+    scoped = (
+        scoped
+        or cancer_scope_from_question(question) is not None
+        or re.search(r"前\s*\d+", lower) is not None
+    )
     if broad_pairs and not scoped:
         if language == "zh":
             return "请明确列举口径：需要全部 gene pair，还是按癌种/细胞系筛选，或按样本数、细胞系数、支持 reads 排名前 N？"
