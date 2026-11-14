@@ -91,6 +91,23 @@ class ResearchRuntimeTests(unittest.TestCase):
             ["atlas_counts", "literature_breast_cancer_fusion_events"],
         )
 
+    def test_cancer_scoped_evidence_question_builds_cross_source_plan(self):
+        question = "目前数据库收录的乳腺癌的融合基因，有哪些融合基因被报道和免疫相关通路有关？"
+        plan = self.planner.plan(question)
+        self.assertIsNotNone(plan)
+        self.assertEqual(plan.intent, "cancer_scoped_fusion_evidence")
+        self.assertEqual(plan.entity_type, "cancer")
+        self.assertEqual(plan.entity_id, "BRCA")
+        self.assertEqual([step.skill for step in plan.steps], ["search-fusions", "fusion-rag-search"])
+        self.assertEqual(plan.steps[0].arguments["cancer"], "BRCA")
+        self.assertIsNone(clarification_for_question(question, "zh"))
+
+    def test_cancer_scoped_evidence_route_is_not_breast_specific(self):
+        plan = self.planner.plan("肺腺癌中有哪些融合基因被报道与耐药机制相关？")
+        self.assertIsNotNone(plan)
+        self.assertEqual(plan.intent, "cancer_scoped_fusion_evidence")
+        self.assertEqual(plan.entity_id, "LUAD")
+
     def test_ambiguous_scope_requests_clarification(self):
         prompt = clarification_for_question("目前知识图谱有哪些基因对？", "zh")
         self.assertIn("口径", prompt)
