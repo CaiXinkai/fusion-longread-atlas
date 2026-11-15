@@ -183,6 +183,12 @@ def main():
     parser.add_argument("--output", default="docs/data/fusion-atlas.json")
     parser.add_argument("--gtf", default="analysis/reference/Homo_sapiens.GRCh38.115.gtf.gz")
     parser.add_argument("--hgnc", default="analysis/reference/hgnc_complete_set.txt")
+    parser.add_argument(
+        "--min-gene-model-coverage",
+        type=float,
+        default=0.95,
+        help="Minimum required canonical-model coverage across displayed gene-pair partners.",
+    )
     parser.add_argument("--sample-workbook", default="outputs/sample_alignment_metrics/样本信息比对_含比对指标.xlsx")
     parser.add_argument("--gtex-gene-pairs", default="analysis_WithoutNormalSample/reference/GTEx_Singh2020/processed/gtex_normal_directional_gene_pairs.tsv.gz")
     parser.add_argument("--gtex-breakpoints", default="analysis/result/02.external_normal_annotation/02_breakpoint_sample_calls_with_gtex_normal_annotation.tsv.gz")
@@ -197,6 +203,14 @@ def main():
     gtex_breakpoints = load_gtex_breakpoint_annotations((root / args.gtex_breakpoints).resolve())
     if not database.is_file():
         raise SystemExit(f"Database not found: {database}")
+    if not 0 <= args.min_gene_model_coverage <= 1:
+        raise SystemExit("--min-gene-model-coverage must be between 0 and 1")
+    if not gtf.is_file():
+        raise SystemExit(
+            f"Gene-model GTF not found: {gtf}. Refusing public-site export because "
+            "it would publish detail pages without canonical transcript structure. "
+            "Set --gtf to a readable GTF reference."
+        )
 
     connection = sqlite3.connect(database)
     connection.row_factory = sqlite3.Row
@@ -386,7 +400,24 @@ def main():
         breakpoints[gene_pair].append(row)
 
     wanted_genes = {pair[side] for pair in pair_rows for side in ("leftGene", "rightGene")}
-    gene_models = load_gene_models(gtf, wanted_genes, load_hgnc_aliases(hgnc)) if gtf.is_file() else {}
+    gene_models = load_gene_models(gtf, wanted_genes, load_hgnc_aliases(hgnc))
+    model_slots = len(pair_rows) * 2
+    models_present = sum(
+        gene_models.get(pair[side]) is not None
+        for pair in pair_rows
+        for side in ("leftGene", "rightGene")
+    )
+    model_coverage = models_present / model_slots if model_slots else 1.0
+    print(
+        f"Gene-model coverage: {models_present:,}/{model_slots:,} "
+        f"({model_coverage:.2%})"
+    )
+    if model_coverage < args.min_gene_model_coverage:
+        raise SystemExit(
+            f"Gene-model coverage {model_coverage:.2%} is below the required "
+            f"{args.min_gene_model_coverage:.2%}; refusing to publish incomplete "
+            "detail-page transcript structures."
+        )
     cell_line_pairs = defaultdict(set)
     for gene_pair_id, items in observations.items():
         for item in items:
