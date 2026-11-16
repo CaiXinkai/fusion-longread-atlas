@@ -10,6 +10,7 @@ import sqlite3
 import subprocess
 import time
 import uuid
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -191,6 +192,15 @@ def envelope(data: Any, release: dict[str, Any], **metadata: Any) -> dict[str, A
         "meta": {"api_version": "1.0.0", "data_release": release, **metadata},
         "data": data,
     }
+
+
+def _parse_literature_date_bound(value: str | None, field: str) -> str | None:
+    if value is None:
+        return None
+    try:
+        return date.fromisoformat(value).isoformat()
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=f"{field} must use YYYY-MM-DD") from exc
 
 
 def create_app(
@@ -560,6 +570,50 @@ def create_app(
                 "Per-record licence and provenance fields must be preserved when evidence is reused.",
             ],
         )
+
+    @application.get("/api/v1/literature/corpus-metrics")
+    def literature_corpus_metrics(
+        date_from: str | None = Query(default=None, max_length=10),
+        date_to: str | None = Query(default=None, max_length=10),
+        _: None = Depends(authorize),
+    ) -> dict[str, Any]:
+        """Count daily-literature papers, deduplicated by DOI/PMID."""
+        start = _parse_literature_date_bound(date_from, "date_from")
+        end = _parse_literature_date_bound(date_to, "date_to")
+        if start and end and start > end:
+            raise HTTPException(status_code=422, detail="date_from must not be later than date_to")
+        daily_database = application.state.daily_literature_database
+        if not daily_database.is_file():
+            raise HTTPException(status_code=503, detail="Daily literature database is unavailable")
+        uri = f"file:{daily_database.resolve().as_posix()}?mode=ro"
+        with sqlite3.connect(uri, uri=True, timeout=2.0) as daily:
+            daily.execute("PRAGMA query_only=ON")
+            daily.create_function("normalized_publication_date", 1, normalize_publication_date)
+            where, parameters = ["relevance_status LIKE '%RELEVANT'"], []
+            if start:
+                where.append("normalized_publication_date(publication_date) >= ?"); parameters.append(start)
+            if end:
+                where.append("normalized_publication_date(publication_date) <= ?"); parameters.append(end)
+            predicate = " AND ".join(where)
+            records = daily.execute(f"SELECT COUNT(*) FROM daily_paper WHERE {predicate}", parameters).fetchone()[0]
+            papers = daily.execute(f"""SELECT COUNT(DISTINCT CASE
+                WHEN TRIM(COALESCE(doi, '')) <> '' THEN 'doi:' || LOWER(TRIM(doi))
+                WHEN TRIM(COALESCE(pmid, '')) <> '' THEN 'pmid:' || TRIM(pmid)
+                ELSE NULL END) FROM daily_paper WHERE {predicate}""", parameters).fetchone()[0]
+            unknown_dates = daily.execute(
+                "SELECT COUNT(*) FROM daily_paper WHERE relevance_status LIKE '%RELEVANT' "
+                "AND normalized_publication_date(publication_date)='0000-00-00'"
+            ).fetchone()[0]
+        with repo.connect() as db:
+            release = repo.release(db)
+        return envelope({"unique_paper_count": int(papers or 0), "relevant_record_count": int(records or 0),
+            "identity_rule": "normalized DOI when present; otherwise PubMed ID",
+            "publication_date_scope": {"field": "publication_date", "date_from": start, "date_to": end,
+                "inclusive": True, "unparseable_publication_date_count": int(unknown_dates or 0)}}, release,
+            entity_level="daily_literature_corpus",
+            evidence_limits=["Counts deduplicate by normalized DOI when present, otherwise PubMed ID.",
+                "Date bounds are inclusive and use normalized PubMed publication dates.",
+                "Relevant status is automated screening, not manual curation or experimental evidence."])
 
     @application.get("/api/v1/literature-gene-pairs")
     def literature_gene_pairs(

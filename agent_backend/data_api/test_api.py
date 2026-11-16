@@ -217,6 +217,28 @@ class ReadOnlyDataApiTests(unittest.TestCase):
         })
         self.assertEqual(result["source"], "public_atlas_snapshot")
 
+    def test_literature_corpus_metrics_deduplicates_doi_and_filters_dates(self):
+        with tempfile.TemporaryDirectory() as directory:
+            daily_database = Path(directory) / "daily.sqlite"
+            with sqlite3.connect(daily_database) as database:
+                database.execute("CREATE TABLE daily_paper (pmid TEXT, doi TEXT, title TEXT, abstract TEXT, journal TEXT, publication_date TEXT, relevance_status TEXT)")
+                database.executemany("INSERT INTO daily_paper VALUES (?,?,?,?,?,?,?)", [
+                    ("1", "10.1/example", "A", "", "J", "2026-01-01", "RELEVANT"),
+                    ("2", "10.1/EXAMPLE", "A2", "", "J", "2026-01-15", "RELEVANT"),
+                    ("3", None, "B", "", "J", "2026-02", "RELEVANT"),
+                    ("4", "10.1/no", "No", "", "J", "2026-01-20", "EXCLUDED"),
+                ])
+            client = TestClient(create_app(self.repository, internal_token="test-secret", daily_literature_database=daily_database))
+            response = client.get("/api/v1/literature/corpus-metrics?date_from=2026-01-01&date_to=2026-01-31", headers=self.headers())
+        self.assertEqual(response.status_code, 200)
+        data = response.json()["data"]
+        self.assertEqual(data["unique_paper_count"], 1)
+        self.assertEqual(data["relevant_record_count"], 2)
+
+    def test_literature_corpus_metrics_rejects_reversed_dates(self):
+        response = self.client.get("/api/v1/literature/corpus-metrics?date_from=2026-02-01&date_to=2026-01-01", headers=self.headers())
+        self.assertEqual(response.status_code, 422)
+
     def test_semantic_query_lists_explicit_breast_cancer_fusion_events(self):
         with tempfile.TemporaryDirectory() as directory:
             daily_database = Path(directory) / "daily.sqlite"

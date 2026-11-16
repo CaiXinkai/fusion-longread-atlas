@@ -126,6 +126,17 @@ class ResearchRuntimeTests(unittest.TestCase):
         prompt = clarification_for_question("目前知识图谱有哪些基因对？", "zh")
         self.assertIn("口径", prompt)
 
+    def test_literature_corpus_count_uses_metrics_skill(self):
+        plan = self.planner.plan("目前搜集了多少篇论文？")
+        self.assertIsNotNone(plan)
+        self.assertEqual(plan.intent, "count_literature_corpus_papers")
+        self.assertEqual([step.skill for step in plan.steps], ["literature-corpus-metrics"])
+        self.assertEqual(plan.steps[0].arguments, {"date_from": None, "date_to": None})
+
+    def test_literature_corpus_count_parses_iso_date_range(self):
+        plan = self.planner.plan("2026-01-01 到 2026-03-31 收录多少篇论文？")
+        self.assertEqual(plan.steps[0].arguments, {"date_from": "2026-01-01", "date_to": "2026-03-31"})
+
     def test_sandbox_can_compute_over_returned_json(self):
         outcome = AnalysisSandbox().run(
             "values = [row.get('value', 0) for row in data]\nresult = {'total': sum(values), 'top': max(values)}",

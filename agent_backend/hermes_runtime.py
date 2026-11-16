@@ -377,8 +377,31 @@ def _render_fusion_search(output: dict[str, Any], language: str) -> str:
     return "Matching records in the current core release: " + ", ".join(names) + "."
 
 
+def _render_literature_corpus_metrics(output: dict[str, Any], language: str) -> str:
+    data = output.get("data", {}) if isinstance(output, dict) else {}
+    data = data if isinstance(data, dict) else {}
+    scope = data.get("publication_date_scope", {})
+    scope = scope if isinstance(scope, dict) else {}
+    start, end = scope.get("date_from"), scope.get("date_to")
+    if language == "zh":
+        span = f"{start} 至 {end}" if start and end else "当前已导入的全部时间范围"
+        return "\n".join([
+            "## 文献语料库统计",
+            f"- **去重论文数：** {data.get('unique_paper_count', 0)} 篇。",
+            f"- **统计范围：** {span}；按发表日期（含起止日期）统计。",
+            f"- **相关记录数：** {data.get('relevant_record_count', 0)} 条。",
+            "", "---", "", "## 统计口径",
+            "- **去重规则：** 有 DOI 时按规范化 DOI 去重；缺失 DOI 时按 PMID 去重。",
+            "- **证据边界：** “相关”表示自动筛选保留，不等同于人工审核、独立实验数或机制证据。",
+        ])
+    span = f"{start} through {end}" if start and end else "the full imported corpus"
+    return f"## Literature corpus metrics\n- **Deduplicated papers:** {data.get('unique_paper_count', 0)}.\n- **Scope:** {span}, inclusive by publication date.\n- **Relevant source records:** {data.get('relevant_record_count', 0)}."
+
+
 def _evidence_fallback(seed: Any, outputs: dict[str, dict[str, Any]], records: list[Any], observations: list[dict[str, Any]], language: str) -> str:
     """Prefer the reviewed deterministic research formatter when possible."""
+    if seed is not None and getattr(seed, "output", "") == "deterministic_literature_corpus_metrics_summary":
+        return _render_literature_corpus_metrics(outputs.get("literature-corpus-metrics", {}), language)
     if seed is not None and getattr(seed, "output", "") in {
         "deterministic_atlas_latest_summary", "deterministic_semantic_query_summary",
     }:
@@ -969,6 +992,9 @@ class HermesFusionAgent:
                     "deterministic_atlas_latest_summary",
                     "deterministic_semantic_query_summary",
                 } and "semantic-query" in outputs_by_skill) or (
+                    seed.output == "deterministic_literature_corpus_metrics_summary"
+                    and "literature-corpus-metrics" in outputs_by_skill
+                ) or (
                     seed.output == "deterministic_fusion_search_summary"
                     and "search-fusions" in outputs_by_skill
                 ):

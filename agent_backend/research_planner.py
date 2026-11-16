@@ -79,6 +79,31 @@ def cell_line_scope_from_question(question: str) -> str | None:
     return None
 
 
+_DATE_RANGE = re.compile(
+    r"(?P<start>\d{4}-\d{1,2}-\d{1,2})\s*(?:到|至|~|—|–|to)\s*(?P<end>\d{4}-\d{1,2}-\d{1,2})",
+    re.IGNORECASE,
+)
+
+
+def literature_date_scope_from_question(question: str) -> tuple[str, str] | None:
+    match = _DATE_RANGE.search(question)
+    if not match:
+        return None
+    try:
+        start = __import__("datetime").date.fromisoformat(match.group("start")).isoformat()
+        end = __import__("datetime").date.fromisoformat(match.group("end")).isoformat()
+    except ValueError:
+        return None
+    return start, end
+
+
+def asks_for_literature_corpus_count(question: str) -> bool:
+    lower = question.lower()
+    return (any(token in lower for token in ("论文", "文献", "paper", "literature", "pubmed", "article"))
+        and any(token in lower for token in ("多少篇", "几篇", "论文数", "文献数", "文章数", "paper count", "literature count", "how many papers", "how many articles")))
+
+
+
 @dataclass(frozen=True)
 class ResearchStep:
     skill: str
@@ -328,6 +353,15 @@ class ResearchPlanner:
 
     def plan(self, question: str) -> ResearchPlan | None:
         lower = question.lower()
+        if asks_for_literature_corpus_count(question) and "literature-corpus-metrics" in self.available:
+            scope = literature_date_scope_from_question(question)
+            return ResearchPlan(
+                "count_literature_corpus_papers", "literature_corpus", "daily_literature",
+                [ResearchStep("literature-corpus-metrics",
+                    {"date_from": scope[0] if scope else None, "date_to": scope[1] if scope else None},
+                    "Count independently identified papers in the daily literature corpus.")],
+                output="deterministic_literature_corpus_metrics_summary",
+            )
         grouped_or_ranked_statistic = (
             any(token in lower for token in (
                 "按", "不同", "各", "每", "排名", "top", "rank", "by ",

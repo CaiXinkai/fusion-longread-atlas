@@ -604,6 +604,10 @@ def daily_literature(limit: int = 12, offset: int = 0) -> dict[str, Any]:
         total = connection.execute(
             "SELECT COUNT(*) FROM daily_paper WHERE relevance_status LIKE '%RELEVANT'"
         ).fetchone()[0]
+        unique_paper_count = connection.execute("""SELECT COUNT(DISTINCT CASE
+            WHEN TRIM(COALESCE(doi, '')) <> '' THEN 'doi:' || LOWER(TRIM(doi))
+            WHEN TRIM(COALESCE(pmid, '')) <> '' THEN 'pmid:' || TRIM(pmid)
+            ELSE NULL END) FROM daily_paper WHERE relevance_status LIKE '%RELEVANT'""").fetchone()[0]
         columns = {row[1] for row in connection.execute("PRAGMA table_info(daily_paper)")}
         title_zh_select = "title_zh" if "title_zh" in columns else "'' AS title_zh"
         records = connection.execute(f"""
@@ -625,6 +629,6 @@ def daily_literature(limit: int = 12, offset: int = 0) -> dict[str, Any]:
         paper = dict(record)
         paper["relevance_reason"] = public_daily_relevance_reason(paper.get("relevance_reason"))
         papers.append(paper)
-    return {"papers": papers, "total": total, "last_updated": updated}
+    return {"papers": papers, "total": total, "relevant_record_count": total, "unique_paper_count": int(unique_paper_count or 0), "last_updated": updated}
 
 
