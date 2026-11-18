@@ -20,6 +20,11 @@ from typing import Any
 from research_planner import LEGACY_GENE_ALIASES, ResearchPlanner, clarification_for_question, refusal_for_question
 from data_api.semantic_audit import write_runtime_audit_event
 from citation_verification import verify_and_sanitize
+from neurosymbolic_runtime import (
+    constrain_answer,
+    evidence_contract,
+    filter_observations_for_synthesis,
+)
 from skill_agent import citations_from_output
 from skill_executor import SkillExecutionError, SkillExecutor, SkillRegistry
 from skill_llm import DeepSeekClient, OllamaClient, OllamaUnavailable
@@ -66,6 +71,7 @@ Use only supplied observations for database and literature facts. Do not invent 
 Route structured Atlas questions to semantic-plan when possible: it is the audited general read-only statistics interface for catalog-defined counts, rankings, grouping and equality filters. semantic-aggregate remains available for legacy simple statistics. Route exact global totals or newest daily-literature events to semantic-query. Route explicit graph-neighborhood questions to graph-neighborhood, paragraph-level literature questions to fusion-rag-search or literature Skills, and single fusion details to the dedicated entity Skills.
 Never write SQL, Cypher, shell code, file paths, or an unreviewed query expression in a Skill argument. If the requested metric, denominator, entity level, date scope, or biological term is genuinely ambiguous, choose clarify rather than guessing. A statement that a record is absent must be based on a returned zero/absence result, not on a failed Skill call.
 Distinguish atlas observations, literature claim candidates, and reviewed evidence. A rule-derived claim is not a verified experiment.
+When a `neurosymbolic_evidence_contract` is supplied, it is a deterministic constraint: only PRIMARY_EVIDENCE supports direct conclusions; CONTEXT_EVIDENCE is background or hypothesis only; never use AUDIT_ONLY claims; preserve primary-evidence conflicts rather than reconciling them.
 Do not repeat a tool call with the same arguments. Use at most the remaining number of calls.
 Your only control actions are execute, revise, clarify, degrade and final. ``execute`` submits one reviewed Skill request. ``revise`` is permitted only after a returned machine-readable catalog error and must submit a corrected semantic-plan; it is not permission to write SQL/Cypher. ``clarify`` asks one concise question collecting all missing scope. ``degrade`` ends the turn with the best retrieved result and an explicit boundary. ``final`` ends with an evidence-grounded answer. The purpose is a short user-visible action label, never private chain-of-thought.
 For semantic-plan, use only the entity levels, metrics, dimensions and filter fields advertised by its Skill metadata. Never write SQL, Cypher, shell text, file paths or invented columns. For a request for the leading fusion within each cancer (or other group), include entity_id in group_by and use per_group_limit=1; grouping only by cancer answers a different coverage question. If a metric, denominator or scope is missing, ask one clarification that collects all missing values.
@@ -94,6 +100,10 @@ begin with a short, content-specific bold label such as `- **检测范围：** �
 bullets. In Chinese, describe a negative normal-data
 observation exactly as “在本数据库收集的正常数据中未检测出该融合”; do not append a cancer-specificity warning.
 Do not give treatment advice.
+When a `neurosymbolic_evidence_contract` is supplied, it is a deterministic
+constraint: only PRIMARY_EVIDENCE supports direct conclusions; describe
+CONTEXT_EVIDENCE only as background/hypothesis; never use AUDIT_ONLY claims;
+and preserve any listed primary-evidence conflicts rather than reconciling them.
 Return only the requested JSON object."""
 
 
@@ -234,6 +244,9 @@ class HermesPlanner:
 
     def next_action(self, question: str, language: str, history: list[dict[str, str]], observations: list[dict[str, Any]], calls_remaining: int) -> RuntimeAction:
         catalog = self._catalog(question)
+        contract = evidence_contract([
+            {"data": item.get("result")} for item in observations if isinstance(item, dict) and "result" in item
+        ])
         messages: list[dict[str, str]] = [{"role": "system", "content": RUNTIME_SYSTEM}]
         for item in history[-6:]:
             if item.get("role") in {"user", "assistant"}:
@@ -241,7 +254,8 @@ class HermesPlanner:
         messages.append({"role": "user", "content": json.dumps({
             "language": language, "question": question,
             "calls_remaining": calls_remaining, "skill_catalog": catalog,
-            "observations": self._context_observations(observations),
+            "observations": self._context_observations(filter_observations_for_synthesis(observations)),
+            "neurosymbolic_evidence_contract": contract,
             "instruction": "Choose the next action. Final answers must cite returned DOI/PMID identifiers where available and state evidence limitations.",
         }, ensure_ascii=False)})
         data = json.loads(self.client.chat(messages, self.schema()))
@@ -292,10 +306,14 @@ class HermesPlanner:
         for item in history[-4:]:
             if item.get("role") in {"user", "assistant"}:
                 messages.append({"role": item["role"], "content": str(item.get("content", ""))[:2000]})
+        contract = evidence_contract([
+            {"data": item.get("result")} for item in observations if isinstance(item, dict) and "result" in item
+        ])
         messages.append({"role": "user", "content": json.dumps({
             "language": language,
             "question": question,
-            "observations": self._synthesis_observations(observations),
+            "observations": self._synthesis_observations(filter_observations_for_synthesis(observations)),
+            "neurosymbolic_evidence_contract": contract,
             "instruction": "Synthesize the final evidence-grounded answer. Do not call more tools.",
         }, ensure_ascii=False)})
         data = json.loads(self.client.chat(messages, schema))
@@ -917,6 +935,13 @@ class HermesFusionAgent:
             "completed_steps": [],
             "l2_signals": [],
         }
+        if seed is not None and any(item.skill == "fusion-rag-search" for item in seed.steps):
+            control_loop["neurosymbolic_query_plan"] = {
+                "plan_kind": "bounded_cross_source_evidence",
+                "allowed_step_sources": ["atlas", "graph_rag"],
+                "steps": [{"skill": item.skill, "purpose": item.purpose} for item in seed.steps],
+                "model_may_generate_sql_or_cypher": False,
+            }
         if _user_negates_prior_answer(message, history):
             control_loop["trigger_level"] = "L2_user_negation"
             control_loop["l2_signals"].append("USER_NEGATION")
@@ -1088,6 +1113,15 @@ class HermesFusionAgent:
                 outputs_by_skill[action.skill or ""] = result.output
                 execution_records.append(result.record)
                 observations.append(_bounded_observation(action.skill or "", result.output, self.max_observation_chars))
+                if action.skill == "fusion-rag-search":
+                    query_plan = control_loop.setdefault("neurosymbolic_query_plan", {
+                        "plan_kind": "bounded_cross_source_evidence",
+                        "allowed_step_sources": ["atlas", "graph_rag"],
+                        "steps": [],
+                        "model_may_generate_sql_or_cypher": False,
+                    })
+                    if not any(item.get("skill") == action.skill for item in query_plan["steps"]):
+                        query_plan["steps"].append({"skill": action.skill, "purpose": action.purpose})
                 control_loop["completed_steps"].append(_control_state_summary(action.skill or "", result.output))
                 observations.append({"control_state": {"completed_steps": control_loop["completed_steps"][-8:]}})
                 validation_error = (
@@ -1147,6 +1181,8 @@ class HermesFusionAgent:
                 pass
         final_answer = final_answer or _evidence_fallback(seed, outputs_by_skill, execution_records, observations, language)
         final_answer = _humanize_answer(final_answer, language)
+        neural_contract = evidence_contract(raw_outputs)
+        final_answer = constrain_answer(final_answer, neural_contract, language)
         final_answer, citation_verification = verify_and_sanitize(final_answer, raw_outputs)
         if citation_verification["degraded"]:
             events.append(RuntimeEvent(
@@ -1175,6 +1211,7 @@ class HermesFusionAgent:
         )
         evidence_package["control_loop"] = control_loop
         evidence_package["citation_verification"] = citation_verification
+        evidence_package["neurosymbolic_evidence"] = neural_contract
         corpus_output = outputs_by_skill.get("literature-corpus-metrics", {})
         corpus_data = corpus_output.get("data", {}) if isinstance(corpus_output, dict) else {}
         if isinstance(corpus_data, dict):

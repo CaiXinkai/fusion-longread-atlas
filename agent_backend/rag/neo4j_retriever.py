@@ -169,7 +169,10 @@ class Neo4jRAGRetriever:
             CALL {
               WITH p OPTIONAL MATCH (c:Claim)-[:SUPPORTED_BY]->(p)
               RETURN collect(DISTINCT {claim_id:c.claim_id,predicate:c.predicate,evidence_type:c.evidence_type,polarity:c.polarity,
-                review_status:c.review_status,evidence_sentence:c.evidence_sentence})[0..25] AS claims
+                assertion_status:c.assertion_status,graph_layer:c.graph_layer,validation_codes:c.validation_codes,
+                evidence_state:c.evidence_state,extractor_name:c.extractor_name,subject_id:c.subject_id,
+                object_id:c.object_id,object_text:c.object_text,review_status:c.review_status,
+                evidence_sentence:c.evidence_sentence})[0..25] AS claims
             }
             CALL {
               WITH a OPTIONAL MATCH (a)-[:MENTIONS]->(:Entity)-[:MAPS_TO_ATLAS]->(g:GenePair)
