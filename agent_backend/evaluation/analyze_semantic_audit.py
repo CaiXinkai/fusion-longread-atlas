@@ -44,6 +44,11 @@ def summarize(plan_events: list[dict[str, Any]], runtime_events: list[dict[str, 
         signal for event in runtime_events
         for signal in (event.get("control_loop") or {}).get("l2_signals", []) if isinstance(signal, str)
     )
+    metric_contracts = Counter(
+        str((event.get("literature_corpus_metrics") or {}).get("metric_contract_version"))
+        for event in runtime_events
+        if (event.get("literature_corpus_metrics") or {}).get("metric_contract_version")
+    )
     return {
         "semantic_plan": {
             "executions": len(plan_events),
@@ -62,6 +67,7 @@ def summarize(plan_events: list[dict[str, Any]], runtime_events: list[dict[str, 
             "mean_repair_rounds": round(sum(repair_rounds) / len(repair_rounds), 4) if repair_rounds else None,
             "mean_completed_step_count": round(sum(loop_steps) / len(loop_steps), 4) if loop_steps else None,
             "l2_trigger_counts": dict(sorted(l2_signals.items())),
+            "literature_metric_contract_counts": dict(sorted(metric_contracts.items())),
         },
         "interpretation": (
             "Use route_family_counts to prioritize the next adapter: a sustained graph_or_rag_evidence share supports bringing Neo4j forward; "

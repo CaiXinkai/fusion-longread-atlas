@@ -62,19 +62,29 @@ function dailyDate(value){if(!value)return '—';const parsed=new Date(/^\d{4}-\
 async function loadDailyLiterature(){
   const list=$('dailyLiteratureList'),status=$('dailyLiteratureStatus');if(!list||!status)return;
   if(dailyLoading)return;const current=state.dailyLiterature||{papers:[],total:null,last_updated:null};if(current.total!==null&&current.papers.length>=current.total)return;dailyLoading=true;
-  try{const response=await fetch(`/api/daily-literature?limit=20&offset=${current.papers.length}`,{cache:'no-store'});if(!response.ok)throw new Error(`HTTP ${response.status}`);const page=await response.json();state.dailyLiterature={papers:[...current.papers,...(page.papers||[])],total:page.total||0,unique_paper_count:page.unique_paper_count??current.unique_paper_count,last_updated:page.last_updated||current.last_updated};renderDailyLiterature()}
+  try{const response=await fetch(`/api/daily-literature?limit=20&offset=${current.papers.length}`,{cache:'no-store'});if(!response.ok)throw new Error(`HTTP ${response.status}`);const page=await response.json();state.dailyLiterature={papers:[...current.papers,...(page.papers||[])],total:page.total||0,unique_paper_count:page.unique_paper_count??current.unique_paper_count,corpus_metrics:page.corpus_metrics??current.corpus_metrics,last_updated:page.last_updated||current.last_updated};renderDailyLiterature()}
   catch(error){status.textContent=t('dailyEmpty');list.innerHTML='';console.error(error)}
   finally{dailyLoading=false}
+}
+function renderPublicationTimeline(metrics){
+  let chart=document.getElementById('publicationTimeline');
+  if(!metrics||!Array.isArray(metrics.publication_year_counts)||!metrics.publication_year_counts.length){chart?.remove();return}
+  if(!chart){chart=document.createElement('section');chart.id='publicationTimeline';chart.className='publication-timeline';document.getElementById('dailyLiteratureStatus')?.after(chart)}
+  const rows=metrics.publication_year_counts,max=Math.max(...rows.map(row=>Number(row.paper_count)||0),1),zh=state.lang==='zh';
+  const title=zh?'文献发表年度分布（去重）':'Deduplicated papers by publication year';
+  const note=zh?'按 DOI（缺失时 PMID）去重；同一论文取最早有效发表日期。斜线柱表示未来元数据。':'Deduplicated by DOI, then PMID; earliest valid publication date per paper. Hatched bars are future-dated metadata.';
+  chart.innerHTML=`<h3>${title}</h3><p>${note}</p><div class="publication-bars" role="img" aria-label="${escapeHtml(title)}">${rows.map(row=>`<div class="publication-bar${row.is_future?' future':''}" title="${row.year}: ${row.paper_count}"><span class="publication-bar-fill" style="height:${Math.max(3,Math.round(Number(row.paper_count)/max*100))}%"></span><small>${row.year}</small></div>`).join('')}</div>`;
 }
 function renderDailyLiterature(){
   const data=state.dailyLiterature||{},papers=data.papers||[],list=$('dailyLiteratureList'),status=$('dailyLiteratureStatus');
   if(!papers.length){status.textContent=t('dailyEmpty');list.innerHTML='';return}
   const updated=document.createElement('strong');updated.textContent=data.last_updated?new Date(data.last_updated).toLocaleString(state.lang==='zh'?'zh-CN':'en-US'):'—';status.replaceChildren(document.createTextNode(t('dailyUniquePapers',{n:fmt(Number(data.unique_paper_count||0))})+t('dailyUpdated')),updated);
+  renderPublicationTimeline(data.corpus_metrics);
   const groups=[];for(const paper of papers){const key=paper.display_date||paper.publication_date||'';let group=groups[groups.length-1];if(!group||group.key!==key){group={key,papers:[]};groups.push(group)}group.papers.push(paper)}
   list.innerHTML=groups.map(group=>`<section class="daily-date-group"><h3 class="daily-date-heading"><time datetime="${escapeHtml(group.key)}">${escapeHtml(dailyDate(group.key))}</time></h3><div class="daily-date-papers">${group.papers.map(p=>{const summary=(state.lang==='zh'?p.summary_zh:p.summary_en)||p.relevance_reason||t('dailySummaryUnavailable');const title=(state.lang==='zh'?p.title_zh:p.title)||p.title;const url=p.doi?`https://doi.org/${encodeURIComponent(p.doi)}`:`https://pubmed.ncbi.nlm.nih.gov/${encodeURIComponent(p.pmid)}/`;return `<article class="daily-paper"><div class="daily-paper-head"><strong>${escapeHtml(title)}</strong><span class="daily-paper-journal">${escapeHtml(p.journal||'PubMed')}${p.doi?` · DOI: ${escapeHtml(p.doi)}`:''}</span></div><p>${escapeHtml(summary)}</p><a href="${url}" target="_blank" rel="noopener noreferrer">${t('readPubMed')}</a></article>`}).join('')}</div></section>`).join('')+(papers.length<(data.total||0)?'<div id="dailyLiteratureSentinel" class="daily-literature-sentinel" aria-hidden="true"></div>':'');
   dailyObserver?.disconnect();const sentinel=$('dailyLiteratureSentinel');if(sentinel){dailyObserver=new IntersectionObserver(entries=>{if(entries.some(entry=>entry.isIntersecting))loadDailyLiterature()},{root:list,rootMargin:'180px'});dailyObserver.observe(sentinel)}
 }
-function initDailyLiterature(){state.dailyLiterature={papers:[],total:null,unique_paper_count:null,last_updated:null};loadDailyLiterature()}
+function initDailyLiterature(){state.dailyLiterature={papers:[],total:null,unique_paper_count:null,corpus_metrics:null,last_updated:null};loadDailyLiterature()}
 
 const ORGANS=[
   {id:'neural',name:['Neural / adrenal','神经/肾上腺'],codes:['NB'],x:603,y:603},

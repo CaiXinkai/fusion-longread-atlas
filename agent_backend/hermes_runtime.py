@@ -848,6 +848,9 @@ class HermesFusionAgent:
                 "model_call_count": model_calls,
                 "duration_ms": round((time.monotonic() - started) * 1000, 2),
                 "data_releases": turn.data_releases,
+                # The value originates from the canonical Data API Skill output;
+                # audit stores only aggregate metrics, never paper rows or question text.
+                "literature_corpus_metrics": turn.evidence_package.get("literature_corpus_metrics", {}),
                 "control_loop": control_loop or {},
             })
         except OSError:
@@ -1172,7 +1175,14 @@ class HermesFusionAgent:
         )
         evidence_package["control_loop"] = control_loop
         evidence_package["citation_verification"] = citation_verification
-        model_unavailable = any(event.status in {"unavailable", "resource_unavailable"} for event in events)
+        corpus_output = outputs_by_skill.get("literature-corpus-metrics", {})
+        corpus_data = corpus_output.get("data", {}) if isinstance(corpus_output, dict) else {}
+        if isinstance(corpus_data, dict):
+            evidence_package["literature_corpus_metrics"] = {
+                key: corpus_data.get(key)
+                for key in ("metric_contract_version", "unique_paper_count", "relevant_record_count", "publication_year_counts", "quality")
+                if key in corpus_data
+            }        model_unavailable = any(event.status in {"unavailable", "resource_unavailable"} for event in events)
         clarification_returned = any(event.kind == "clarification" for event in events)
         degraded = any(event.kind == "degrade" for event in events)
         status = (

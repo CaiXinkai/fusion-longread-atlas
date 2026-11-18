@@ -586,6 +586,20 @@ def model_providers() -> dict[str, Any]:
     return available_model_providers()
 
 
+def fetch_literature_corpus_metrics() -> dict[str, Any] | None:
+    """Proxy the canonical Data API metric contract for the public homepage."""
+    base_url = validate_loopback_http_url(
+        os.getenv("FUSION_DATA_API_URL", "http://127.0.0.1:18100"), "Data API",
+    )
+    headers = {"X-Internal-Token": os.environ["DATA_API_TOKEN"]} if os.getenv("DATA_API_TOKEN") else {}
+    try:
+        with urlopen(Request(f"{base_url}/api/v1/literature/corpus-metrics", headers=headers, method="GET"), timeout=5) as response:
+            payload = json.load(response)
+    except (HTTPError, URLError, OSError, ValueError):
+        return None
+    data = payload.get("data") if isinstance(payload, dict) else None
+    return data if isinstance(data, dict) else None
+
 @app.get("/api/daily-literature")
 def daily_literature(limit: int = 12, offset: int = 0) -> dict[str, Any]:
     """Return screened PubMed updates; abstracts and excluded records stay private."""
@@ -604,10 +618,6 @@ def daily_literature(limit: int = 12, offset: int = 0) -> dict[str, Any]:
         total = connection.execute(
             "SELECT COUNT(*) FROM daily_paper WHERE relevance_status LIKE '%RELEVANT'"
         ).fetchone()[0]
-        unique_paper_count = connection.execute("""SELECT COUNT(DISTINCT CASE
-            WHEN TRIM(COALESCE(doi, '')) <> '' THEN 'doi:' || LOWER(TRIM(doi))
-            WHEN TRIM(COALESCE(pmid, '')) <> '' THEN 'pmid:' || TRIM(pmid)
-            ELSE NULL END) FROM daily_paper WHERE relevance_status LIKE '%RELEVANT'""").fetchone()[0]
         columns = {row[1] for row in connection.execute("PRAGMA table_info(daily_paper)")}
         title_zh_select = "title_zh" if "title_zh" in columns else "'' AS title_zh"
         records = connection.execute(f"""
@@ -629,6 +639,10 @@ def daily_literature(limit: int = 12, offset: int = 0) -> dict[str, Any]:
         paper = dict(record)
         paper["relevance_reason"] = public_daily_relevance_reason(paper.get("relevance_reason"))
         papers.append(paper)
-    return {"papers": papers, "total": total, "relevant_record_count": total, "unique_paper_count": int(unique_paper_count or 0), "last_updated": updated}
+    metrics = fetch_literature_corpus_metrics()
+    return {"papers": papers, "total": total, "last_updated": updated,
+            "corpus_metrics": metrics, "metrics_source": "data_api_corpus_metrics" if metrics else "unavailable",
+            "relevant_record_count": metrics.get("relevant_record_count") if metrics else None,
+            "unique_paper_count": metrics.get("unique_paper_count") if metrics else None}
 
 

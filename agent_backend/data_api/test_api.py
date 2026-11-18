@@ -235,6 +235,24 @@ class ReadOnlyDataApiTests(unittest.TestCase):
         self.assertEqual(data["unique_paper_count"], 1)
         self.assertEqual(data["relevant_record_count"], 2)
 
+    def test_literature_corpus_metrics_uses_one_canonical_date_for_ranges_and_years(self):
+        with tempfile.TemporaryDirectory() as directory:
+            daily_database = Path(directory) / "daily.sqlite"
+            with sqlite3.connect(daily_database) as database:
+                database.execute("CREATE TABLE daily_paper (pmid TEXT, doi TEXT, title TEXT, abstract TEXT, journal TEXT, publication_date TEXT, relevance_status TEXT)")
+                database.executemany("INSERT INTO daily_paper VALUES (?,?,?,?,?,?,?)", [
+                    ("1", "10.1/example", "A", "", "J", "2025-12-31", "RELEVANT"),
+                    ("2", "10.1/EXAMPLE", "A again", "", "J", "2026-01-15", "RELEVANT"),
+                    ("3", None, "B", "", "J", "2026", "RELEVANT"),
+                ])
+            client = TestClient(create_app(self.repository, internal_token="test-secret", daily_literature_database=daily_database))
+            full = client.get("/api/v1/literature/corpus-metrics", headers=self.headers()).json()["data"]
+            january = client.get("/api/v1/literature/corpus-metrics?date_from=2026-01-01&date_to=2026-01-31", headers=self.headers()).json()["data"]
+        self.assertEqual(full["unique_paper_count"], 2)
+        self.assertEqual(full["publication_year_counts"], [{"year": 2025, "paper_count": 1, "is_future": False}, {"year": 2026, "paper_count": 1, "is_future": False}])
+        self.assertEqual(full["quality"]["papers_with_conflicting_publication_dates"], 1)
+        self.assertEqual(january["unique_paper_count"], 1)
+        self.assertEqual(january["relevant_record_count"], 1)
     def test_literature_corpus_metrics_rejects_reversed_dates(self):
         response = self.client.get("/api/v1/literature/corpus-metrics?date_from=2026-02-01&date_to=2026-01-01", headers=self.headers())
         self.assertEqual(response.status_code, 422)
