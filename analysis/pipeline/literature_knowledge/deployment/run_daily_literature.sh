@@ -7,6 +7,7 @@ SCREEN_PROVIDER="${LITERATURE_SCREEN_PROVIDER:-rules}"
 CLAIM_EXTRACTOR="${LITERATURE_CLAIM_EXTRACTOR:-rules}"
 NEUROSYMBOLIC_PROVIDER="${NEUROSYMBOLIC_PROVIDER:-deepseek}"
 NEUROSYMBOLIC_MAX_PASSAGES_PER_ARTICLE="${NEUROSYMBOLIC_MAX_PASSAGES_PER_ARTICLE:-3}"
+NEUROSYMBOLIC_DISCOVERY_MAX_PASSAGES_PER_ARTICLE="${NEUROSYMBOLIC_DISCOVERY_MAX_PASSAGES_PER_ARTICLE:-3}"
 DATE_TO="${LITERATURE_DATE_TO:-$(date -u +%F)}"
 DATE_FROM="${LITERATURE_DATE_FROM:-$(date -u -d '1 day ago' +%F)}"
 OUTDIR="$PROJECT_ROOT/results/literature-daily/$DATE_TO"
@@ -25,6 +26,10 @@ if [[ "$CLAIM_EXTRACTOR" != "rules" && "$CLAIM_EXTRACTOR" != "neurosymbolic" ]];
 fi
 if ! [[ "$NEUROSYMBOLIC_MAX_PASSAGES_PER_ARTICLE" =~ ^[1-9][0-9]*$ ]]; then
   echo "ERROR: NEUROSYMBOLIC_MAX_PASSAGES_PER_ARTICLE must be a positive integer." >&2
+  exit 2
+fi
+if ! [[ "$NEUROSYMBOLIC_DISCOVERY_MAX_PASSAGES_PER_ARTICLE" =~ ^[1-9][0-9]*$ ]]; then
+  echo "ERROR: NEUROSYMBOLIC_DISCOVERY_MAX_PASSAGES_PER_ARTICLE must be a positive integer." >&2
   exit 2
 fi
 
@@ -53,6 +58,7 @@ fi
   --claim_extractor "$CLAIM_EXTRACTOR" \
   --neurosymbolic_provider "$NEUROSYMBOLIC_PROVIDER" \
   --neurosymbolic_max_passages_per_article "$NEUROSYMBOLIC_MAX_PASSAGES_PER_ARTICLE" \
+  --neurosymbolic_discovery_max_passages_per_article "$NEUROSYMBOLIC_DISCOVERY_MAX_PASSAGES_PER_ARTICLE" \
   --email "$EMAIL" \
   --gene_dictionary "$GENE_DICTIONARY" \
   --neo4j_export "${LITERATURE_NEO4J_EXPORT:-true}" \

@@ -18,6 +18,7 @@ params.core_database       = ''
 params.claim_extractor     = 'rules'
 params.neurosymbolic_provider = 'deepseek'
 params.neurosymbolic_max_passages_per_article = 3
+params.neurosymbolic_discovery_max_passages_per_article = 3
 
 process DISCOVER_LITERATURE {
     tag "${params.query}"
@@ -147,6 +148,49 @@ process EXTRACT_CLAIMS {
     """
 }
 
+process NEURAL_DISCOVER_FUSIONS {
+    publishDir params.outdir, mode: 'copy', overwrite: true
+
+    input:
+    path passages
+
+    output:
+    path 'neural_fusion_entities.jsonl', emit: entities
+    path 'neural_fusion_mentions.jsonl', emit: mentions
+    path 'neural_fusion_discovery_audit.jsonl', emit: audit
+
+    script:
+    """
+    python '${projectDir}/bin/neurosymbolic_discover_fusions.py' \\
+      --passages '${passages}' --gene-dictionary '${params.gene_dictionary}' \\
+      --entities-output neural_fusion_entities.jsonl \\
+      --mentions-output neural_fusion_mentions.jsonl \\
+      --audit-output neural_fusion_discovery_audit.jsonl \\
+      --provider '${params.neurosymbolic_provider}' \\
+      --max-passages-per-article ${params.neurosymbolic_discovery_max_passages_per_article}
+    """
+}
+
+process MERGE_NEURAL_ENTITIES {
+    input:
+    path entities
+    path mentions
+    path neural_entities
+    path neural_mentions
+
+    output:
+    path 'entities.jsonl', emit: entities
+    path 'mentions.jsonl', emit: mentions
+
+    script:
+    """
+    python '${projectDir}/bin/merge_neural_entities.py' \\
+      --entities '${entities}' --mentions '${mentions}' \\
+      --neural-entities '${neural_entities}' --neural-mentions '${neural_mentions}' \\
+      --entities-output entities.jsonl --mentions-output mentions.jsonl
+    """
+}
+
 process BUILD_KNOWLEDGE_BASE {
     publishDir params.outdir, mode: 'copy', overwrite: true
 
@@ -218,6 +262,10 @@ process EXPORT_NEO4J_RAG {
 
 workflow {
     def neo4jEnabled = params.neo4j_export instanceof Boolean ? params.neo4j_export : params.neo4j_export.toString().toBoolean()
+    def claimExtractor = params.claim_extractor.toString()
+    if (!(claimExtractor in ['rules', 'neurosymbolic'])) {
+        throw new IllegalArgumentException("--claim_extractor must be 'rules' or 'neurosymbolic'")
+    }
     DISCOVER_LITERATURE()
     ACQUIRE_OPEN_FULLTEXT(DISCOVER_LITERATURE.out.articles)
     PARSE_DOCUMENTS(
@@ -227,9 +275,22 @@ workflow {
     )
     EXTRACT_PASSAGES(PARSE_DOCUMENTS.out.parsed)
     EXTRACT_KNOWLEDGE(PARSE_DOCUMENTS.out.parsed)
+    def entitiesForClaims = EXTRACT_KNOWLEDGE.out.entities
+    def mentionsForClaims = EXTRACT_KNOWLEDGE.out.mentions
+    if (claimExtractor == 'neurosymbolic') {
+        NEURAL_DISCOVER_FUSIONS(EXTRACT_PASSAGES.out.passages)
+        MERGE_NEURAL_ENTITIES(
+            EXTRACT_KNOWLEDGE.out.entities,
+            EXTRACT_KNOWLEDGE.out.mentions,
+            NEURAL_DISCOVER_FUSIONS.out.entities,
+            NEURAL_DISCOVER_FUSIONS.out.mentions
+        )
+        entitiesForClaims = MERGE_NEURAL_ENTITIES.out.entities
+        mentionsForClaims = MERGE_NEURAL_ENTITIES.out.mentions
+    }
     EXTRACT_CLAIMS(
-        EXTRACT_KNOWLEDGE.out.entities,
-        EXTRACT_KNOWLEDGE.out.mentions,
+        entitiesForClaims,
+        mentionsForClaims,
         EXTRACT_PASSAGES.out.passages
     )
     BUILD_KNOWLEDGE_BASE(
@@ -238,8 +299,8 @@ workflow {
         ACQUIRE_OPEN_FULLTEXT.out.manifest,
         PARSE_DOCUMENTS.out.parsed,
         EXTRACT_PASSAGES.out.passages,
-        EXTRACT_KNOWLEDGE.out.entities,
-        EXTRACT_KNOWLEDGE.out.mentions,
+        entitiesForClaims,
+        mentionsForClaims,
         EXTRACT_KNOWLEDGE.out.relations,
         EXTRACT_CLAIMS.out.claims
     )

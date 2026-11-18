@@ -96,6 +96,29 @@ class NeuralSymbolicEvidenceTests(unittest.TestCase):
         self.assertEqual(summary[0]["independent_article_count"], 2)
         self.assertEqual(summary[0]["polarity_counts"], {"AFFIRMED": 1, "NEGATED": 1})
 
+    def test_fusion_discovery_requires_an_exact_source_quote(self):
+        client = FakeClient()
+        client.chat = lambda messages, response_schema: json.dumps({"fusions": [{
+            "left_gene": "EML4", "right_gene": "ALK",
+            "evidence_quote": "EML4-ALK responded to alectinib", "confidence": 0.91,
+        }]})
+        rows = NeuralSymbolicExtractor(client).discover_fusions(
+            article_id="pmid:1", passage=self.passage, passage_id="passage:1",
+        )
+        self.assertEqual([(row.left_gene_text, row.right_gene_text) for row in rows], [("EML4", "ALK")])
+
+    def test_fusion_discovery_drops_ungrounded_candidate(self):
+        raw = json.dumps({"fusions": [{
+            "left_gene": "EML4", "right_gene": "ALK",
+            "evidence_quote": "ALK fusion caused resistance", "confidence": 0.91,
+        }]})
+        from neurosymbolic_evidence import parse_neural_fusion_mentions
+        rows = parse_neural_fusion_mentions(
+            raw, article_id="pmid:1", passage=self.passage,
+            passage_id="passage:1", model_name="test",
+        )
+        self.assertEqual(rows, [])
+
 
 if __name__ == "__main__":
     unittest.main()

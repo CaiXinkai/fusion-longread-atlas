@@ -62,10 +62,15 @@ explicitly; it does **not** silently substitute legacy rule-derived claims.
 
 ## Contract
 
-For an already standardized fusion mention and a bounded source passage, the
-model returns a closed structured assertion: predicate, polarity, certainty,
-discourse role, evidence type, evidence strength, object text, exact evidence
-quote, and confidence.  The symbolic layer then:
+The optional mode has two model stages.  First, it examines a bounded number
+of source passages per article for explicitly stated fusion partners, with an
+exact quotation.  Those partner strings are standardized only through the
+versioned HGNC symbol/alias dictionary; ambiguous or unknown names are written
+to `neural_fusion_discovery_audit.jsonl` and are never guessed into a gene pair.
+Second, it sends each standardized fusion mention and source passage to the
+Claim extractor, which returns predicate, polarity, certainty, discourse role,
+evidence type, evidence strength, object text, exact evidence quote, and
+confidence.  The symbolic layer then:
 
 - verifies exact quotation containment in the supplied source passage;
 - canonicalizes objects only against entities already present in the run;
@@ -80,3 +85,8 @@ mode contains no manual-review gate or biology-specific keyword classifier.
 The optional output `neurosymbolic_evidence.jsonl` contains these aggregate
 records.  `claims.jsonl` remains the stable input to the existing SQLite and
 Neo4j export path.
+
+`--neurosymbolic_discovery_max_passages_per_article` independently bounds the
+first-stage model calls; it defaults to `3`, as does Claim extraction.  The
+daily user service exposes the matching environment variable
+`NEUROSYMBOLIC_DISCOVERY_MAX_PASSAGES_PER_ARTICLE`.

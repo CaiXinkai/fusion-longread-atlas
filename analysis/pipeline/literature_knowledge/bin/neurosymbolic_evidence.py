@@ -81,6 +81,22 @@ class NeuralAssertion:
         return asdict(self)
 
 
+@dataclass(frozen=True)
+class NeuralFusionMention:
+    """A model-proposed fusion spelling anchored to one supplied passage."""
+
+    article_id: str
+    left_gene_text: str
+    right_gene_text: str
+    evidence_quote: str
+    passage_id: str | None
+    neural_confidence: float
+    model_name: str
+
+    def as_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
 def _normalized(value: object) -> str:
     return re.sub(r"\s+", " ", str(value or "")).strip().casefold()
 
@@ -117,6 +133,47 @@ def response_schema() -> dict[str, Any]:
         "required": ["assertions"],
         "additionalProperties": False,
     }
+
+
+def fusion_discovery_schema() -> dict[str, Any]:
+    """Schema for model discovery; normalization happens outside the model."""
+    return {
+        "type": "object",
+        "properties": {
+            "fusions": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "left_gene": {"type": "string"},
+                        "right_gene": {"type": "string"},
+                        "evidence_quote": {"type": "string"},
+                        "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+                    },
+                    "required": ["left_gene", "right_gene", "evidence_quote", "confidence"],
+                    "additionalProperties": False,
+                },
+            },
+        },
+        "required": ["fusions"],
+        "additionalProperties": False,
+    }
+
+
+def fusion_discovery_messages(passage: str) -> list[dict[str, str]]:
+    return [
+        {
+            "role": "system",
+            "content": (
+                "Identify only explicitly stated gene fusions in the supplied passage. "
+                "For each, return its 5-prime/left and 3-prime/right partner as written. "
+                "Do not infer a fusion from co-mentioned genes. evidence_quote must be an "
+                "exact contiguous quotation from the passage. Return no fusions if none are stated. "
+                "Use only the supplied JSON schema."
+            ),
+        },
+        {"role": "user", "content": json.dumps({"passage": passage}, ensure_ascii=False)},
+    ]
 
 
 def extraction_messages(subject_label: str, passage: str) -> list[dict[str, str]]:
@@ -232,6 +289,51 @@ def parse_neural_assertions(
     return results
 
 
+def parse_neural_fusion_mentions(
+    raw: str,
+    *,
+    article_id: str,
+    passage: str,
+    passage_id: str | None,
+    model_name: str,
+) -> list[NeuralFusionMention]:
+    """Validate neural discovery output without any gene/fusion content rule."""
+    try:
+        payload = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ValueError("Neural fusion discovery returned invalid JSON") from exc
+    candidates = payload.get("fusions")
+    if not isinstance(candidates, list):
+        raise ValueError("Neural fusion discovery response must contain a fusions list")
+    normalized_passage = _normalized(passage)
+    results: list[NeuralFusionMention] = []
+    seen: set[tuple[str, str, str]] = set()
+    for item in candidates:
+        if not isinstance(item, dict):
+            continue
+        left = str(item.get("left_gene") or "").strip()
+        right = str(item.get("right_gene") or "").strip()
+        quote = str(item.get("evidence_quote") or "").strip()
+        if not left or not right or not quote or _normalized(quote) not in normalized_passage:
+            continue
+        try:
+            confidence = float(item.get("confidence"))
+        except (TypeError, ValueError):
+            continue
+        if not 0 <= confidence <= 1:
+            continue
+        key = (_normalized(left), _normalized(right), _normalized(quote))
+        if key in seen:
+            continue
+        seen.add(key)
+        results.append(NeuralFusionMention(
+            article_id=article_id, left_gene_text=left, right_gene_text=right,
+            evidence_quote=quote, passage_id=passage_id,
+            neural_confidence=confidence, model_name=model_name,
+        ))
+    return results
+
+
 class NeuralSymbolicExtractor:
     """Calls a neural model while keeping symbolic input and output boundaries."""
 
@@ -256,6 +358,15 @@ class NeuralSymbolicExtractor:
             passage=passage,
             passage_id=passage_id,
             entities=entities,
+            model_name=str(getattr(self.client, "model_name", "configured-neural-model")),
+        )
+
+    def discover_fusions(
+        self, *, article_id: str, passage: str, passage_id: str | None,
+    ) -> list[NeuralFusionMention]:
+        raw = self.client.chat(fusion_discovery_messages(passage), fusion_discovery_schema())
+        return parse_neural_fusion_mentions(
+            raw, article_id=article_id, passage=passage, passage_id=passage_id,
             model_name=str(getattr(self.client, "model_name", "configured-neural-model")),
         )
 
