@@ -44,6 +44,15 @@ class ResearchRuntimeTests(unittest.TestCase):
     def test_plain_literature_lookup_does_not_trigger_multi_step_plan(self):
         self.assertIsNone(self.planner.plan("BCR-ABL1有哪些文献记录？"))
 
+    def test_named_literature_fusion_evidence_does_not_assume_atlas_membership(self):
+        plan = self.planner.plan("PTPRK--RSPO3 有哪些临床关联、功能证据和治疗相关证据？")
+        self.assertIsNotNone(plan)
+        self.assertEqual(plan.intent, "named_fusion_literature_evidence")
+        self.assertEqual(plan.entity_id, "PTPRK|RSPO3")
+        self.assertEqual([step.skill for step in plan.steps], ["fusion-rag-search", "search-fusions"])
+        self.assertEqual(plan.steps[0].arguments["gene_pair_id"], "PTPRK|RSPO3")
+        self.assertEqual(plan.steps[1].arguments["query"], "PTPRK--RSPO3")
+
     def test_rag_step_is_absent_when_feature_is_disabled(self):
         plan = ResearchPlanner(self.registry, rag_enabled=False).plan("综合说明BCR-ABL1目前有哪些研究支持")
         self.assertNotIn("fusion-rag-search", {step.skill for step in plan.steps})

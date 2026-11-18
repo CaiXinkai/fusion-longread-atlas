@@ -439,17 +439,44 @@ class ResearchPlanner:
         match = FUSION.search(question)
         if not match:
             return None
+        left = LEGACY_GENE_ALIASES.get(match.group(1).upper(), match.group(1).upper())
+        right = match.group(2).upper()
+        pair = f"{left}|{right}"
+        literature_evidence_request = any(token in lower for token in (
+            "临床", "临床关联", "功能", "机制", "治疗", "药物", "疗效", "耐药", "通路", "证据",
+            "clinical", "function", "functional", "mechanism", "therapy", "therapeutic", "drug",
+            "response", "resistance", "pathway", "evidence",
+        ))
+        # A literature entity can be valid in Neo4j while absent from the Atlas
+        # core release.  Start with the graph-RAG evidence and use the bounded
+        # Atlas search only to report collection status; never send an unknown
+        # external fusion directly to an Atlas-detail endpoint that returns 404.
+        if literature_evidence_request and self.rag_enabled and "fusion-rag-search" in self.available:
+            steps = [ResearchStep(
+                "fusion-rag-search", {"query": question, "gene_pair_id": pair, "top_k": 10},
+                "Retrieve source-grounded literature passages and their bounded evidence graph.",
+            )]
+            if "search-fusions" in self.available:
+                steps.append(ResearchStep(
+                    "search-fusions",
+                    {"query": f"{left}--{right}", "cancer": "", "min_cell_lines": 0,
+                     "normal_status": None, "limit": 5, "offset": 0},
+                    "Check whether the exact direction-preserving pair is collected in the current Atlas release.",
+                ))
+            return ResearchPlan(
+                "named_fusion_literature_evidence", "gene_pair", pair, steps,
+                output="research_brief_with_citations",
+            )
         asks_existence = any(token in lower for token in (
             "是否存在", "有没有", "存在吗", "是否收录", "is there", "does .* exist", "in database",
         ))
         if asks_existence and "search-fusions" in self.available:
-            left = LEGACY_GENE_ALIASES.get(match.group(1).upper(), match.group(1).upper())
-            pair = f"{left}--{match.group(2).upper()}"
+            fusion_name = f"{left}--{right}"
             return ResearchPlan(
-                "verify_fusion_gene_pair_existence", "gene_pair", f"{left}|{match.group(2).upper()}",
+                "verify_fusion_gene_pair_existence", "gene_pair", pair,
                 [ResearchStep(
                     "search-fusions",
-                    {"query": pair, "cancer": "", "min_cell_lines": 0, "normal_status": None, "limit": 5, "offset": 0},
+                    {"query": fusion_name, "cancer": "", "min_cell_lines": 0, "normal_status": None, "limit": 5, "offset": 0},
                     "Search the current atlas for the requested direction-preserving gene pair.",
                 )],
                 output="deterministic_fusion_search_summary",
@@ -463,7 +490,6 @@ class ResearchPlanner:
         ))
         if not synthesis:
             return None
-        pair = f"{match.group(1).upper()}|{match.group(2).upper()}"
         steps = []
         if "research-brief" in self.available:
             steps.append(ResearchStep(

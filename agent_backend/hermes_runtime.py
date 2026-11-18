@@ -370,14 +370,21 @@ def _explicit_boolean_claims(output: dict[str, Any]) -> set[tuple[str, bool]]:
 
 def _fallback_summary(observations: list[dict[str, Any]], language: str) -> str:
     names = [item["skill"] for item in observations if "result" in item]
+    failed_skills = [str(item.get("skill")) for item in observations if item.get("error") and item.get("skill")]
     if language == "zh":
         if names:
             return (f"已完成受控检索（{'、'.join(names)}），但语言模型未能完成可靠的规划或综合；"
                     "因此未生成完整语义回答。请在模型服务恢复后重试。")
+        if failed_skills:
+            return (f"本次受控检索未能从 { '、'.join(dict.fromkeys(failed_skills)) } 返回可用数据；"
+                    "这不表示语言模型服务不可用，也不能据此推断该融合或其文献证据不存在。")
         return "语言模型未能完成查询规划，且没有任何成功的数据检索结果；未生成语义回答。请在模型服务恢复后重试。"
     if names:
         return (f"Controlled retrieval completed ({', '.join(names)}), but the language model could not reliably plan or synthesize; "
                 "no complete semantic answer was generated. Retry after the model service recovers.")
+    if failed_skills:
+        return (f"Controlled retrieval returned no usable data from {', '.join(dict.fromkeys(failed_skills))}. "
+                "This does not imply that the language model is unavailable or that the fusion/evidence is absent.")
     return "The language model could not complete query planning and no data retrieval succeeded; no semantic answer was generated. Retry after the model service recovers."
 
 
