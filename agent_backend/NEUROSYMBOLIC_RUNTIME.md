@@ -8,6 +8,13 @@ LLM to judge its own evidence quality.
 - `CONTEXT_EVIDENCE` is supplied only as background or a hypothesis.
 - `AUDIT_ONLY` is retained in the graph/audit trail but removed before any
   planning or synthesis-model context is built.
+- A Claim without a valid graph layer is automatically downgraded to
+  `AUDIT_ONLY`; it cannot become eligible through a missing-field default.
+
+When a retrieved passage contains an excluded Claim, its full raw paragraph is
+not sent to the model. The runtime retains only exact `evidence_sentence`
+text from eligible primary/context Claims in that passage. This prevents a
+model from reconstructing a rejected relation from the original paragraph.
 
 For graph-RAG turns, the runtime records an auditable bounded query plan with
 only reviewed Atlas and graph-RAG Skills.  The model cannot generate SQL or

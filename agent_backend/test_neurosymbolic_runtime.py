@@ -31,11 +31,33 @@ class NeuralSymbolicRuntimeTests(unittest.TestCase):
         self.assertEqual(len(contract["primary_conflicts"]), 1)
 
     def test_audit_claims_are_removed_before_synthesis_context(self):
-        observations = [{"skill": "fusion-rag-search", "result": {"passages": [{"claims": [self.primary, self.audit]}]}}]
+        primary = {**self.primary, "evidence_sentence": "Eligible source sentence."}
+        observations = [{"skill": "fusion-rag-search", "result": {"passages": [{
+            "text": "Eligible source sentence. unsupported raw audit relation.",
+            "claims": [primary, self.audit],
+        }]}}]
         filtered = filter_observations_for_synthesis(observations)
         claims = filtered[0]["result"]["passages"][0]["claims"]
         self.assertEqual([claim["claim_id"] for claim in claims], ["primary:1"])
-        self.assertEqual(filtered[0]["result"]["passages"][0]["symbolic_audit_claims_excluded"], 1)
+        passage = filtered[0]["result"]["passages"][0]
+        self.assertEqual(passage["symbolic_audit_claims_excluded"], 1)
+        self.assertNotIn("text", passage)
+        self.assertEqual(passage["source_grounded_text"], "Eligible source sentence.")
+
+    def test_unlayered_claim_is_auto_downgraded_and_raw_text_is_restricted(self):
+        unlayered = {"claim_id": "legacy:1", "predicate": "ASSOCIATED_WITH_FUNCTION",
+                     "object_text": "legacy unsupported relation"}
+        observations = [{"skill": "fusion-rag-search", "result": {"passages": [{
+            "text": "legacy unsupported relation in the raw paragraph.", "claims": [unlayered],
+        }]}}]
+        contract = evidence_contract([{"data": observations[0]["result"]}])
+        self.assertEqual(contract["unlayered_claim_count"], 0)
+        self.assertEqual(contract["audit_claim_count"], 1)
+        self.assertEqual(contract["auto_downgraded_unlayered_claim_count"], 1)
+        passage = filter_observations_for_synthesis(observations)[0]["result"]["passages"][0]
+        self.assertEqual(passage["claims"], [])
+        self.assertNotIn("text", passage)
+        self.assertEqual(passage["symbolic_unlayered_claims_auto_downgraded"], 1)
 
     def test_constraint_is_deterministically_rendered(self):
         answer = constrain_answer("回答", {

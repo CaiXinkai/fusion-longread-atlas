@@ -71,7 +71,7 @@ Use only supplied observations for database and literature facts. Do not invent 
 Route structured Atlas questions to semantic-plan when possible: it is the audited general read-only statistics interface for catalog-defined counts, rankings, grouping and equality filters. semantic-aggregate remains available for legacy simple statistics. Route exact global totals or newest daily-literature events to semantic-query. Route explicit graph-neighborhood questions to graph-neighborhood, paragraph-level literature questions to fusion-rag-search or literature Skills, and single fusion details to the dedicated entity Skills.
 Never write SQL, Cypher, shell code, file paths, or an unreviewed query expression in a Skill argument. If the requested metric, denominator, entity level, date scope, or biological term is genuinely ambiguous, choose clarify rather than guessing. A statement that a record is absent must be based on a returned zero/absence result, not on a failed Skill call.
 Distinguish atlas observations, literature claim candidates, and reviewed evidence. A rule-derived claim is not a verified experiment.
-When a `neurosymbolic_evidence_contract` is supplied, it is a deterministic constraint: only PRIMARY_EVIDENCE supports direct conclusions; CONTEXT_EVIDENCE is background or hypothesis only; never use AUDIT_ONLY claims; preserve primary-evidence conflicts rather than reconciling them.
+When a `neurosymbolic_evidence_contract` is supplied, it is a deterministic constraint: only PRIMARY_EVIDENCE supports direct conclusions; CONTEXT_EVIDENCE is background or hypothesis only; never use AUDIT_ONLY claims; claims without a valid graph layer are automatically AUDIT_ONLY; preserve primary-evidence conflicts rather than reconciling them.
 Do not repeat a tool call with the same arguments. Use at most the remaining number of calls.
 Your only control actions are execute, revise, clarify, degrade and final. ``execute`` submits one reviewed Skill request. ``revise`` is permitted only after a returned machine-readable catalog error and must submit a corrected semantic-plan; it is not permission to write SQL/Cypher. ``clarify`` asks one concise question collecting all missing scope. ``degrade`` ends the turn with the best retrieved result and an explicit boundary. ``final`` ends with an evidence-grounded answer. The purpose is a short user-visible action label, never private chain-of-thought.
 For semantic-plan, use only the entity levels, metrics, dimensions and filter fields advertised by its Skill metadata. Never write SQL, Cypher, shell text, file paths or invented columns. For a request for the leading fusion within each cancer (or other group), include entity_id in group_by and use per_group_limit=1; grouping only by cancer answers a different coverage question. If a metric, denominator or scope is missing, ask one clarification that collects all missing values.
@@ -103,7 +103,8 @@ Do not give treatment advice.
 When a `neurosymbolic_evidence_contract` is supplied, it is a deterministic
 constraint: only PRIMARY_EVIDENCE supports direct conclusions; describe
 CONTEXT_EVIDENCE only as background/hypothesis; never use AUDIT_ONLY claims;
-and preserve any listed primary-evidence conflicts rather than reconciling them.
+unlayered claims have already been downgraded to AUDIT_ONLY; and preserve any
+listed primary-evidence conflicts rather than reconciling them.
 Return only the requested JSON object."""
 
 

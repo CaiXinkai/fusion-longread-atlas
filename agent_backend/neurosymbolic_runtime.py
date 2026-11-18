@@ -18,6 +18,20 @@ AUDIT = "AUDIT_ONLY"
 NEURAL_EXTRACTOR = "neural-symbolic-literature"
 
 
+def _effective_graph_layer(claim: dict[str, Any]) -> str:
+    """Return the runtime eligibility layer for a retrieved claim.
+
+    A missing graph layer is never interpreted as evidence eligibility.  This
+    matters for legacy graph rows and partial exports: otherwise a newly
+    introduced claim type could silently bypass the ontology gate merely
+    because it lacks a field.
+    """
+    layer = claim.get("graph_layer")
+    if layer in {PRIMARY, CONTEXT, AUDIT}:
+        return str(layer)
+    return AUDIT
+
+
 def _claim_payload(value: Any) -> dict[str, Any] | None:
     if not isinstance(value, dict):
         return None
@@ -25,7 +39,13 @@ def _claim_payload(value: Any) -> dict[str, Any] | None:
     payload = payload if isinstance(payload, dict) else value
     if not isinstance(payload.get("predicate"), str):
         return None
-    return {**value, **payload}
+    claim = {**value, **payload}
+    original_layer = claim.get("graph_layer")
+    claim["graph_layer"] = _effective_graph_layer(claim)
+    if original_layer not in {PRIMARY, CONTEXT, AUDIT}:
+        # This is provenance for the runtime audit, not an LLM judgement.
+        claim["symbolic_auto_downgraded"] = True
+    return claim
 
 
 def collect_claims(outputs: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -68,6 +88,7 @@ def evidence_contract(outputs: list[dict[str, Any]]) -> dict[str, Any]:
     claims = collect_claims(outputs)
     layered = [claim for claim in claims if claim.get("graph_layer")]
     counts = Counter(str(claim.get("graph_layer") or "UNLAYERED") for claim in claims)
+    auto_downgraded = sum(bool(claim.get("symbolic_auto_downgraded")) for claim in claims)
     grouped: dict[tuple[str, str, str], set[str]] = defaultdict(set)
     for claim in claims:
         if claim.get("graph_layer") != PRIMARY:
@@ -90,37 +111,76 @@ def evidence_contract(outputs: list[dict[str, Any]]) -> dict[str, Any]:
         "primary_claim_count": counts[PRIMARY],
         "context_claim_count": counts[CONTEXT],
         "audit_claim_count": counts[AUDIT],
+        # Kept for compatibility with existing audit readers.  At runtime this
+        # must always be zero: unlayered claims are deterministically AUDIT_ONLY.
         "unlayered_claim_count": counts["UNLAYERED"],
+        "auto_downgraded_unlayered_claim_count": auto_downgraded,
         "primary_conflicts": conflicts,
         "direct_conclusion_permitted": bool(counts[PRIMARY]),
         "rules": [
             "Only PRIMARY_EVIDENCE can support a direct biological or clinical conclusion.",
             "CONTEXT_EVIDENCE may be described only as background or a hypothesis.",
             "AUDIT_ONLY claims must not be used as evidence in the answer.",
+            "Claims without a valid graph layer are automatically downgraded to AUDIT_ONLY.",
             "Conflicting PRIMARY_EVIDENCE claims must be shown as unresolved, not reconciled by the model.",
         ],
     }
 
 
+def _grounded_text(claims: list[Any]) -> str:
+    """Return only source-anchored text for eligible claims, never raw passage text."""
+    snippets: list[str] = []
+    seen: set[str] = set()
+    for value in claims:
+        claim = _claim_payload(value)
+        if claim is None or claim.get("graph_layer") not in {PRIMARY, CONTEXT}:
+            continue
+        sentence = claim.get("evidence_sentence")
+        if isinstance(sentence, str):
+            sentence = sentence.strip()
+            if sentence and sentence not in seen:
+                seen.add(sentence)
+                snippets.append(sentence)
+    return "\n\n".join(snippets)
+
+
 def filter_observations_for_synthesis(observations: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Remove explicitly audit-only neural claims before they reach synthesis."""
+    """Project retrieved evidence into a safe, source-grounded model context.
+
+    Any explicitly audit-only or unlayered Claim is removed.  If a passage
+    contained one of those Claims, its unrestricted text is also removed and
+    replaced only by evidence sentences attached to retained primary/context
+    Claims.  Thus a rejected relation cannot re-enter synthesis by being
+    rediscovered by the language model from the original paragraph.
+    """
     copied = copy.deepcopy(observations)
 
     def visit(value: Any) -> None:
         if isinstance(value, dict):
             claims = value.get("claims")
             if isinstance(claims, list):
-                excluded = 0
+                excluded = auto_downgraded = 0
                 retained = []
                 for claim in claims:
                     payload = _claim_payload(claim)
                     if payload and payload.get("graph_layer") == AUDIT:
                         excluded += 1
+                        auto_downgraded += bool(payload.get("symbolic_auto_downgraded"))
                     else:
                         retained.append(claim)
                 value["claims"] = retained
                 if excluded:
                     value["symbolic_audit_claims_excluded"] = excluded
+                    if auto_downgraded:
+                        value["symbolic_unlayered_claims_auto_downgraded"] = auto_downgraded
+                    # Do not give the model the original paragraph after an
+                    # ineligible claim was found in it.  Retained claims may
+                    # supply their exact source-grounded sentence instead.
+                    safe_text = _grounded_text(retained)
+                    value.pop("text", None)
+                    if safe_text:
+                        value["source_grounded_text"] = safe_text
+                    value["symbolic_raw_text_restricted"] = True
             for child in value.values():
                 if isinstance(child, (dict, list)):
                     visit(child)
@@ -144,6 +204,8 @@ def constrain_answer(answer: str, contract: dict[str, Any], language: str) -> st
             lines.append(f"- {contract['context_claim_count']} 条原文锚定记录仅处于上下文层，不能表述为已证实结论。")
         if contract.get("audit_claim_count"):
             lines.append(f"- {contract['audit_claim_count']} 条本体不匹配记录已从证据综合中排除。")
+        if contract.get("auto_downgraded_unlayered_claim_count"):
+            lines.append(f"- {contract['auto_downgraded_unlayered_claim_count']} 条未完成证据分层的记录已自动降级至审计层，未用于回答。")
         if contract.get("primary_conflicts"):
             lines.append("- 主证据中存在肯定与否定的同一关系，系统保留冲突，不将其合并为单一结论。")
         return answer.rstrip() + "\n" + "\n".join(lines)
@@ -154,6 +216,8 @@ def constrain_answer(answer: str, contract: dict[str, Any], language: str) -> st
         lines.append(f"- {contract['context_claim_count']} source-grounded claims are contextual only, not established conclusions.")
     if contract.get("audit_claim_count"):
         lines.append(f"- {contract['audit_claim_count']} ontology-ineligible claims were excluded from evidence synthesis.")
+    if contract.get("auto_downgraded_unlayered_claim_count"):
+        lines.append(f"- {contract['auto_downgraded_unlayered_claim_count']} unlayered claims were automatically downgraded to the audit layer and not used in the answer.")
     if contract.get("primary_conflicts"):
         lines.append("- Conflicting primary claims remain unresolved and are not reconciled into one conclusion.")
     return answer.rstrip() + "\n" + "\n".join(lines)
