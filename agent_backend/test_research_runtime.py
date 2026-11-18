@@ -37,8 +37,8 @@ class ResearchRuntimeTests(unittest.TestCase):
         self.assertIsNotNone(plan)
         self.assertEqual(plan.entity_id, "EML4|ALK")
         self.assertEqual(
-            {step.skill for step in plan.steps},
-            {"research-brief", "fusion-rag-search", "literature-understanding"},
+            [step.skill for step in plan.steps],
+            ["fusion-rag-search", "search-fusions"],
         )
 
     def test_plain_literature_lookup_does_not_trigger_multi_step_plan(self):
