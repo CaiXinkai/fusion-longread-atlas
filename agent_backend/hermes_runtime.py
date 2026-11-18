@@ -1182,7 +1182,8 @@ class HermesFusionAgent:
                 key: corpus_data.get(key)
                 for key in ("metric_contract_version", "unique_paper_count", "relevant_record_count", "publication_year_counts", "quality")
                 if key in corpus_data
-            }        model_unavailable = any(event.status in {"unavailable", "resource_unavailable"} for event in events)
+            }
+        model_unavailable = any(event.status in {"unavailable", "resource_unavailable"} for event in events)
         clarification_returned = any(event.kind == "clarification" for event in events)
         degraded = any(event.kind == "degrade" for event in events)
         status = (
