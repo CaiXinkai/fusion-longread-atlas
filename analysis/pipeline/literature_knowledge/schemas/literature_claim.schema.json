@@ -9,8 +9,8 @@
     "subject_type": {"enum": ["fusion", "fusion_rna", "gene_pair", "breakpoint", "isoform"]},
     "subject_id": {"type": "string"},
     "predicate": {"type": "string"},
-    "polarity": {"enum": ["AFFIRMED", "NEGATED"]},
-    "certainty": {"enum": ["HIGH", "UNCERTAIN"]},
+    "polarity": {"enum": ["AFFIRMED", "NEGATED", "UNCERTAIN"]},
+    "certainty": {"enum": ["HIGH", "MODERATE", "LOW", "UNCERTAIN"]},
     "discourse_role": {"enum": ["AUTHOR_RESULT", "AUTHOR_CONCLUSION", "BACKGROUND", "CITED_RESULT", "METHOD", "HYPOTHESIS"]},
     "evidence_type": {"enum": ["LITERATURE_MENTION", "SAMPLE_DETECTION", "COHORT_ASSOCIATION", "FUNCTIONAL_ASSAY", "MECHANISTIC_EVIDENCE", "COMPUTATIONAL_PREDICTION", "CLINICAL_ASSOCIATION", "THERAPEUTIC_RESPONSE"]},
     "evidence_sentence": {"type": "string"},
@@ -26,7 +26,10 @@
     "context_quality": {"enum": ["PARAGRAPH_LINKED", "SENTENCE_ONLY"]},
     "extractor_name": {"type": "string"},
     "extractor_version": {"type": "string"},
-    "review_status": {"enum": ["CANDIDATE", "AUTO_KEEP_MENTION", "HUMAN_ACCEPT", "HUMAN_REJECT"]}
+    "review_status": {"enum": ["CANDIDATE", "AUTO_KEEP_MENTION", "AUTO_NEURAL", "HUMAN_ACCEPT", "HUMAN_REJECT"]},
+    "neural_confidence": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+    "evidence_state": {"enum": ["AUTO_GROUNDED", "AUTO_CONFLICTING"]},
+    "model_name": {"type": ["string", "null"]}
   },
   "additionalProperties": true
 }

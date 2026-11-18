@@ -25,6 +25,30 @@ PREDICATES = (
 )
 POLARITIES = ("AFFIRMED", "NEGATED", "UNCERTAIN")
 CERTAINTIES = ("HIGH", "MODERATE", "LOW")
+EVIDENCE_TYPES = (
+    "LITERATURE_MENTION",
+    "SAMPLE_DETECTION",
+    "COHORT_ASSOCIATION",
+    "FUNCTIONAL_ASSAY",
+    "MECHANISTIC_EVIDENCE",
+    "COMPUTATIONAL_PREDICTION",
+    "CLINICAL_ASSOCIATION",
+    "THERAPEUTIC_RESPONSE",
+)
+DISCOURSE_ROLES = (
+    "AUTHOR_RESULT",
+    "AUTHOR_CONCLUSION",
+    "BACKGROUND",
+    "CITED_RESULT",
+    "METHOD",
+    "HYPOTHESIS",
+)
+EVIDENCE_STRENGTHS = (
+    "MENTION_ONLY",
+    "DIRECT_DETECTION_CANDIDATE",
+    "ASSOCIATION_CANDIDATE",
+    "DIRECT_EXPERIMENT_CANDIDATE",
+)
 
 
 class StructuredChatClient(Protocol):
@@ -45,6 +69,9 @@ class NeuralAssertion:
     object_entity_id: str | None
     polarity: str
     certainty: str
+    discourse_role: str
+    evidence_type: str
+    evidence_strength: str
     evidence_quote: str
     passage_id: str | None
     neural_confidence: float
@@ -72,11 +99,15 @@ def response_schema() -> dict[str, Any]:
                         "object_text": {"type": "string"},
                         "polarity": {"type": "string", "enum": list(POLARITIES)},
                         "certainty": {"type": "string", "enum": list(CERTAINTIES)},
+                        "discourse_role": {"type": "string", "enum": list(DISCOURSE_ROLES)},
+                        "evidence_type": {"type": "string", "enum": list(EVIDENCE_TYPES)},
+                        "evidence_strength": {"type": "string", "enum": list(EVIDENCE_STRENGTHS)},
                         "evidence_quote": {"type": "string"},
                         "confidence": {"type": "number", "minimum": 0, "maximum": 1},
                     },
                     "required": [
                         "predicate", "object_text", "polarity", "certainty",
+                        "discourse_role", "evidence_type", "evidence_strength",
                         "evidence_quote", "confidence",
                     ],
                     "additionalProperties": False,
@@ -156,9 +187,19 @@ def parse_neural_assertions(
         predicate = str(item.get("predicate") or "")
         polarity = str(item.get("polarity") or "")
         certainty = str(item.get("certainty") or "")
+        discourse_role = str(item.get("discourse_role") or "")
+        evidence_type = str(item.get("evidence_type") or "")
+        evidence_strength = str(item.get("evidence_strength") or "")
         object_text = str(item.get("object_text") or "").strip()
         quote = str(item.get("evidence_quote") or "").strip()
-        if predicate not in PREDICATES or polarity not in POLARITIES or certainty not in CERTAINTIES:
+        if (
+            predicate not in PREDICATES
+            or polarity not in POLARITIES
+            or certainty not in CERTAINTIES
+            or discourse_role not in DISCOURSE_ROLES
+            or evidence_type not in EVIDENCE_TYPES
+            or evidence_strength not in EVIDENCE_STRENGTHS
+        ):
             continue
         if not object_text or not quote or _normalized(quote) not in normalized_passage:
             continue
@@ -180,6 +221,9 @@ def parse_neural_assertions(
             object_entity_id=known_entities.get(_normalized(object_text)),
             polarity=polarity,
             certainty=certainty,
+            discourse_role=discourse_role,
+            evidence_type=evidence_type,
+            evidence_strength=evidence_strength,
             evidence_quote=quote,
             passage_id=passage_id,
             neural_confidence=confidence,

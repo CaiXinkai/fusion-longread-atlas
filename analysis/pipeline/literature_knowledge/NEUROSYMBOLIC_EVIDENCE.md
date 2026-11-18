@@ -37,11 +37,46 @@ bin/neurosymbolic_evidence.py 是文献知识管线的神经符号核心。它�
 这两个状态不等同于临床证据等级，也不等同于人工确认。回答层必须始终提供
 独立文章数、原文路径、模型名称和冲突计数。
 
-## 当前接入状态
+## 接入状态
 
-该模块已具备单元测试，尚未替换生产每日文献任务中的 extract_claims.py。
-原因是生产接入还需要为 DeepSeek/Ollama 配置专用模型、调用预算、失败降级和
-全量回归评测；在这些配置确定前，不应静默改变每日任务输出或覆盖已有语料。
+该模块现已通过独立的 `--claim_extractor neurosymbolic` 管线模式接入，
+默认的每日任务仍使用 `rules`，因此升级代码本身不会改变历史语料或现网输出。
+启用神经符号模式会产生一个独立版本的 SQLite/Neo4j 投影；应先在小批量、
+固定输入上评测模型调用量、原文锚定率和冲突率，再决定是否切换每日任务。
+# Neural-symbolic literature evidence mode
 
-后续接入会以独立 neurosymbolic 运行模式产生新版本 SQLite/Neo4j 投影，
-而不是重写历史规则语料。
+The default pipeline remains `--claim_extractor rules` for compatibility with
+existing releases.  A separate, opt-in mode produces source-grounded semantic
+claims without a hand-authored biological keyword classifier:
+
+```bash
+nextflow run analysis/pipeline/literature_knowledge/main.nf \
+  --claim_extractor neurosymbolic \
+  --neurosymbolic_provider deepseek \
+  --neurosymbolic_max_passages_per_article 3
+```
+
+`--neurosymbolic_provider ollama` is also supported for a local configured
+model.  The selected client must be available.  If it fails, the run fails
+explicitly; it does **not** silently substitute legacy rule-derived claims.
+
+## Contract
+
+For an already standardized fusion mention and a bounded source passage, the
+model returns a closed structured assertion: predicate, polarity, certainty,
+discourse role, evidence type, evidence strength, object text, exact evidence
+quote, and confidence.  The symbolic layer then:
+
+- verifies exact quotation containment in the supplied source passage;
+- canonicalizes objects only against entities already present in the run;
+- retains source article and passage identifiers for every claim;
+- aggregates independently identified articles and preserves contradictory
+  polarities as `AUTO_CONFLICTING` rather than resolving them.
+
+`AUTO_NEURAL` is a storage provenance label retained for compatibility with
+the existing claim table.  It is not a request for manual review, and this
+mode contains no manual-review gate or biology-specific keyword classifier.
+
+The optional output `neurosymbolic_evidence.jsonl` contains these aggregate
+records.  `claims.jsonl` remains the stable input to the existing SQLite and
+Neo4j export path.

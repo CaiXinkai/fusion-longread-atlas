@@ -26,6 +26,9 @@ class FakeClient:
             "object_text": "alectinib",
             "polarity": "AFFIRMED",
             "certainty": "MODERATE",
+            "discourse_role": "AUTHOR_RESULT",
+            "evidence_type": "THERAPEUTIC_RESPONSE",
+            "evidence_strength": "ASSOCIATION_CANDIDATE",
             "evidence_quote": "responded to alectinib",
             "confidence": 0.82,
         }]})
@@ -58,6 +61,9 @@ class NeuralSymbolicEvidenceTests(unittest.TestCase):
             "object_text": "proliferation",
             "polarity": "AFFIRMED",
             "certainty": "HIGH",
+            "discourse_role": "AUTHOR_RESULT",
+            "evidence_type": "FUNCTIONAL_ASSAY",
+            "evidence_strength": "DIRECT_EXPERIMENT_CANDIDATE",
             "evidence_quote": "causes proliferation",
             "confidence": 0.99,
         }]})
@@ -72,12 +78,16 @@ class NeuralSymbolicEvidenceTests(unittest.TestCase):
         positive = parse_neural_assertions(json.dumps({"assertions": [{
             "predicate": "ASSOCIATED_WITH_DRUG_RESPONSE", "object_text": "alectinib",
             "polarity": "AFFIRMED", "certainty": "HIGH",
+            "discourse_role": "AUTHOR_RESULT", "evidence_type": "THERAPEUTIC_RESPONSE",
+            "evidence_strength": "ASSOCIATION_CANDIDATE",
             "evidence_quote": "responded to alectinib", "confidence": 0.9,
         }]}), article_id="pmid:1", subject_entity_id="fusion:eml4-alk",
             passage=self.passage, passage_id="passage:1", entities=self.entities, model_name="test")[0]
         negative = parse_neural_assertions(json.dumps({"assertions": [{
             "predicate": "ASSOCIATED_WITH_DRUG_RESPONSE", "object_text": "alectinib",
             "polarity": "NEGATED", "certainty": "HIGH",
+            "discourse_role": "AUTHOR_RESULT", "evidence_type": "THERAPEUTIC_RESPONSE",
+            "evidence_strength": "ASSOCIATION_CANDIDATE",
             "evidence_quote": "responded to alectinib", "confidence": 0.8,
         }]}), article_id="pmid:2", subject_entity_id="fusion:eml4-alk",
             passage=self.passage, passage_id="passage:2", entities=self.entities, model_name="test")[0]

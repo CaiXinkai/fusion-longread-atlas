@@ -15,6 +15,9 @@ params.screen_provider  = 'rules'
 params.neo4j_export     = false
 params.rag_embedding_model = 'bge-m3'
 params.core_database       = ''
+params.claim_extractor     = 'rules'
+params.neurosymbolic_provider = 'deepseek'
+params.neurosymbolic_max_passages_per_article = 3
 
 process DISCOVER_LITERATURE {
     tag "${params.query}"
@@ -125,12 +128,22 @@ process EXTRACT_CLAIMS {
 
     output:
     path 'claims.jsonl', emit: claims
+    path 'neurosymbolic_evidence.jsonl', optional: true, emit: neurosymbolic_evidence
 
     script:
-    """
-    python '${projectDir}/bin/extract_claims.py' \\
+    def extractor = params.claim_extractor.toString()
+    if (!(extractor in ['rules', 'neurosymbolic'])) {
+        throw new IllegalArgumentException("--claim_extractor must be 'rules' or 'neurosymbolic'")
+    }
+    def command = extractor == 'neurosymbolic' ? """python '${projectDir}/bin/neurosymbolic_extract_claims.py' \\
       --entities '${entities}' --mentions '${mentions}' --passages '${passages}' \\
-      --output claims.jsonl
+      --output claims.jsonl --aggregate-output neurosymbolic_evidence.jsonl \\
+      --provider '${params.neurosymbolic_provider}' \\
+      --max-passages-per-article ${params.neurosymbolic_max_passages_per_article}""" : """python '${projectDir}/bin/extract_claims.py' \\
+      --entities '${entities}' --mentions '${mentions}' --passages '${passages}' \\
+      --output claims.jsonl"""
+    """
+    ${command}
     """
 }
 
