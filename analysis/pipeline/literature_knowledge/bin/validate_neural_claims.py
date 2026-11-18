@@ -42,11 +42,29 @@ CONTEXT_COMBINATIONS = {
     },
 }
 
+# Compatibility only for source-grounded claims created before assertion_status
+# became a required extraction field.  It uses the existing closed discourse
+# ontology, never biological names or free-text keywords.
+LEGACY_STATUS_BY_DISCOURSE_ROLE = {
+    "AUTHOR_RESULT": "OBSERVED",
+    "CITED_RESULT": "OBSERVED",
+    "AUTHOR_CONCLUSION": "INTERPRETIVE",
+    "BACKGROUND": "BACKGROUND",
+    "HYPOTHESIS": "HYPOTHESIS",
+}
+
 
 def validate_claim(row: dict) -> tuple[dict, dict]:
     """Return a graph-layered Claim and a separate audit record."""
     predicate = str(row.get("predicate") or "")
-    pair = (str(row.get("evidence_type") or ""), str(row.get("assertion_status") or ""))
+    assertion_status = str(row.get("assertion_status") or "")
+    inferred_legacy_status = False
+    if not assertion_status:
+        assertion_status = LEGACY_STATUS_BY_DISCOURSE_ROLE.get(
+            str(row.get("discourse_role") or ""), ""
+        )
+        inferred_legacy_status = bool(assertion_status)
+    pair = (str(row.get("evidence_type") or ""), assertion_status)
     if pair in PRIMARY_COMBINATIONS.get(predicate, set()):
         layer, state, code = "PRIMARY_EVIDENCE", "AUTO_GROUNDED", "ONTOLOGY_ADMITTED"
     elif pair in CONTEXT_COMBINATIONS.get(predicate, set()):
@@ -54,19 +72,24 @@ def validate_claim(row: dict) -> tuple[dict, dict]:
     else:
         layer, state, code = "AUDIT_ONLY", "AUTO_INELIGIBLE", "INVALID_PREDICATE_EVIDENCE_COMBINATION"
     claim = dict(row)
+    claim["assertion_status"] = assertion_status or None
     claim["graph_layer"] = layer
     claim["evidence_state"] = state
-    claim["validation_codes"] = json.dumps([code], ensure_ascii=False)
+    codes = [code]
+    if inferred_legacy_status:
+        codes.append("ASSERTION_STATUS_INFERRED_FROM_DISCOURSE_ROLE")
+    claim["validation_codes"] = json.dumps(codes, ensure_ascii=False)
     audit = {
         "claim_id": claim.get("claim_id"),
         "article_id": claim.get("article_id"),
         "subject_id": claim.get("subject_id"),
         "predicate": predicate,
         "evidence_type": pair[0],
-        "assertion_status": pair[1],
+        "assertion_status": assertion_status or None,
         "graph_layer": layer,
         "evidence_state": state,
         "validation_code": code,
+        "inferred_legacy_status": inferred_legacy_status,
     }
     return claim, audit
 

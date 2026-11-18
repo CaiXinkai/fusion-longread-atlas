@@ -50,6 +50,12 @@ bin/neurosymbolic_evidence.py 是文献知识管线的神经符号核心。它�
 `INVALID_PREDICATE_EVIDENCE_COMBINATION`。这不是人工审核，也不按具体基因或
 疾病写规则。任何 Neo4j/Agent 主结论查询都必须显式限定
 `graph_layer = 'PRIMARY_EVIDENCE'`；上下文层只能作为有明确标识的补充。
+为保证历史的已锚定结果可重放，缺失 `assertion_status` 的旧 Claim 会仅根据既有的
+有限 `discourse_role` 枚举自动补齐状态，并记录
+`ASSERTION_STATUS_INFERRED_FROM_DISCOURSE_ROLE`；无法映射的记录仍仅进入审计层。
+
+为避免 Nextflow 的 `-resume` 复用外部 Python 脚本旧版本产生的产物，神经符号各
+阶段将其实现脚本的 SHA-256 写入任务命令。脚本变更会自动使对应阶段失效并重跑。
 
 ## 接入状态
 

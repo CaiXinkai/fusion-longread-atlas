@@ -46,6 +46,16 @@ class NeuralClaimValidationTests(unittest.TestCase):
         self.assertEqual(claim["graph_layer"], "CONTEXT_EVIDENCE")
         self.assertEqual(audit["validation_code"], "ONTOLOGY_CONTEXT_ONLY")
 
+    def test_legacy_source_grounded_claim_derives_status_from_discourse_role(self):
+        claim, audit = validate_claim({
+            "claim_id": "claim:5", "predicate": "DETECTED_IN",
+            "evidence_type": "SAMPLE_DETECTION", "discourse_role": "AUTHOR_RESULT",
+        })
+        self.assertEqual(claim["assertion_status"], "OBSERVED")
+        self.assertEqual(claim["graph_layer"], "PRIMARY_EVIDENCE")
+        self.assertIn("ASSERTION_STATUS_INFERRED_FROM_DISCOURSE_ROLE", claim["validation_codes"])
+        self.assertTrue(audit["inferred_legacy_status"])
+
 
 if __name__ == "__main__":
     unittest.main()
