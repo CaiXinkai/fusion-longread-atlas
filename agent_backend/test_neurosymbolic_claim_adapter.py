@@ -26,6 +26,7 @@ class NeuralSymbolicClaimAdapterTests(unittest.TestCase):
             object_entity_id="drug:alectinib", polarity="AFFIRMED", certainty="MODERATE",
             discourse_role="AUTHOR_RESULT", evidence_type="THERAPEUTIC_RESPONSE",
             evidence_strength="ASSOCIATION_CANDIDATE",
+            assertion_status="OBSERVED",
             evidence_quote="responded to alectinib", passage_id="passage:1",
             neural_confidence=0.85, model_name="test-model",
         )
@@ -40,6 +41,7 @@ class NeuralSymbolicClaimAdapterTests(unittest.TestCase):
         self.assertEqual(row["subject_id"], "EML4|ALK")
         self.assertEqual(row["object_id"], "drug:alectinib")
         self.assertEqual(row["model_name"], "test-model")
+        self.assertEqual(row["assertion_status"], "OBSERVED")
 
     def test_candidate_passages_caps_model_calls_per_article(self):
         mentions = [

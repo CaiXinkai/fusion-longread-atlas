@@ -33,13 +33,13 @@ CREATE TABLE relation(relation_id TEXT PRIMARY KEY, article_id TEXT NOT NULL REF
  sentence TEXT NOT NULL, extractor TEXT NOT NULL, confidence REAL NOT NULL CHECK(confidence BETWEEN 0 AND 1));
 CREATE TABLE literature_claim(claim_id TEXT PRIMARY KEY, article_id TEXT NOT NULL REFERENCES article(article_id),
  subject_type TEXT NOT NULL,subject_id TEXT NOT NULL,predicate TEXT NOT NULL,object_type TEXT,object_id TEXT,object_text TEXT,
- polarity TEXT NOT NULL,certainty TEXT NOT NULL,discourse_role TEXT NOT NULL,evidence_type TEXT NOT NULL,
+ polarity TEXT NOT NULL,certainty TEXT NOT NULL,discourse_role TEXT NOT NULL,evidence_type TEXT NOT NULL,assertion_status TEXT,
  cancer_type TEXT,cell_line TEXT,sample_context TEXT,assay_method TEXT,validation_method TEXT,section_name TEXT,
  passage_id TEXT REFERENCES passage(passage_id),evidence_sentence TEXT NOT NULL,evidence_paragraph TEXT,
  study_design TEXT,model_system TEXT,comparator TEXT,outcome TEXT,evidence_strength TEXT NOT NULL,
  source_scope TEXT NOT NULL,context_quality TEXT NOT NULL,extractor_name TEXT NOT NULL,extractor_version TEXT NOT NULL,
  extractor_confidence REAL,review_status TEXT NOT NULL,reviewer_comment TEXT,
- neural_confidence REAL,evidence_state TEXT,model_name TEXT);
+ neural_confidence REAL,evidence_state TEXT,model_name TEXT,graph_layer TEXT,validation_codes TEXT);
 CREATE TABLE provenance_activity(activity_id TEXT PRIMARY KEY, activity_type TEXT NOT NULL, started_at TEXT,
  ended_at TEXT, agent TEXT NOT NULL, parameters_json TEXT NOT NULL, source_url TEXT, record_count INTEGER);
 CREATE TABLE knowledge_release(release_id TEXT PRIMARY KEY, created_at TEXT NOT NULL, query TEXT NOT NULL,
@@ -123,11 +123,11 @@ def main() -> int:
                 db.execute("INSERT INTO relation VALUES (?,?,?,?,?,?,?,?)", (x["relation_id"],x["article_id"],x["subject_id"],x["predicate"],x["object_id"],x["sentence"],x["extractor"],x["confidence"]))
             claim_columns = (
                 "claim_id","article_id","subject_type","subject_id","predicate","object_type","object_id","object_text",
-                "polarity","certainty","discourse_role","evidence_type","cancer_type","cell_line","sample_context",
+                "polarity","certainty","discourse_role","evidence_type","assertion_status","cancer_type","cell_line","sample_context",
                 "assay_method","validation_method","section_name","passage_id","evidence_sentence","evidence_paragraph",
                 "study_design","model_system","comparator","outcome","evidence_strength","source_scope","context_quality","extractor_name",
                 "extractor_version","extractor_confidence","review_status","reviewer_comment",
-                "neural_confidence","evidence_state","model_name",
+                "neural_confidence","evidence_state","model_name","graph_layer","validation_codes",
             )
             for x in claims:
                 sql = "INSERT INTO literature_claim (" + ",".join(claim_columns) + ") VALUES (" + ",".join("?" for _ in claim_columns) + ")"
@@ -135,7 +135,7 @@ def main() -> int:
             for x in unique_by(read_jsonl(args.events), "activity_id"):
                 db.execute("INSERT INTO provenance_activity VALUES (?,?,?,?,?,?,?,?)", (x["activity_id"],x["activity_type"],x.get("started_at"),x.get("ended_at"),x.get("agent","unknown"),json.dumps({"query":x.get("query")},ensure_ascii=False),x.get("source_url"),x.get("record_count")))
             fingerprints = {p.name: sha256_file(p) for p in (args.articles,args.manifest,args.parsed,args.passages,args.entities,args.mentions,args.relations,args.claims)}
-            db.execute("INSERT INTO knowledge_release VALUES (?,?,?,?,?)", (stable_id("release",args.query,*fingerprints.values()),utc_now(),args.query,"0.4.0",json.dumps(fingerprints,sort_keys=True)))
+            db.execute("INSERT INTO knowledge_release VALUES (?,?,?,?,?)", (stable_id("release",args.query,*fingerprints.values()),utc_now(),args.query,"0.5.0",json.dumps(fingerprints,sort_keys=True)))
     finally: db.close()
     entity_map = {x["entity_id"]: x for x in entities}; article_map = {x["article_id"]: x for x in articles}
     with args.annotations.open("w",encoding="utf-8",newline="") as handle:
@@ -149,7 +149,7 @@ def main() -> int:
                 if record not in exported:
                     out.writerow(dict(zip(fields, record))); exported.add(record)
     neural_claims = [row for row in claims if row.get("extractor_name") == "neural-symbolic-literature"]
-    prov = {"generated_at":utc_now(),"query":args.query,"schema_version":"0.4.0","inputs":fingerprints,
+    prov = {"generated_at":utc_now(),"query":args.query,"schema_version":"0.5.0","inputs":fingerprints,
             "counts":{"articles":len(articles),"passages":len(passages),"entities":len(entities),"mentions":len(mentions),"relations":len(relations),"claims":len(claims)},
             "claim_extraction": {
                 "extractors": sorted({str(row.get("extractor_name") or "unknown") for row in claims}),

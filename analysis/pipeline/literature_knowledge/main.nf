@@ -191,6 +191,24 @@ process MERGE_NEURAL_ENTITIES {
     """
 }
 
+process VALIDATE_NEURAL_CLAIMS {
+    publishDir params.outdir, mode: 'copy', overwrite: true
+
+    input:
+    path claims
+
+    output:
+    path 'validated_claims.jsonl', emit: claims
+    path 'neural_claim_validation_audit.jsonl', emit: audit
+
+    script:
+    """
+    python '${projectDir}/bin/validate_neural_claims.py' \\
+      --claims '${claims}' --output validated_claims.jsonl \\
+      --audit-output neural_claim_validation_audit.jsonl
+    """
+}
+
 process BUILD_KNOWLEDGE_BASE {
     publishDir params.outdir, mode: 'copy', overwrite: true
 
@@ -293,6 +311,11 @@ workflow {
         mentionsForClaims,
         EXTRACT_PASSAGES.out.passages
     )
+    def claimsForBuild = EXTRACT_CLAIMS.out.claims
+    if (claimExtractor == 'neurosymbolic') {
+        VALIDATE_NEURAL_CLAIMS(EXTRACT_CLAIMS.out.claims)
+        claimsForBuild = VALIDATE_NEURAL_CLAIMS.out.claims
+    }
     BUILD_KNOWLEDGE_BASE(
         DISCOVER_LITERATURE.out.articles,
         DISCOVER_LITERATURE.out.events,
@@ -302,7 +325,7 @@ workflow {
         entitiesForClaims,
         mentionsForClaims,
         EXTRACT_KNOWLEDGE.out.relations,
-        EXTRACT_CLAIMS.out.claims
+        claimsForBuild
     )
     VALIDATE_KNOWLEDGE_BASE(BUILD_KNOWLEDGE_BASE.out.database)
     if (neo4jEnabled) {

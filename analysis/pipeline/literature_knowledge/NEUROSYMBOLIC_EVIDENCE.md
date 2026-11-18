@@ -15,7 +15,8 @@ bin/neurosymbolic_evidence.py 是文献知识管线的神经符号核心。它�
 2. 验证模型返回的原文引文确实出现在提供的段落中；
 3. 按 (subject, predicate, object) 聚合独立文章；
 4. 同时保留肯定与否定断言，并标注 AUTO_CONFLICTING；
-5. 输出可回溯到 Article → Passage → Assertion 的记录。
+5. 输出可回溯到 Article → Passage → Assertion 的记录；
+6. 对 Claim 执行有限本体契约，将其自动分至主证据、上下文证据或仅审计层。
 
 关系本体是有限集合，而不是一组生物学判定规则：
 
@@ -26,6 +27,7 @@ bin/neurosymbolic_evidence.py 是文献知识管线的神经符号核心。它�
     ASSOCIATED_WITH_PATHWAY
     DETECTED_IN
     MENTIONED_IN
+    THERAPEUTIC_RELEVANCE_CANDIDATE
 
 ## 自动状态
 
@@ -33,9 +35,21 @@ bin/neurosymbolic_evidence.py 是文献知识管线的神经符号核心。它�
 | --- | --- |
 | AUTO_GROUNDED | 模型断言含有能在原文段落中精确定位的引文。 |
 | AUTO_CONFLICTING | 同一主语、谓词和客体存在不同极性的自动断言。 |
+| AUTO_CONTEXTUAL | 原文锚定但仅为背景或假设，保留为上下文而非主证据。 |
+| AUTO_INELIGIBLE | 原文锚定，但谓词、证据类型与断言状态的组合不符合本体契约；仅留审计层。 |
 
 这两个状态不等同于临床证据等级，也不等同于人工确认。回答层必须始终提供
 独立文章数、原文路径、模型名称和冲突计数。
+
+## 自动本体准入
+
+在 `neurosymbolic_extract_claims.py` 之后，`validate_neural_claims.py` 会以
+有限的谓词—证据类型—断言状态契约进行自动分层：`PRIMARY_EVIDENCE` 只接受
+观察性检测、临床关联、药物反应、功能实验或机制证据等兼容组合；背景提及与
+治疗候选假设进入 `CONTEXT_EVIDENCE`；其余进入 `AUDIT_ONLY`，并带
+`INVALID_PREDICATE_EVIDENCE_COMBINATION`。这不是人工审核，也不按具体基因或
+疾病写规则。任何 Neo4j/Agent 主结论查询都必须显式限定
+`graph_layer = 'PRIMARY_EVIDENCE'`；上下文层只能作为有明确标识的补充。
 
 ## 接入状态
 

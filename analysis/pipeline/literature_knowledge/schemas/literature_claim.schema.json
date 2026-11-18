@@ -13,6 +13,7 @@
     "certainty": {"enum": ["HIGH", "MODERATE", "LOW", "UNCERTAIN"]},
     "discourse_role": {"enum": ["AUTHOR_RESULT", "AUTHOR_CONCLUSION", "BACKGROUND", "CITED_RESULT", "METHOD", "HYPOTHESIS"]},
     "evidence_type": {"enum": ["LITERATURE_MENTION", "SAMPLE_DETECTION", "COHORT_ASSOCIATION", "FUNCTIONAL_ASSAY", "MECHANISTIC_EVIDENCE", "COMPUTATIONAL_PREDICTION", "CLINICAL_ASSOCIATION", "THERAPEUTIC_RESPONSE"]},
+    "assertion_status": {"enum": ["OBSERVED", "INTERPRETIVE", "HYPOTHESIS", "BACKGROUND"]},
     "evidence_sentence": {"type": "string"},
     "passage_id": {"type": ["string", "null"]},
     "evidence_paragraph": {"type": ["string", "null"]},
@@ -28,7 +29,9 @@
     "extractor_version": {"type": "string"},
     "review_status": {"enum": ["CANDIDATE", "AUTO_KEEP_MENTION", "AUTO_NEURAL", "HUMAN_ACCEPT", "HUMAN_REJECT"]},
     "neural_confidence": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
-    "evidence_state": {"enum": ["AUTO_GROUNDED", "AUTO_CONFLICTING"]},
+    "evidence_state": {"enum": ["AUTO_GROUNDED", "AUTO_CONFLICTING", "AUTO_CONTEXTUAL", "AUTO_INELIGIBLE"]},
+    "graph_layer": {"enum": ["PRIMARY_EVIDENCE", "CONTEXT_EVIDENCE", "AUDIT_ONLY"]},
+    "validation_codes": {"type": ["string", "null"]},
     "model_name": {"type": ["string", "null"]}
   },
   "additionalProperties": true

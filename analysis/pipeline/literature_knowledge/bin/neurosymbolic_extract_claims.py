@@ -111,6 +111,7 @@ def assertion_to_claim_row(
         "comparator": None,
         "outcome": None,
         "evidence_strength": assertion.evidence_strength,
+        "assertion_status": assertion.assertion_status,
         "source_scope": passage.get("source_scope") or "SENTENCE_ONLY",
         "context_quality": "PARAGRAPH_LINKED" if passage.get("text") else "SENTENCE_ONLY",
         "extractor_name": "neural-symbolic-literature",

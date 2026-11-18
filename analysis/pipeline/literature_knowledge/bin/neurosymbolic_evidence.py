@@ -20,6 +20,7 @@ PREDICATES = (
     "ASSOCIATED_WITH_RESISTANCE",
     "ASSOCIATED_WITH_FUNCTION",
     "ASSOCIATED_WITH_PATHWAY",
+    "THERAPEUTIC_RELEVANCE_CANDIDATE",
     "DETECTED_IN",
     "MENTIONED_IN",
 )
@@ -49,6 +50,7 @@ EVIDENCE_STRENGTHS = (
     "ASSOCIATION_CANDIDATE",
     "DIRECT_EXPERIMENT_CANDIDATE",
 )
+ASSERTION_STATUSES = ("OBSERVED", "INTERPRETIVE", "HYPOTHESIS", "BACKGROUND")
 
 
 class StructuredChatClient(Protocol):
@@ -72,6 +74,7 @@ class NeuralAssertion:
     discourse_role: str
     evidence_type: str
     evidence_strength: str
+    assertion_status: str
     evidence_quote: str
     passage_id: str | None
     neural_confidence: float
@@ -118,12 +121,13 @@ def response_schema() -> dict[str, Any]:
                         "discourse_role": {"type": "string", "enum": list(DISCOURSE_ROLES)},
                         "evidence_type": {"type": "string", "enum": list(EVIDENCE_TYPES)},
                         "evidence_strength": {"type": "string", "enum": list(EVIDENCE_STRENGTHS)},
+                        "assertion_status": {"type": "string", "enum": list(ASSERTION_STATUSES)},
                         "evidence_quote": {"type": "string"},
                         "confidence": {"type": "number", "minimum": 0, "maximum": 1},
                     },
                     "required": [
                         "predicate", "object_text", "polarity", "certainty",
-                        "discourse_role", "evidence_type", "evidence_strength",
+                        "discourse_role", "evidence_type", "evidence_strength", "assertion_status",
                         "evidence_quote", "confidence",
                     ],
                     "additionalProperties": False,
@@ -247,6 +251,7 @@ def parse_neural_assertions(
         discourse_role = str(item.get("discourse_role") or "")
         evidence_type = str(item.get("evidence_type") or "")
         evidence_strength = str(item.get("evidence_strength") or "")
+        assertion_status = str(item.get("assertion_status") or "")
         object_text = str(item.get("object_text") or "").strip()
         quote = str(item.get("evidence_quote") or "").strip()
         if (
@@ -256,6 +261,7 @@ def parse_neural_assertions(
             or discourse_role not in DISCOURSE_ROLES
             or evidence_type not in EVIDENCE_TYPES
             or evidence_strength not in EVIDENCE_STRENGTHS
+            or assertion_status not in ASSERTION_STATUSES
         ):
             continue
         if not object_text or not quote or _normalized(quote) not in normalized_passage:
@@ -281,6 +287,7 @@ def parse_neural_assertions(
             discourse_role=discourse_role,
             evidence_type=evidence_type,
             evidence_strength=evidence_strength,
+            assertion_status=assertion_status,
             evidence_quote=quote,
             passage_id=passage_id,
             neural_confidence=confidence,
