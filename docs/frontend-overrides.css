@@ -331,6 +331,18 @@ body[data-page="home"] main#top > :not(.home-hero) { max-width: 1240px; margin-i
 }
 .normal-isoform-evidence p { margin: 7px 0 2px; font-size: .82rem; }
 .normal-isoform-evidence small { color: var(--muted); }
+.functional-annotation { margin: 12px 0; padding: 13px; border: 1px solid color-mix(in srgb, var(--blue) 45%, var(--line)); border-radius: 9px; background: color-mix(in srgb, var(--blue) 5%, var(--panel)); }
+.functional-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.functional-heading h3 { margin: 0; font-size: .9rem; }
+.functional-heading span { color: var(--muted); font-size: .72rem; font-weight: 700; }
+.functional-note { margin: 6px 0 10px; color: var(--muted); font-size: .76rem; }
+.functional-table-wrap { overflow-x: auto; }
+.functional-table-wrap table { min-width: 650px; font-size: .74rem; }
+.functional-table-wrap th, .functional-table-wrap td { padding: 7px 9px; }
+.functional-domains { margin: 10px 0 6px; font-size: .78rem; }
+.functional-domains > div { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.functional-domain { display: inline-flex; gap: 4px; align-items: baseline; padding: 3px 7px; border: 1px solid color-mix(in srgb, var(--blue) 48%, var(--line)); border-radius: 999px; color: var(--ink); background: var(--panel2); }
+.functional-domain small { color: var(--muted); }
 .gtex-breakpoint-evidence {
   margin: 11px 0;
   padding: 11px 13px;

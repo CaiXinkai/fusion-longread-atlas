@@ -102,6 +102,43 @@ def load_gtex_breakpoint_annotations(path):
     return annotations
 
 
+def load_isoform_functional_annotations(connection):
+    """Return compact, presentation-safe ORF/Pfam annotations by isoform.
+
+    These are computational predictions imported from the completed server
+    workflow.  They deliberately describe observed prediction outputs only;
+    no parental-domain retention/disruption call is inferred here.
+    """
+    available = connection.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='entity_annotation'"
+    ).fetchone()
+    if not available:
+        return {}
+    annotations = defaultdict(lambda: {"orfs": [], "pfamDomains": [], "pfamScanned": False})
+    for row in rows(connection, """
+        SELECT entity_id, annotation_type, annotation_value
+        FROM entity_annotation
+        WHERE source_id='transdecoder_pfam_fusion_orfs_2026_11_19'
+          AND entity_type='isoform'
+        ORDER BY entity_id, annotation_type, source_record_id
+    """):
+        target = annotations[row["entity_id"]]
+        kind, value = row["annotation_type"], row["annotation_value"]
+        if kind == "orf_prediction":
+            try:
+                target["orfs"].append(json.loads(value))
+            except json.JSONDecodeError:
+                continue
+        elif kind == "domain_pfam":
+            try:
+                target["pfamDomains"].append(json.loads(value))
+            except json.JSONDecodeError:
+                continue
+        elif kind == "domain_scan_status":
+            target["pfamScanned"] = value == "PFAM_SCANNED"
+    return dict(annotations)
+
+
 def load_gene_models(gtf_path, wanted_genes, hgnc_aliases):
     """Select MANE, Ensembl-canonical, or longest transcript and load exons."""
     lookup = {}
@@ -344,6 +381,8 @@ def main():
                 "sequenceReviewStatus": row["sequence_review_status"],
             }
 
+    isoform_functional_annotations = load_isoform_functional_annotations(connection)
+
     isoforms = defaultdict(list)
     for row in rows(connection, """
         SELECT i.breakpoint_id, i.isoform_id AS id, i.splice_type AS spliceType,
@@ -376,6 +415,8 @@ def main():
             row[field] = [x for x in row[field].split(",") if x]
         row["expression"] = isoform_observations.get(row["id"], [])
         row["sequence"] = isoform_sequences.get(row["id"])
+        if row["id"] in isoform_functional_annotations:
+            row["functionalAnnotation"] = isoform_functional_annotations[row["id"]]
         isoforms[breakpoint_id].append(row)
 
     breakpoints = defaultdict(list)
