@@ -72,6 +72,40 @@ non-empty `longest_orfs.pep`, it is reused instead of repeating ORF enumeration.
 - `13.orf_domain/domains/fusion_junction_orfs.interproscan.json`
 - `13.orf_domain/final/run_metadata.tsv`
 
+## Export results for the Atlas database
+
+After a completed run, create a provenance-ready TSV for the local SQLite
+database.  The export contains one `orf_prediction` record for each selected
+TransDecoder ORF, junction/NMD/Swiss-Prot fields, and Pfam hits restricted to
+the final selected ORFs.  It does **not** infer whether a parental domain was
+retained or disrupted.
+
+```bash
+python server_functional/export_functional_annotations.py \
+  --orf-annotation 13.orf_domain/final/fusion_orf_annotation.tsv.gz \
+  --pfam-domtblout 13.orf_domain/domains/longest_orfs.pfam.domtblout \
+  --output 13.orf_domain/final/fusion_functional_annotations.tsv
+```
+
+Copy the resulting TSV to the local project and import it with the core
+annotation importer:
+
+```powershell
+python analysis/pipeline/core/16_import_external_annotations.py `
+  --database analysis/database/fusion_longread_core.sqlite `
+  --input analysis/result/functional_annotation/13.orf_domain/fusion_functional_annotations.tsv `
+  --source-id transdecoder_pfam_fusion_orfs_2026_11_19 `
+  --source-name "TransDecoder plus Pfam fusion-isoform predictions" `
+  --source-version "2026-11-19 server run; exact software and Pfam versions in run_metadata.tsv" `
+  --citation "TransDecoder ORF prediction; HMMER Pfam-A domain scan" `
+  --retrieved-at "2026-11-19T07:44:48Z"
+```
+
+The importer replaces the previous snapshot for the same `source-id`
+transactionally.  Run `analysis/database/audit_agent_database.py` after the
+import and regenerate the site JSON only after the public exporter has been
+extended to display the selected annotation fields.
+
 `junction_phase` means the number of coding nucleotides contributed by the 5'
 partner modulo three. It describes where the fusion junction falls relative to
 the predicted ORF; it is not by itself proof that the parental CDSs are in
