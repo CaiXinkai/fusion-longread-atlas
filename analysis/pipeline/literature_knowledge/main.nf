@@ -23,7 +23,10 @@ params.neurosymbolic_discovery_max_passages_per_article = 3
 // External Python files are not otherwise part of a Nextflow task hash.  Put
 // a content hash in each task command so `-resume` never reuses an output
 // produced by an older implementation.
-def implementationFingerprint(String... relativePaths) {
+// Keep this parameter as a List rather than using Groovy's `String...`
+// declaration: the Nextflow script parser does not accept typed varargs in
+// top-level workflow functions on all supported Nextflow releases.
+def implementationFingerprint(List relativePaths) {
     def digest = java.security.MessageDigest.getInstance('SHA-256')
     relativePaths.each { relativePath ->
         digest.update(new File(projectDir.toString(), relativePath).bytes)
@@ -151,9 +154,9 @@ process EXTRACT_CLAIMS {
     if (!(extractor in ['rules', 'neurosymbolic'])) {
         throw new IllegalArgumentException("--claim_extractor must be 'rules' or 'neurosymbolic'")
     }
-    def implementationHash = extractor == 'neurosymbolic' ? implementationFingerprint(
+    def implementationHash = extractor == 'neurosymbolic' ? implementationFingerprint([
         'bin/neurosymbolic_extract_claims.py', 'bin/neurosymbolic_evidence.py', 'bin/common.py'
-    ) : implementationFingerprint('bin/extract_claims.py', 'bin/common.py')
+    ]) : implementationFingerprint(['bin/extract_claims.py', 'bin/common.py'])
     def command = extractor == 'neurosymbolic' ? """python '${projectDir}/bin/neurosymbolic_extract_claims.py' \\
       --entities '${entities}' --mentions '${mentions}' --passages '${passages}' \\
       --output claims.jsonl --aggregate-output neurosymbolic_evidence.jsonl \\
@@ -179,7 +182,7 @@ process NEURAL_DISCOVER_FUSIONS {
     path 'neural_fusion_discovery_audit.jsonl', emit: audit
 
     script:
-    def implementationHash = implementationFingerprint('bin/neurosymbolic_discover_fusions.py')
+    def implementationHash = implementationFingerprint(['bin/neurosymbolic_discover_fusions.py'])
     """
     # implementation-fingerprint: ${implementationHash}
     python '${projectDir}/bin/neurosymbolic_discover_fusions.py' \\
@@ -204,7 +207,7 @@ process MERGE_NEURAL_ENTITIES {
     path 'mentions.jsonl', emit: mentions
 
     script:
-    def implementationHash = implementationFingerprint('bin/merge_neural_entities.py')
+    def implementationHash = implementationFingerprint(['bin/merge_neural_entities.py'])
     """
     # implementation-fingerprint: ${implementationHash}
     python '${projectDir}/bin/merge_neural_entities.py' \\
@@ -225,7 +228,7 @@ process VALIDATE_NEURAL_CLAIMS {
     path 'neural_claim_validation_audit.jsonl', emit: audit
 
     script:
-    def implementationHash = implementationFingerprint('bin/validate_neural_claims.py', 'bin/common.py')
+    def implementationHash = implementationFingerprint(['bin/validate_neural_claims.py', 'bin/common.py'])
     """
     # implementation-fingerprint: ${implementationHash}
     python '${projectDir}/bin/validate_neural_claims.py' \\
@@ -254,7 +257,7 @@ process BUILD_KNOWLEDGE_BASE {
     path 'provenance.json', emit: provenance
 
     script:
-    def implementationHash = implementationFingerprint('bin/build_knowledge_base.py', 'bin/common.py')
+    def implementationHash = implementationFingerprint(['bin/build_knowledge_base.py', 'bin/common.py'])
     """
     # implementation-fingerprint: ${implementationHash}
     python '${projectDir}/bin/build_knowledge_base.py' \\
