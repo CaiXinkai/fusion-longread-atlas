@@ -30,7 +30,9 @@ def implementationFingerprint(List relativePaths) {
     def digest = java.security.MessageDigest.getInstance('SHA-256')
     relativePaths.each { relativePath ->
         digest.update(new File(projectDir.toString(), relativePath).bytes)
-        digest.update((byte) 0)
+        // A textual separator avoids Groovy byte-cast syntax that older
+        // Nextflow DSL parsers reject while retaining an unambiguous stream.
+        digest.update('\n'.getBytes('UTF-8'))
     }
     return digest
         .digest()
