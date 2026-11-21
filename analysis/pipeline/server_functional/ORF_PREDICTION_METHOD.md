@@ -27,7 +27,8 @@
 4. **Pfam 结构域扫描**：使用 `hmmscan --cut_ga` 对候选 ORF 肽段扫描 Pfam-A。`--cut_ga` 使用 Pfam 模型提供的 gathering threshold，而非人为统一 E-value 阈值。
 5. **最终 ORF 选择**：运行 `TransDecoder.Predict`，并以 Swiss-Prot 命中和 Pfam domain 命中作为证据，参数为 `--retain_blastp_hits`、`--retain_pfam_hits` 和 `--single_best_only`；每个融合 isoform 保留一个最佳预测 ORF。
 6. **融合相关注释**：将预测 CDS 坐标投影回融合 RNA 序列，标注 ORF 是否跨越融合断点；对跨断点 ORF 计算 5' 端贡献编码碱基数模 3 的 junction phase。基于投影外显子块和 55-nt 规则给出 `NMD_LIKELY`、`NMD_UNLIKELY` 或 `NMD_UNCERTAIN` 倾向。
-7. **结果导出与数据库整合**：输出每个预测 ORF 的 CDS 坐标、长度、断点覆盖状态、junction phase、NMD 状态、Swiss-Prot 命中和 Pfam domain；仅对最终选中的 ORF 保留 Pfam 命中。数据库详情页中的 ORF 蛋白序列由预测 CDS 翻译而来，融合断点以颜色分界标记，Pfam 覆盖的氨基酸以粗体显示。
+7. **严格亲本 CDS 读框判定**：仅对跨 RNA 融合断点的预测 ORF，使用重建阶段选定的左右端转录本及匹配的 GENCODE v44 注释，将左侧融合面对的最后一个碱基和右侧融合面对的第一个碱基投影到各自亲本 CDS。若二者的 CDS phase 相同，标为 `IN_FRAME`；不同则标为 `FRAME_SHIFT`。任一端无可用转录本、无 CDS 或 RNA junction 不在亲本 CDS 内时，标为 `UNRESOLVED`，不强行归入 frameshift。
+8. **结果导出与数据库整合**：输出每个预测 ORF 的 CDS 坐标、长度、断点覆盖状态、junction phase、严格亲本 CDS 读框状态、NMD 状态、Swiss-Prot 命中和 Pfam domain；仅对最终选中的 ORF 保留 Pfam 命中。数据库详情页中的 ORF 蛋白序列由预测 CDS 翻译而来，融合断点以颜色分界标记，Pfam 覆盖的氨基酸以粗体显示。
 
 ## 本次运行结果
 
@@ -38,6 +39,10 @@
 | 跨融合断点 ORF | 6,891 |
 | 未跨融合断点 ORF | 13,291 |
 | 最终 ORF 上的 Pfam domain 命中 | 17,220 |
+| 可严格判定亲本 CDS 读框的跨断点 ORF | 796 |
+| `IN_FRAME` | 413 |
+| `FRAME_SHIFT` | 383 |
+| `UNRESOLVED`（跨断点 ORF） | 6,095 |
 
 流程以轻量模式运行（`RUN_INTERPROSCAN=0`），故未产生 InterProScan、GO 或 pathway 注释。Pfam 命中描述的是预测融合 ORF 上可识别的 domain，不应被解释为两个亲本蛋白 domain 的“保留”或“破坏”结论。
 
@@ -49,3 +54,4 @@
 - `13.orf_domain/domains/longest_orfs.pfam.domtblout`：所有候选长 ORF 的 Pfam domain 表。
 - `13.orf_domain/final/run_metadata.tsv`：软件版本、数据库 MD5 和本次运行元数据。
 - `13.orf_domain/final/fusion_functional_annotations.tsv`：导入 Atlas 数据库的 provenance-ready 注释表。
+- `13.orf_domain/final/fusion_orf_parental_cds_frame.tsv`：亲本 CDS 相位映射、严格 in-frame/frameshift 判定及不可判定原因。

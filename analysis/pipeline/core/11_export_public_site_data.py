@@ -134,6 +134,11 @@ def load_isoform_functional_annotations(connection):
                 target["pfamDomains"].append(json.loads(value))
             except json.JSONDecodeError:
                 continue
+        elif kind == "orf_parental_cds_frame":
+            try:
+                target["parentalCdsFrame"] = json.loads(value)
+            except json.JSONDecodeError:
+                continue
         elif kind == "domain_scan_status":
             target["pfamScanned"] = value == "PFAM_SCANNED"
     return dict(annotations)

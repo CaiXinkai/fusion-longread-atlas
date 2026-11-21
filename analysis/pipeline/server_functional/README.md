@@ -87,6 +87,26 @@ python server_functional/export_functional_annotations.py \
   --output 13.orf_domain/final/fusion_functional_annotations.tsv
 ```
 
+For strict parental-CDS in-frame/frameshift calls, use the same GENCODE v44
+annotation release used for reference-guided sequence reconstruction.  This is
+separate from the predicted-ORF `junction_phase`, which must not be interpreted
+as a parental frame-conservation call.
+
+```bash
+python server_functional/classify_fusion_frame.py \
+  --orf-annotation 13.orf_domain/final/fusion_orf_annotation.tsv.gz \
+  --manifest 12.inputs_qc/12_fusion_isoform_functional_manifest.tsv.gz \
+  --blocks 12.inputs_qc/12_fusion_isoform_exon_blocks.tsv.gz \
+  --gtf /path/to/gencode.v44.annotation.gtf.gz \
+  --output 13.orf_domain/final/fusion_orf_parental_cds_frame.tsv
+
+python server_functional/export_functional_annotations.py \
+  --orf-annotation 13.orf_domain/final/fusion_orf_annotation.tsv.gz \
+  --pfam-domtblout 13.orf_domain/domains/longest_orfs.pfam.domtblout \
+  --frame-classification 13.orf_domain/final/fusion_orf_parental_cds_frame.tsv \
+  --output 13.orf_domain/final/fusion_functional_annotations.tsv
+```
+
 Copy the resulting TSV to the local project and import it with the core
 annotation importer:
 

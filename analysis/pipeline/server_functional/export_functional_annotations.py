@@ -53,6 +53,25 @@ def read_orfs(path: Path) -> list[dict]:
         return [{key: clean(value) for key, value in row.items()} for row in reader]
 
 
+def read_frame_calls(path: Path | None) -> dict[str, dict]:
+    """Read strict parental-CDS frame calls keyed by final ORF identifier."""
+    if path is None:
+        return {}
+    with open_text(path) as handle:
+        reader = csv.DictReader(handle, delimiter="\t")
+        required = {"orf_id", "frame_class", "frame_reason"}
+        missing = required - set(reader.fieldnames or ())
+        if missing:
+            raise ValueError(f"Missing frame-classification fields: {', '.join(sorted(missing))}")
+        result = {}
+        for row in reader:
+            record = {key: clean(value) for key, value in row.items()}
+            if record["orf_id"] in result:
+                raise ValueError(f"Duplicate ORF frame call: {record['orf_id']}")
+            result[record["orf_id"]] = record
+        return result
+
+
 def parse_pfam(path: Path, selected_orfs: dict[str, str]) -> list[tuple[str, dict]]:
     """Read HMMER domtblout and retain only final TransDecoder ORFs."""
     hits: list[tuple[str, dict]] = []
@@ -96,6 +115,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--orf-annotation", required=True, type=Path)
     parser.add_argument("--pfam-domtblout", required=True, type=Path)
+    parser.add_argument("--frame-classification", type=Path,
+                        help="Strict parental-CDS frame calls from classify_fusion_frame.py")
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
 
@@ -103,6 +124,7 @@ def main() -> int:
         raise FileNotFoundError("ORF annotation or Pfam domtblout file is missing")
 
     orfs = read_orfs(args.orf_annotation)
+    frame_calls = read_frame_calls(args.frame_classification)
     seen_orf_ids: set[str] = set()
     selected_orfs: dict[str, str] = {}
     output_rows: list[dict] = []
@@ -126,12 +148,23 @@ def main() -> int:
                 "swissprot_alignment_length", "swissprot_evalue", "swissprot_bitscore",
             )
         }
+        frame = frame_calls.get(orf_id)
+        if frame:
+            prediction["parental_cds_frame_class"] = frame["frame_class"]
+            prediction["parental_cds_frame_reason"] = frame["frame_reason"]
         prediction["orf_crosses_fusion_junction"] = crosses
         add(output_rows, isoform_id, "orf_prediction", as_json(prediction), orf_id)
         add(output_rows, isoform_id, "orf_crosses_fusion_junction", str(crosses).upper(), orf_id)
         add(output_rows, isoform_id, "orf_nmd_status", row.get("nmd_status", ""), orf_id)
         if row.get("junction_phase", ""):
             add(output_rows, isoform_id, "orf_junction_phase", row["junction_phase"], orf_id)
+        if frame:
+            add(output_rows, isoform_id, "orf_parental_cds_frame", as_json({
+                key: frame.get(key, "") for key in (
+                    "frame_class", "frame_reason", "left_transcript_id", "right_transcript_id",
+                    "left_cds_phase_after", "right_cds_phase_before",
+                )
+            }), orf_id)
         if row.get("swissprot_hit", ""):
             add(output_rows, isoform_id, "orf_swissprot_hit", as_json({
                 "accession": row["swissprot_hit"],
