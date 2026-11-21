@@ -136,3 +136,29 @@ The input biological isoform identifiers contain GFF3-reserved punctuation.
 The workflow therefore uses compact temporary identifiers such as
 `FISO00000001`; `transdecoder_isoform_id_map.tsv.gz` preserves the exact mapping,
 and `fusion_orf_annotation.tsv.gz` reports the original `isoform_id`.
+
+## Reference-completed fusion-protein hypotheses
+
+`build_reference_completed_fusion_hypotheses.py` is intentionally a separate
+fourth evidence layer.  It retains the long-read-defined isoform as the only
+biological entity and uses a reference only for unobserved terminal sequence.
+It accepts a transcript model only when **every** observed block on that side
+matches the same protein-coding transcript's exon chain in order.  It does not
+enumerate every transcript compatible with a breakpoint alone.
+
+The output distinguishes `LONG_READ_SUPPORTED_STRUCTURE`, local
+observed-fragment ORFs, parental-CDS frame inference, and
+`REFERENCE_COMPLETED_FUSION_PROTEIN_CANDIDATE`.  A candidate records its two
+transcript models, imputed 5'/3' nucleotide counts, observed fraction and
+transcript-dependence.  No candidate is evidence that a full protein was
+expressed.
+
+```bash
+python server_functional/build_reference_completed_fusion_hypotheses.py \
+  --manifest 12.inputs_qc/12_fusion_isoform_functional_manifest.tsv.gz \
+  --blocks 12.inputs_qc/12_fusion_isoform_exon_blocks.tsv.gz \
+  --gtf /path/to/gencode.v44.annotation.gtf.gz \
+  --reference-fasta /path/to/GRCh38.primary_assembly.genome.fa \
+  --output 13.orf_domain/final/reference_completed_fusion_hypotheses.tsv \
+  --proteins 13.orf_domain/final/reference_completed_fusion_hypotheses.pep.fa
+```
