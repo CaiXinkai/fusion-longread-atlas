@@ -144,6 +144,32 @@ def compatible(side,models):
             if ok: ans.append(m); break
     return ans
 
+def compatibility_diagnosis(side, models, matched):
+    """Explain absence of a *single-transcript* match without relaxing it.
+
+    A terminal-completion label only concerns the outside exon; it does not
+    establish that all internal blocks belong to one annotated transcript.
+    This compact diagnostic makes that distinction explicit in the result TSV.
+    """
+    if not side:
+        return "MISSING_PARENTAL_BLOCKS"
+    if matched:
+        return "COMPATIBLE_SINGLE_REFERENCE_CODING_TRANSCRIPT"
+    if not models:
+        return "NO_PROTEIN_CODING_REFERENCE_TRANSCRIPT_FOR_GENE"
+    locus = [m for m in models if m.chrom == side[0]["chromosome"].removeprefix("chr")
+             and m.strand == side[0]["genomic_strand"]]
+    if not locus:
+        return "REFERENCE_TRANSCRIPTS_HAVE_DIFFERENT_CHROMOSOME_OR_STRAND"
+    outside = []
+    for block in side:
+        if not any(any(a <= block["start"] <= block["end"] <= b for a, b in m.exons)
+                   for m in locus):
+            outside.append(str(block["index"]))
+    if outside:
+        return "BLOCK_OUTSIDE_ALL_REFERENCE_EXONS:index=" + ",".join(outside)
+    return "BLOCK_CHAIN_NOT_IN_SINGLE_REFERENCE_TRANSCRIPT"
+
 def facing(block,left):
     return block["end"] if (left and block["genomic_strand"]=="+") or (not left and block["genomic_strand"]=="-") else block["start"]
 
@@ -157,10 +183,14 @@ def main():
     rows=[]; proteins=[]; stats=Counter()
     for iid,meta in manifest.items():
         bs=blocks.get(iid,[]); left=[x for x in bs if x["parental_side"]=="left"]; right=[x for x in bs if x["parental_side"]=="right"]
-        lm,rm=compatible(left,tx.get(meta.get("left_gene"),[])),compatible(right,tx.get(meta.get("right_gene"),[]))
-        base={"isoform_id":iid,"sequence_scope":"LONG_READ_SUPPORTED_STRUCTURE","five_prime_completeness":meta.get("five_prime_completion",""),"three_prime_completeness":meta.get("three_prime_completion",""),"compatible_5p_transcript_count":len(lm),"compatible_3p_transcript_count":len(rm),"observed_nt":int(meta.get("sequence_length") or 0),"imputed_5p_nt":"","imputed_3p_nt":"","observed_fraction":"","frame_status":"FRAME_UNRESOLVED","completion_uniqueness":"UNRESOLVED","hypothesis_id":"","five_prime_transcript":"","three_prime_transcript":"","protein_sha256":"","protein_length_aa":"","distinct_completed_protein_count":"","completion_hypothesis_count":"","reason":""}
+        lmodels, rmodels = tx.get(meta.get("left_gene"),[]), tx.get(meta.get("right_gene"),[])
+        lm,rm=compatible(left,lmodels),compatible(right,rmodels)
+        base={"isoform_id":iid,"sequence_scope":"LONG_READ_SUPPORTED_STRUCTURE","five_prime_completeness":meta.get("five_prime_completion",""),"three_prime_completeness":meta.get("three_prime_completion",""),"compatible_5p_transcript_count":len(lm),"compatible_3p_transcript_count":len(rm),"five_prime_reference_compatibility":compatibility_diagnosis(left,lmodels,lm),"three_prime_reference_compatibility":compatibility_diagnosis(right,rmodels,rm),"observed_nt":int(meta.get("sequence_length") or 0),"imputed_5p_nt":"","imputed_3p_nt":"","observed_fraction":"","frame_status":"FRAME_UNRESOLVED","completion_uniqueness":"UNRESOLVED","hypothesis_id":"","five_prime_transcript":"","three_prime_transcript":"","protein_sha256":"","protein_length_aa":"","distinct_completed_protein_count":"","completion_hypothesis_count":"","reason":""}
         if not lm or not rm:
-            base["reason"]="NO_COMPATIBLE_5P_CODING_MODEL" if not lm else "NO_COMPATIBLE_3P_CODING_MODEL"; rows.append(base);stats[base["reason"]]+=1;continue
+            base["reason"]=("NO_COMPATIBLE_5P_AND_3P_CODING_MODEL" if not lm and not rm else
+                            "NO_COMPATIBLE_5P_CODING_MODEL" if not lm else
+                            "NO_COMPATIBLE_3P_CODING_MODEL")
+            rows.append(base);stats[base["reason"]]+=1;continue
         hypotheses=[]
         lp,rp=facing(left[-1],True),facing(right[0],False)
         for l in lm:
