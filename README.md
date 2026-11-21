@@ -3,7 +3,7 @@
 A reproducible long-read fusion analysis project with a normalized SQLite core
 and a static, privacy-conscious browser for the current high-confidence result.
 
-- Public browser: GitHub Pages (configured from `docs/`)
+- Browser source: `docs/`, served only by the project's private deployment stack; GitHub Pages is not a deployment target.
 - Database design: `analysis/database/DATABASE_DESIGN.md`
 - Ordered production pipeline: `analysis/pipeline/core/`
 - Formal analysis results: `analysis/result/`

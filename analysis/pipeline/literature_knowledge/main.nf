@@ -23,10 +23,14 @@ params.neurosymbolic_discovery_max_passages_per_article = 3
 // External Python files are not otherwise part of a Nextflow task hash.  Put
 // a content hash in each task command so `-resume` never reuses an output
 // produced by an older implementation.
-def implementationFingerprint(String relativePath) {
-    def bytes = new File(projectDir.toString(), relativePath).bytes
-    return java.security.MessageDigest.getInstance('SHA-256')
-        .digest(bytes)
+def implementationFingerprint(String... relativePaths) {
+    def digest = java.security.MessageDigest.getInstance('SHA-256')
+    relativePaths.each { relativePath ->
+        digest.update(new File(projectDir.toString(), relativePath).bytes)
+        digest.update((byte) 0)
+    }
+    return digest
+        .digest()
         .collect { String.format('%02x', it) }
         .join()
 }
@@ -147,9 +151,9 @@ process EXTRACT_CLAIMS {
     if (!(extractor in ['rules', 'neurosymbolic'])) {
         throw new IllegalArgumentException("--claim_extractor must be 'rules' or 'neurosymbolic'")
     }
-    def implementationHash = implementationFingerprint(
-        extractor == 'neurosymbolic' ? 'bin/neurosymbolic_extract_claims.py' : 'bin/extract_claims.py'
-    )
+    def implementationHash = extractor == 'neurosymbolic' ? implementationFingerprint(
+        'bin/neurosymbolic_extract_claims.py', 'bin/neurosymbolic_evidence.py', 'bin/common.py'
+    ) : implementationFingerprint('bin/extract_claims.py', 'bin/common.py')
     def command = extractor == 'neurosymbolic' ? """python '${projectDir}/bin/neurosymbolic_extract_claims.py' \\
       --entities '${entities}' --mentions '${mentions}' --passages '${passages}' \\
       --output claims.jsonl --aggregate-output neurosymbolic_evidence.jsonl \\
@@ -221,7 +225,7 @@ process VALIDATE_NEURAL_CLAIMS {
     path 'neural_claim_validation_audit.jsonl', emit: audit
 
     script:
-    def implementationHash = implementationFingerprint('bin/validate_neural_claims.py')
+    def implementationHash = implementationFingerprint('bin/validate_neural_claims.py', 'bin/common.py')
     """
     # implementation-fingerprint: ${implementationHash}
     python '${projectDir}/bin/validate_neural_claims.py' \\
@@ -250,7 +254,7 @@ process BUILD_KNOWLEDGE_BASE {
     path 'provenance.json', emit: provenance
 
     script:
-    def implementationHash = implementationFingerprint('bin/build_knowledge_base.py')
+    def implementationHash = implementationFingerprint('bin/build_knowledge_base.py', 'bin/common.py')
     """
     # implementation-fingerprint: ${implementationHash}
     python '${projectDir}/bin/build_knowledge_base.py' \\
