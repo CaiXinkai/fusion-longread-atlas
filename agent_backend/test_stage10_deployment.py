@@ -87,6 +87,22 @@ class StageTenDeploymentTests(unittest.TestCase):
         self.assertIn('"status": "passed"', output.getvalue())
         self.assertEqual(observed_timeouts["http://127.0.0.1:18000/api/ready"], 45)
 
+    def test_stack_checker_accepts_configured_loopback_data_api_port(self):
+        def fake_fetch(url, headers=None, timeout=10):
+            if url.endswith("/api/tags"):
+                return {"models": [{"name": "qwen3:4b-instruct"}]}
+            return {"ready": True} if ":18101/" in url else {"status": "ready"}
+
+        environment = {
+            "AGENT_URL": "http://127.0.0.1:18000",
+            "FUSION_DATA_API_URL": "http://127.0.0.1:18101",
+            "OLLAMA_BASE_URL": "http://127.0.0.1:11434",
+            "DATA_API_TOKEN": "test-only",
+        }
+        with patch.dict(os.environ, environment, clear=False), \
+                patch.object(check_private_stack, "fetch_json", side_effect=fake_fetch):
+            self.assertEqual(check_private_stack.main(), 0)
+
     def test_agent_ready_endpoint_reports_dependency_state_without_details(self):
         client = TestClient(app.app)
         with patch.dict(os.environ, {"SKILL_AGENT_ENABLED": "true"}, clear=False), \

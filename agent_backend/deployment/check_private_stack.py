@@ -7,6 +7,8 @@ import sys
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+from local_service_url import validate_loopback_http_url
+
 
 ALLOWED = {
     "agent": {"http://127.0.0.1:18000", "http://localhost:18000"},
@@ -30,7 +32,17 @@ def main() -> int:
         "ollama": os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/"),
     }
     for name, base in bases.items():
-        if base not in ALLOWED[name]:
+        try:
+            # Data-API port is locally configurable (the current private
+            # deployment uses 18101); unlike agent/Ollama it must not be
+            # restricted to the historical default port 18100.
+            allowed = (
+                validate_loopback_http_url(base, "Data API")
+                if name == "data_api" else base in ALLOWED[name]
+            )
+        except ValueError:
+            allowed = False
+        if not allowed:
             print(json.dumps({"status": "failed", "service": name, "reason": "non_loopback_url"}))
             return 2
     token = os.getenv("DATA_API_TOKEN", "")
