@@ -2,6 +2,8 @@
 *
 !.gitignore
 !README.md
+!PROJECT_MEMORY.md
+!MODULES.md
 !.github/
 !.github/**
 !docs/

@@ -1,0 +1,22 @@
+# 私有部署与缓存生命周期模块
+
+## 输入
+
+- 私有环境变量、经验证的发布数据库、用户级 systemd 服务定义及可选的本地缓存路径。
+
+## 工具与计算逻辑
+
+- `install_user_services.sh` 安装用户服务；`rebuild_local_core_snapshot.sh` 和 `rebuild_semantic_cache.sh` 构建 `/dev/shm` 只读缓存。
+- `update_database_snapshot.sh` 使用可回滚步骤切换数据库；`check_private_stack.py` 对 Data API、Agent、缓存与依赖做健康检查。
+
+## 输出
+
+- loopback 私有服务、带状态源的健康检查、版本一致的 local core snapshot/semantic cache 及每日文献 timer。
+
+## 成立原则与过滤条件
+
+1. **私有默认**：服务仅监听 loopback，外部访问依赖用户自行建立的 SSH 隧道或受管反向代理。
+2. **原子切换**：新快照完成校验后才替换；失败保留旧可用版本。
+3. **缓存随版本失效**：核心库换版时必须重建/失效语义缓存，服务健康信息应暴露其数据源。
+4. **凭据隔离**：密钥放私有环境文件，禁止写入仓库或日志。
+5. **不触碰 Pages**：不启用、不修改 GitHub Pages 配置或部署。
