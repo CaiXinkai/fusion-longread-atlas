@@ -187,7 +187,7 @@ while [[ $# -gt 0 ]]; do
         --vis) run_vis=1; shift ;;
         --quiet) quiet=1; shift ;;
         --rerun-complete) rerun_complete=1; shift ;;
-        --cleanup) no_cleanup=0; shift ;;
+        --cleanup) no_cleanup=0; keep_ctat_workdir=0; keep_ctat_intermediates=0; shift ;;
         --keep-ctat-workdir) keep_ctat_workdir=1; shift ;;
         --keep-ctat-intermediates) keep_ctat_intermediates=1; shift ;;
         --no-cleanup) no_cleanup=1; shift ;;
