@@ -34,9 +34,11 @@ Common optional:
                              Note: --vis can fail in CTAT's visualization-only step for some reports.
   --quiet                    Print only pipeline step messages to terminal; keep full command output in logs.
   --rerun-complete           Re-run samples even if core outputs already exist.
-  --keep-ctat-workdir        Keep CTAT_LR work directory after collecting core outputs.
-  --keep-ctat-intermediates  Keep CTAT fusion_intermediates_dir and checkpoint directories.
-  --no-cleanup               Do not delete any generated intermediate files.
+  --cleanup                  Explicitly enable legacy cleanup after core-output collection.
+                             By default, all CTAT outputs and intermediates are retained.
+  --keep-ctat-workdir        Backward-compatible no-op under the default retention policy.
+  --keep-ctat-intermediates  Backward-compatible no-op under the default retention policy.
+  --no-cleanup               Backward-compatible no-op; retention is the default.
 
 Examples:
   bash run_ctat_lr_fusion_isoform_database_cleanup.sh \
@@ -161,9 +163,13 @@ min_mapped_reads=100
 run_vis=0
 quiet=0
 rerun_complete=0
-keep_ctat_workdir=0
-keep_ctat_intermediates=0
-no_cleanup=0
+# CTAT intermediates retain the sole read-to-breakpoint provenance mapping
+# (especially LR_accessions and the candidate-read FASTA).  They are required
+# for later reconstruction of mature, read-supported fusion RNA sequences and
+# must never be removed implicitly.
+keep_ctat_workdir=1
+keep_ctat_intermediates=1
+no_cleanup=1
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -181,6 +187,7 @@ while [[ $# -gt 0 ]]; do
         --vis) run_vis=1; shift ;;
         --quiet) quiet=1; shift ;;
         --rerun-complete) rerun_complete=1; shift ;;
+        --cleanup) no_cleanup=0; shift ;;
         --keep-ctat-workdir) keep_ctat_workdir=1; shift ;;
         --keep-ctat-intermediates) keep_ctat_intermediates=1; shift ;;
         --no-cleanup) no_cleanup=1; shift ;;
@@ -344,7 +351,7 @@ for bam in "${bams[@]}"; do
                 safe_rm_path "$sample_out" "$ctat_out/__mm2_prep_chkpts"
             fi
         else
-            log "Cleanup disabled by --no-cleanup"
+            log "Retention policy active: preserving CTAT work directory, fusion intermediates, checkpoints, and logs"
         fi
 
         log "Done: $sample"
