@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT / "agent_backend"))
 
 from skill_llm import DeepSeekClient, OllamaClient  # noqa: E402
 
-from common import read_jsonl, stable_id, write_jsonl  # noqa: E402
+from common import deduplicate_claims, read_jsonl, stable_id, write_jsonl  # noqa: E402
 from neurosymbolic_evidence import (  # noqa: E402
     NeuralAssertion,
     NeuralSymbolicExtractor,
@@ -173,8 +173,11 @@ def main() -> int:
         assertions.extend(extracted)
         claims.extend(assertion_to_claim_row(item, subject=subject, passage=passage) for item in extracted)
 
-    unique_claims = {str(row["claim_id"]): row for row in claims}
-    write_jsonl(args.output, unique_claims.values())
+    # A neural model can see the same source sentence through multiple
+    # normalized mentions.  Deduplicate semantic claims before validation,
+    # rather than treating distinct extraction event IDs as distinct evidence.
+    unique_claims = deduplicate_claims(claims)
+    write_jsonl(args.output, unique_claims)
     write_jsonl(args.aggregate_output, aggregate_assertions(assertions))
     print(
         f"neural_claims={len(unique_claims)} assertions={len(assertions)} "

@@ -55,6 +55,23 @@ class NeuralSymbolicClaimAdapterTests(unittest.TestCase):
         pairs = MODULE.candidate_passages(mentions, passages, maximum_per_article=2)
         self.assertEqual(len(pairs), 2)
 
+    def test_duplicate_neural_claims_are_collapsed_by_source_grounded_meaning(self):
+        base = {
+            "claim_id": "neural-claim:first", "article_id": "article:1",
+            "subject_id": "SRF--FOXO1", "predicate": "ASSOCIATED_WITH_FUNCTION",
+            "polarity": "AFFIRMED", "certainty": "HIGH",
+            "discourse_role": "AUTHOR_RESULT",
+            "evidence_sentence": "SRF::FOXO1 acted as a transcription factor.",
+            "extractor_confidence": 0.80,
+        }
+        duplicate = {
+            **base, "claim_id": "neural-claim:second", "subject_id": "SRF|FOXO1",
+            "extractor_confidence": 0.95,
+        }
+        rows = MODULE.deduplicate_claims([base, duplicate])
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["claim_id"], "neural-claim:second")
+
 
 if __name__ == "__main__":
     unittest.main()

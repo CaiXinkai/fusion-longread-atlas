@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import tempfile
 import time
 import urllib.error
@@ -73,6 +74,48 @@ def write_jsonl(path: Path, rows: Iterable[dict[str, Any]]) -> None:
     finally:
         if temporary_name:
             Path(temporary_name).unlink(missing_ok=True)
+
+
+def claim_dedup_key(claim: dict[str, Any]) -> tuple[str, ...]:
+    """Return the validator-aligned semantic identity of a literature claim.
+
+    Claim IDs identify extraction events.  They cannot prevent a model from
+    emitting the same source-grounded assertion more than once from duplicate
+    mentions or passages, so the knowledge-base contract deduplicates on the
+    fields that define a claim's scientific meaning.
+    """
+    sentence = re.sub(r"\s+", " ", str(claim.get("evidence_sentence") or "")).strip().casefold()
+    subject = str(claim.get("subject_id") or "").replace("--", "|").upper()
+    return (
+        str(claim.get("article_id") or ""), subject,
+        str(claim.get("predicate") or ""), str(claim.get("polarity") or ""),
+        str(claim.get("certainty") or ""), str(claim.get("discourse_role") or ""), sentence,
+    )
+
+
+def claim_confidence(claim: dict[str, Any]) -> float:
+    """Use the greatest available automatic confidence for deterministic ties."""
+    for field in ("extractor_confidence", "neural_confidence"):
+        try:
+            return float(claim.get(field) or 0)
+        except (TypeError, ValueError):
+            continue
+    return 0.0
+
+
+def deduplicate_claims(claims: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Keep the highest-confidence copy of each source-grounded claim.
+
+    Equal-confidence records retain first-seen order, making the output stable
+    and preserving the earliest source location as the canonical record.
+    """
+    unique: dict[tuple[str, ...], dict[str, Any]] = {}
+    for claim in claims:
+        key = claim_dedup_key(claim)
+        current = unique.get(key)
+        if current is None or claim_confidence(claim) > claim_confidence(current):
+            unique[key] = claim
+    return list(unique.values())
 
 
 def request(url: str, email: str = "", accept: str = "application/json", retries: int = 4) -> tuple[bytes, dict[str, str]]:

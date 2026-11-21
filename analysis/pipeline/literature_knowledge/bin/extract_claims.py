@@ -11,7 +11,7 @@ import argparse
 import re
 from pathlib import Path
 
-from common import read_jsonl, stable_id, write_jsonl
+from common import deduplicate_claims, read_jsonl, stable_id, write_jsonl
 
 
 NEGATION = re.compile(r"\b(no|not|neither|without|negative for|failed to detect|absence of)\b", re.I)
@@ -30,27 +30,6 @@ CELL_MODEL = re.compile(
     r"\b(cell[- ]line|cultured cells?|in vitro|K562|HEK[- ]?293T?|Ba/F3|NIH[- ]?3T3|HeLa|Jurkat)\b", re.I
 )
 ANIMAL_MODEL = re.compile(r"\b(mouse|mice|xenograft|murine|animal model)\b", re.I)
-
-
-def claim_dedup_key(claim: dict) -> tuple[str, ...]:
-    sentence = re.sub(r"\s+", " ", str(claim.get("evidence_sentence") or "")).strip().casefold()
-    subject = str(claim.get("subject_id") or "").replace("--", "|").upper()
-    return (
-        str(claim.get("article_id") or ""), subject,
-        str(claim.get("predicate") or ""), str(claim.get("polarity") or ""),
-        str(claim.get("certainty") or ""), str(claim.get("discourse_role") or ""), sentence,
-    )
-
-
-def deduplicate_claims(claims: list[dict]) -> list[dict]:
-    """Keep one source-grounded Claim per article, subject, role and sentence."""
-    unique: dict[tuple[str, ...], dict] = {}
-    for claim in claims:
-        key = claim_dedup_key(claim)
-        existing = unique.get(key)
-        if existing is None or float(claim.get("extractor_confidence") or 0) > float(existing.get("extractor_confidence") or 0):
-            unique[key] = claim
-    return list(unique.values())
 
 
 def classify(sentence: str, section_type: str = "OTHER") -> tuple[str, str, str, str, str]:

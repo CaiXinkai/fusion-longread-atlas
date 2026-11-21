@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import read_jsonl, sha256_file, stable_id, utc_now
+from common import deduplicate_claims, read_jsonl, sha256_file, stable_id, utc_now
 
 SCHEMA = """
 PRAGMA foreign_keys=ON;
@@ -103,6 +103,9 @@ def main() -> int:
         passage_id = claim.get("passage_id")
         if passage_id in passage_aliases:
             claim["passage_id"] = passage_aliases[passage_id]
+    # Defence in depth: every claim extractor must satisfy the same semantic
+    # uniqueness contract before records are written to the knowledge base.
+    claims = deduplicate_claims(claims)
     db = sqlite3.connect(args.database)
     try:
         db.executescript(SCHEMA)
