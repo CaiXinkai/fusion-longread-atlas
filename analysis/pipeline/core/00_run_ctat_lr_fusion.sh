@@ -23,7 +23,7 @@ Required:
 Common optional:
   --ctat-genome-lib DIR      Default: $CTAT_GENOME_LIB
   --threads N                Default: 32
-  --scripts-dir DIR          Default: /data3/fu_iso/output
+  --scripts-dir DIR          Default: directory containing this runner.
   --min-nr-support N         Default: 1
   --high-conf-support N      Default: 2
   --id-prefix PREFIX         Default: CTATLRF
@@ -153,7 +153,7 @@ bam_patterns=()
 outdir=""
 ctat_genome_lib="${CTAT_GENOME_LIB:-}"
 threads=32
-scripts_dir="/data3/fu_iso/output"
+scripts_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 min_nr_support=1
 high_conf_support=2
 id_prefix="CTATLRF"
