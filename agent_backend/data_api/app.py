@@ -618,6 +618,74 @@ def create_app(
             ],
         )
 
+    @application.get("/api/v1/literature-catalog/fusions")
+    def literature_fusion_catalog(
+        query: str = Query(default="", max_length=120),
+        cancer: str = Query(default="", max_length=120),
+        pathway: str = Query(default="", max_length=120),
+        drug: str = Query(default="", max_length=120),
+        limit: int = Query(default=50, ge=1, le=100),
+        offset: int = Query(default=0, ge=0, le=10_000),
+        _: None = Depends(authorize),
+    ) -> dict[str, Any]:
+        """Browse normalized fusion entities collected from the literature graph.
+
+        This catalogue intentionally does not join Atlas samples, breakpoints or
+        isoforms.  Its fields are derived only from the source-grounded
+        literature graph and preserve the literature/Atlas boundary.
+        """
+        retriever = application.state.rag_retriever
+        if retriever is None:
+            raise HTTPException(status_code=503, detail="Literature knowledge graph is not configured")
+        try:
+            result = retriever.literature_fusions(query, cancer, pathway, drug, limit, offset)
+        except RAGConfigurationError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        except Exception as exc:
+            LOGGER.warning("literature_fusion_catalog_failed error=%s", type(exc).__name__)
+            raise HTTPException(status_code=503, detail="Literature knowledge graph is unavailable") from exc
+        with repo.connect() as db:
+            release = repo.release(db)
+        return envelope(
+            result, release, entity_level="literature_fusion",
+            workflow="bounded_literature_catalog",
+            evidence_limits=[
+                "This catalogue is literature-derived and does not represent long-read Atlas observations.",
+                "Only non-audit, source-grounded claims contribute cancer, pathway and drug summaries.",
+                "A pathway or drug association is evidence metadata, not a clinical recommendation or causal conclusion.",
+            ],
+        )
+
+    @application.get("/api/v1/literature-catalog/fusions/{gene_pair_id:path}")
+    def literature_fusion_profile(
+        gene_pair_id: str,
+        _: None = Depends(authorize),
+    ) -> dict[str, Any]:
+        """Return evidence and articles for one normalized literature fusion."""
+        retriever = application.state.rag_retriever
+        if retriever is None:
+            raise HTTPException(status_code=503, detail="Literature knowledge graph is not configured")
+        try:
+            result = retriever.literature_fusion_profile(gene_pair_id)
+        except RAGConfigurationError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        except Exception as exc:
+            LOGGER.warning("literature_fusion_profile_failed error=%s", type(exc).__name__)
+            raise HTTPException(status_code=503, detail="Literature knowledge graph is unavailable") from exc
+        if result is None:
+            raise HTTPException(status_code=404, detail="Literature fusion not found")
+        with repo.connect() as db:
+            release = repo.release(db)
+        return envelope(
+            result, release, entity_level="literature_fusion",
+            workflow="bounded_literature_catalog",
+            evidence_limits=[
+                "Claims remain linked to their source articles and should be read in the returned evidence context.",
+                "AUDIT_ONLY claims are not displayed as catalogue evidence.",
+                "This literature profile is separate from the long-read Atlas and makes no claim of Atlas collection.",
+            ],
+        )
+
     @application.get("/api/v1/literature/latest-fusion-event")
     def latest_literature_fusion_event(_: None = Depends(authorize)) -> dict[str, Any]:
         """Return the newest relevant daily record containing an explicit fusion gene pair.

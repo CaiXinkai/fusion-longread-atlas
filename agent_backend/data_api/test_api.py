@@ -35,6 +35,50 @@ class ReadOnlyDataApiTests(unittest.TestCase):
     def headers(self):
         return {"X-Internal-Token": "test-secret"}
 
+    def test_literature_catalog_is_separate_from_atlas_and_preserves_profile_sources(self):
+        class CatalogueRetriever:
+            def literature_fusions(self, query, cancer, pathway, drug, limit, offset):
+                self.filters = (query, cancer, pathway, drug, limit, offset)
+                return {
+                    "total": 1,
+                    "fusions": [{
+                        "gene_pair_id": "PTPRK|RSPO3", "fusion_name": "PTPRK--RSPO3",
+                        "article_count": 1, "evidence_count": 2,
+                        "cancers": ["small intestinal adenocarcinoma"],
+                        "pathways": ["Wnt/beta-catenin"], "drugs": ["Wnt-targeted therapies"],
+                    }],
+                    "scope": {"limit": limit, "offset": offset, "returned": 1},
+                }
+
+            def literature_fusion_profile(self, gene_pair_id):
+                if gene_pair_id != "PTPRK|RSPO3":
+                    return None
+                return {
+                    "fusion": {"gene_pair_id": gene_pair_id, "fusion_name": "PTPRK--RSPO3"},
+                    "summary": {"article_count": 1, "evidence_count": 2,
+                                "cancers": ["small intestinal adenocarcinoma"],
+                                "pathways": ["Wnt/beta-catenin"], "drugs": ["Wnt-targeted therapies"]},
+                    "claims": [{"claim_id": "claim-1", "predicate": "ASSOCIATED_WITH_PATHWAY",
+                                "object_text": "Wnt/beta-catenin", "doi_url": "https://doi.org/10.example/test"}],
+                    "articles": [{"article_id": "pmid:1", "title": "Source article",
+                                  "doi_url": "https://doi.org/10.example/test"}],
+                }
+
+        retriever = CatalogueRetriever()
+        client = TestClient(create_app(self.repository, internal_token="test-secret", rag_retriever=retriever))
+        listing = client.get(
+            "/api/v1/literature-catalog/fusions?query=PTPRK&pathway=Wnt&limit=10",
+            headers=self.headers(),
+        )
+        self.assertEqual(listing.status_code, 200)
+        payload = listing.json()["data"]
+        self.assertEqual(payload["fusions"][0]["gene_pair_id"], "PTPRK|RSPO3")
+        self.assertNotIn("breakpoint", str(payload).lower())
+        self.assertEqual(retriever.filters, ("PTPRK", "", "Wnt", "", 10, 0))
+        profile = client.get("/api/v1/literature-catalog/fusions/PTPRK%7CRSPO3", headers=self.headers())
+        self.assertEqual(profile.status_code, 200)
+        self.assertEqual(profile.json()["data"]["articles"][0]["doi_url"], "https://doi.org/10.example/test")
+
     def test_health_does_not_disclose_database_path(self):
         response = self.client.get("/api/health")
         self.assertEqual(response.status_code, 200)

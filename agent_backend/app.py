@@ -11,7 +11,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -599,6 +599,53 @@ def fetch_literature_corpus_metrics() -> dict[str, Any] | None:
         return None
     data = payload.get("data") if isinstance(payload, dict) else None
     return data if isinstance(data, dict) else None
+
+
+def fetch_literature_catalog(path: str) -> dict[str, Any]:
+    """Proxy the internal literature graph without disclosing its credentials.
+
+    The browser may only call this narrow public facade; the Neo4j endpoint and
+    the Data API token remain loopback-only service configuration.
+    """
+    base_url = validate_loopback_http_url(
+        os.getenv("FUSION_DATA_API_URL", "http://127.0.0.1:18100"), "Data API",
+    )
+    headers = {"X-Internal-Token": os.environ["DATA_API_TOKEN"]} if os.getenv("DATA_API_TOKEN") else {}
+    try:
+        with urlopen(Request(f"{base_url}{path}", headers=headers, method="GET"), timeout=20) as response:
+            payload = json.load(response)
+    except HTTPError as exc:
+        if exc.code == 404:
+            raise HTTPException(status_code=404, detail="Literature fusion was not found") from exc
+        raise HTTPException(status_code=503, detail="Literature knowledge graph is unavailable") from exc
+    except (URLError, OSError, ValueError) as exc:
+        raise HTTPException(status_code=503, detail="Literature knowledge graph is unavailable") from exc
+    data = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=503, detail="Literature knowledge graph returned an invalid response")
+    return data
+
+
+@app.get("/api/literature-fusions")
+def literature_fusions(
+    query: str = Query(default="", max_length=120),
+    cancer: str = Query(default="", max_length=120),
+    pathway: str = Query(default="", max_length=120),
+    drug: str = Query(default="", max_length=120),
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0, le=10_000),
+) -> dict[str, Any]:
+    params = {
+        "query": query, "cancer": cancer, "pathway": pathway, "drug": drug,
+        "limit": str(limit), "offset": str(offset),
+    }
+    encoded = "&".join(f"{quote(key)}={quote(value)}" for key, value in params.items() if value != "")
+    return fetch_literature_catalog(f"/api/v1/literature-catalog/fusions?{encoded}")
+
+
+@app.get("/api/literature-fusions/{gene_pair_id}")
+def literature_fusion_profile(gene_pair_id: str) -> dict[str, Any]:
+    return fetch_literature_catalog(f"/api/v1/literature-catalog/fusions/{quote(gene_pair_id, safe='|')}")
 
 @app.get("/api/daily-literature")
 def daily_literature(limit: int = 12, offset: int = 0) -> dict[str, Any]:

@@ -197,3 +197,145 @@ class Neo4jRAGRetriever:
                           "index_scan_limit_per_retriever": index_limit,
                           "fusion_method": "reciprocal_rank_fusion", "graph_expansion": "article_entities_and_claims"}}
 
+    @staticmethod
+    def _literature_fusion_id(value: str) -> str:
+        """Normalize an exported fusion identifier without changing its direction."""
+        return str(value or "").strip().upper().replace("--", "|").replace("::", "|")
+
+    def literature_fusions(
+        self,
+        query: str = "",
+        cancer: str = "",
+        pathway: str = "",
+        drug: str = "",
+        limit: int = 50,
+        offset: int = 0,
+    ) -> dict[str, Any]:
+        """List literature-derived fusion entities through a fixed, bounded query.
+
+        This is deliberately a catalogue query rather than general Cypher access.
+        Only source-grounded claims outside the audit layer contribute to the
+        displayed disease/pathway/drug summaries.
+        """
+        filters = {
+            "query": str(query or "").strip().lower(),
+            "cancer": str(cancer or "").strip().lower(),
+            "pathway": str(pathway or "").strip().lower(),
+            "drug": str(drug or "").strip().lower(),
+            "limit": max(1, min(int(limit), 100)),
+            "offset": max(0, min(int(offset), 10_000)),
+        }
+        catalogue_query = """
+        MATCH (e:Entity {entity_type:'fusion'})
+        OPTIONAL MATCH (a:Article)-[:MENTIONS]->(e)
+        OPTIONAL MATCH (:Article)-[:ASSERTS]->(c:Claim)-[:ABOUT]->(e)
+        WITH e, collect(DISTINCT a.canonical_id) AS article_ids,
+          [item IN collect(c) WHERE item IS NOT NULL AND coalesce(item.graph_layer, '') <> 'AUDIT_ONLY'] AS claims
+        WITH e, article_ids, claims,
+          [item IN claims WHERE item.cancer_type IS NOT NULL | item.cancer_type] +
+          [item IN claims WHERE item.predicate = 'DETECTED_IN' AND item.object_text IS NOT NULL | item.object_text] AS cancer_values,
+          [item IN claims WHERE item.predicate = 'ASSOCIATED_WITH_PATHWAY' AND item.object_text IS NOT NULL | item.object_text] AS pathway_values,
+          [item IN claims WHERE item.predicate = 'ASSOCIATED_WITH_DRUG_RESPONSE' AND item.object_text IS NOT NULL | item.object_text] AS drug_values
+        WITH e, article_ids, claims,
+          reduce(values=[], item IN cancer_values |
+            CASE WHEN trim(toString(item))='' OR item IN values THEN values ELSE values + item END) AS cancers,
+          reduce(values=[], item IN pathway_values |
+            CASE WHEN trim(toString(item))='' OR item IN values THEN values ELSE values + item END) AS pathways,
+          reduce(values=[], item IN drug_values |
+            CASE WHEN trim(toString(item))='' OR item IN values THEN values ELSE values + item END) AS drugs
+        WHERE ($query = '' OR toLower(coalesce(e.label, '')) CONTAINS $query OR toLower(coalesce(e.normalized_id, '')) CONTAINS $query)
+          AND ($cancer = '' OR any(value IN cancers WHERE toLower(toString(value)) CONTAINS $cancer))
+          AND ($pathway = '' OR any(value IN pathways WHERE toLower(toString(value)) CONTAINS $pathway))
+          AND ($drug = '' OR any(value IN drugs WHERE toLower(toString(value)) CONTAINS $drug))
+        RETURN e.entity_id AS entity_id, e.label AS fusion_name, e.normalized_id AS normalized_id,
+          size(article_ids) AS article_count, size(claims) AS evidence_count,
+          cancers[0..12] AS cancers, pathways[0..12] AS pathways, drugs[0..12] AS drugs
+        ORDER BY article_count DESC, evidence_count DESC, fusion_name ASC
+        SKIP $offset LIMIT $limit
+        """
+        count_query = """
+        MATCH (e:Entity {entity_type:'fusion'})
+        OPTIONAL MATCH (:Article)-[:ASSERTS]->(c:Claim)-[:ABOUT]->(e)
+        WITH e, [item IN collect(c) WHERE item IS NOT NULL AND coalesce(item.graph_layer, '') <> 'AUDIT_ONLY'] AS claims
+        WITH e, claims,
+          [item IN claims WHERE item.cancer_type IS NOT NULL | item.cancer_type] +
+          [item IN claims WHERE item.predicate = 'DETECTED_IN' AND item.object_text IS NOT NULL | item.object_text] AS cancer_values,
+          [item IN claims WHERE item.predicate = 'ASSOCIATED_WITH_PATHWAY' AND item.object_text IS NOT NULL | item.object_text] AS pathway_values,
+          [item IN claims WHERE item.predicate = 'ASSOCIATED_WITH_DRUG_RESPONSE' AND item.object_text IS NOT NULL | item.object_text] AS drug_values
+        WITH e, claims,
+          reduce(values=[], item IN cancer_values |
+            CASE WHEN trim(toString(item))='' OR item IN values THEN values ELSE values + item END) AS cancers,
+          reduce(values=[], item IN pathway_values |
+            CASE WHEN trim(toString(item))='' OR item IN values THEN values ELSE values + item END) AS pathways,
+          reduce(values=[], item IN drug_values |
+            CASE WHEN trim(toString(item))='' OR item IN values THEN values ELSE values + item END) AS drugs
+        WHERE ($query = '' OR toLower(coalesce(e.label, '')) CONTAINS $query OR toLower(coalesce(e.normalized_id, '')) CONTAINS $query)
+          AND ($cancer = '' OR any(value IN cancers WHERE toLower(toString(value)) CONTAINS $cancer))
+          AND ($pathway = '' OR any(value IN pathways WHERE toLower(toString(value)) CONTAINS $pathway))
+          AND ($drug = '' OR any(value IN drugs WHERE toLower(toString(value)) CONTAINS $drug))
+        RETURN count(e) AS total
+        """
+        with self.driver.session(database=self.database, default_access_mode="READ") as session:
+            rows = [record.data() for record in session.run(catalogue_query, **filters)]
+            total = int(session.run(count_query, **filters).single()["total"])
+        for row in rows:
+            row["gene_pair_id"] = self._literature_fusion_id(row.get("normalized_id") or row.get("fusion_name"))
+        return {
+            "fusions": rows,
+            "total": total,
+            "scope": {"limit": filters["limit"], "offset": filters["offset"], "returned": len(rows)},
+        }
+
+    def literature_fusion_profile(self, gene_pair_id: str) -> dict[str, Any] | None:
+        """Return one literature-only fusion profile with source provenance."""
+        normalized_id = self._literature_fusion_id(gene_pair_id)
+        entity_query = """
+        MATCH (e:Entity {entity_type:'fusion'})
+        WHERE replace(replace(toUpper(coalesce(e.normalized_id, e.label)), '--', '|'), '::', '|') = $gene_pair_id
+        RETURN e.entity_id AS entity_id, e.label AS fusion_name, e.normalized_id AS normalized_id
+        LIMIT 1
+        """
+        claims_query = """
+        MATCH (a:Article)-[:ASSERTS]->(c:Claim)-[:ABOUT]->(e:Entity {entity_id:$entity_id})
+        WHERE coalesce(c.graph_layer, '') <> 'AUDIT_ONLY'
+        RETURN c.claim_id AS claim_id, c.predicate AS predicate, c.object_text AS object_text,
+          c.cancer_type AS cancer_type, c.evidence_type AS evidence_type, c.polarity AS polarity,
+          c.assertion_status AS assertion_status, c.graph_layer AS graph_layer,
+          c.evidence_sentence AS evidence_sentence, c.evidence_paragraph AS evidence_paragraph,
+          c.study_design AS study_design, c.outcome AS outcome,
+          a.canonical_id AS article_id, a.title AS title, a.doi AS doi, a.pmid AS pmid,
+          a.journal AS journal, a.publication_date AS publication_date
+        ORDER BY coalesce(a.publication_date, '') DESC, c.claim_id ASC LIMIT 100
+        """
+        articles_query = """
+        MATCH (a:Article)-[:MENTIONS]->(e:Entity {entity_id:$entity_id})
+        OPTIONAL MATCH (a)-[:ASSERTS]->(c:Claim)-[:ABOUT]->(e)
+        WITH a, count(DISTINCT CASE WHEN coalesce(c.graph_layer, '') <> 'AUDIT_ONLY' THEN c END) AS evidence_count
+        RETURN a.canonical_id AS article_id, a.title AS title, a.doi AS doi, a.pmid AS pmid,
+          a.journal AS journal, a.publication_date AS publication_date, evidence_count
+        ORDER BY coalesce(a.publication_date, '') DESC, article_id ASC LIMIT 100
+        """
+        with self.driver.session(database=self.database, default_access_mode="READ") as session:
+            entity_record = session.run(entity_query, gene_pair_id=normalized_id).single()
+            if entity_record is None:
+                return None
+            entity = entity_record.data()
+            claims = [record.data() for record in session.run(claims_query, entity_id=entity["entity_id"])]
+            articles = [record.data() for record in session.run(articles_query, entity_id=entity["entity_id"])]
+        for collection in (claims, articles):
+            for item in collection:
+                item["doi_url"] = f"https://doi.org/{item['doi']}" if item.get("doi") else None
+                item["pubmed_url"] = f"https://pubmed.ncbi.nlm.nih.gov/{item['pmid']}/" if item.get("pmid") else None
+        return {
+            "fusion": {**entity, "gene_pair_id": normalized_id},
+            "claims": claims,
+            "articles": articles,
+            "summary": {
+                "article_count": len(articles),
+                "evidence_count": len(claims),
+                "cancers": sorted({str(item.get("cancer_type") or item.get("object_text")) for item in claims if item.get("cancer_type") or (item.get("predicate") == "DETECTED_IN" and item.get("object_text"))}),
+                "pathways": sorted({str(item["object_text"]) for item in claims if item.get("predicate") == "ASSOCIATED_WITH_PATHWAY" and item.get("object_text")}),
+                "drugs": sorted({str(item["object_text"]) for item in claims if item.get("predicate") == "ASSOCIATED_WITH_DRUG_RESPONSE" and item.get("object_text")}),
+            },
+        }
+
