@@ -6,8 +6,8 @@
   <meta name="description" content="Search source-grounded fusion literature evidence">
   <title>Literature knowledge · Pan-Cancer Fusion RNA Isoform Atlas</title>
   <link rel="icon" href="database-icon.svg?v=20261005-logo2" type="image/svg+xml">
-  <link rel="stylesheet" href="styles.css?v=20261123-literature-catalog-v1">
-  <link rel="stylesheet" href="frontend-overrides.css?v=20261123-literature-catalog-v1">
+  <link rel="stylesheet" href="styles.css?v=20261123-literature-catalog-v2">
+  <link rel="stylesheet" href="frontend-overrides.css?v=20261123-literature-catalog-v2">
 </head>
 <body data-page="literature">
   <header class="topbar">
@@ -22,28 +22,25 @@
     <section class="page-hero literature-hero">
       <p class="eyebrow" id="literatureEyebrow">LITERATURE FUSION KNOWLEDGE</p>
       <h1 id="literatureTitle">Search fusion evidence collected from publications</h1>
-      <p id="literatureLead">This catalogue is separate from the long-read Atlas. It reports normalized fusion entities, source-grounded cancer, pathway and drug evidence, and the originating papers.</p>
+      <p id="literatureLead">This catalogue is separate from the long-read Atlas. Open a fusion to inspect its source-grounded literature evidence on a dedicated page.</p>
     </section>
     <section class="literature-workspace" aria-labelledby="literatureResultsTitle">
       <div class="literature-boundary" id="literatureBoundary"></div>
       <form id="literatureFilters" class="literature-controls" novalidate>
         <label class="literature-search"><span id="labelFusion">Fusion name</span><input id="literatureQuery" type="search" maxlength="120" placeholder="e.g. EML4--ALK"></label>
         <label><span id="labelCancer">Cancer context</span><input id="literatureCancer" type="search" maxlength="120" placeholder="e.g. lung"></label>
-        <label><span id="labelPathway">Pathway</span><input id="literaturePathway" type="search" maxlength="120" placeholder="e.g. Wnt"></label>
+        <label><span id="labelPathway">Pathway</span><input id="literaturePathway" type="search" maxlength="120" placeholder="e.g. ALK signaling"></label>
         <label><span id="labelDrug">Drug / therapeutic context</span><input id="literatureDrug" type="search" maxlength="120" placeholder="e.g. crizotinib"></label>
         <button id="literatureSearchButton" class="primary-link" type="submit">Search</button>
       </form>
       <p id="literatureStatus" class="muted" aria-live="polite">Loading literature fusion catalogue…</p>
-      <div class="literature-layout">
-        <section class="literature-list-panel" aria-labelledby="literatureResultsTitle">
-          <div class="literature-list-heading"><h2 id="literatureResultsTitle">Literature fusions</h2><span id="literatureResultCount">—</span></div>
-          <div id="literatureRows" class="literature-rows"></div>
-          <div class="pagination"><button id="literaturePrev" type="button">Previous</button><span id="literaturePage">—</span><button id="literatureNext" type="button">Next</button></div>
-        </section>
-        <aside id="literatureDetail" class="literature-detail" aria-live="polite"><p class="empty">Select a fusion to inspect source-grounded literature evidence.</p></aside>
-      </div>
+      <section class="literature-results-panel" aria-labelledby="literatureResultsTitle">
+        <div class="literature-list-heading"><h2 id="literatureResultsTitle">Literature fusions</h2><span id="literatureResultCount">—</span></div>
+        <div id="literatureRows" class="literature-rows"></div>
+        <div class="pagination"><button id="literaturePrev" type="button">Previous</button><span id="literaturePage">—</span><button id="literatureNext" type="button">Next</button></div>
+      </section>
     </section>
   </main>
-  <script src="literature.js?v=20261123-literature-catalog-v1" defer></script>
+  <script src="literature.js?v=20261123-literature-catalog-v2" defer></script>
 </body>
 </html>

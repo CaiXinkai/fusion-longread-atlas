@@ -118,6 +118,14 @@ class Neo4jRAGUnitTests(unittest.TestCase):
         self.assertEqual(calls[0][1]["text_query"], "eml4")
         self.assertNotIn("query", calls[0][1])
 
+    def test_historic_claim_text_contexts_are_literal_and_bounded(self):
+        contexts = Neo4jRAGRetriever._source_text_contexts([
+            "In non-small cell lung cancer, EML4--ALK activates ALK signaling and responded to crizotinib.",
+        ])
+        self.assertIn("non-small cell lung cancer", contexts["cancers"])
+        self.assertIn("ALK signaling", contexts["pathways"])
+        self.assertEqual(contexts["drugs"], ["crizotinib"])
+
 
 if __name__ == "__main__":
     unittest.main()

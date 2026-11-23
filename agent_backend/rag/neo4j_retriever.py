@@ -15,6 +15,30 @@ class RAGConfigurationError(RuntimeError):
     pass
 
 
+# These patterns provide a bounded display fallback for historic rule-derived
+# claims that predate typed cancer/pathway/drug fields.  They only surface a
+# term literally present in source-grounded text; they do not infer a causal
+# relation or a treatment recommendation.
+_CANCER_CONTEXT_PATTERN = re.compile(
+    r"\b(?:(?:non[- ]small[- ]cell|small[- ]cell|metastatic|pediatric)\s+)?"
+    r"(?:lung|breast|colorectal|colon|rectal|ovarian|prostate|gastric|liver|"
+    r"pancreatic|thyroid|renal|kidney|bladder|cervical|endometrial|melanoma|"
+    r"glioblastoma|glioma|leukemia|lymphoma|sarcoma|myeloma|neuroblastoma|"
+    r"head and neck|biliary|cholangiocarcinoma|small intestinal)"
+    r"(?:\s+(?:cancer|carcinoma|adenocarcinoma|sarcoma|leukemia|lymphoma))?\b",
+    re.IGNORECASE,
+)
+_PATHWAY_CONTEXT_PATTERN = re.compile(
+    r"\b(?:[A-Za-z0-9β/+\-]+\s+){0,5}(?:pathway|signaling|cascade)\b", re.IGNORECASE
+)
+_THERAPEUTIC_TERMS = (
+    "crizotinib", "alectinib", "ceritinib", "brigatinib", "lorlatinib",
+    "entrectinib", "repotrectinib", "gilteritinib", "imatinib", "dasatinib",
+    "nilotinib", "osimertinib", "gefitinib", "erlotinib", "pembrolizumab",
+    "nivolumab", "chemotherapy", "radiotherapy",
+)
+
+
 @dataclass(frozen=True)
 class RetrievedPassage:
     passage_id: str
@@ -202,6 +226,48 @@ class Neo4jRAGRetriever:
         """Normalize an exported fusion identifier without changing its direction."""
         return str(value or "").strip().upper().replace("--", "|").replace("::", "|")
 
+    @staticmethod
+    def _distinct_text(values: list[Any], limit: int = 12) -> list[str]:
+        seen: set[str] = set()
+        result: list[str] = []
+        for value in values:
+            text = re.sub(r"\s+", " ", str(value or "")).strip()
+            if not text or text.casefold() in seen:
+                continue
+            seen.add(text.casefold())
+            result.append(text)
+            if len(result) >= limit:
+                break
+        return result
+
+    @classmethod
+    def _source_text_contexts(cls, texts: list[Any]) -> dict[str, list[str]]:
+        """Extract bounded, literal context labels from cited source text.
+
+        This is only a compatibility layer for older untyped claims.  New
+        neural-symbolic claims keep their typed fields and take precedence.
+        """
+        joined = "\n".join(str(text or "") for text in texts)
+        cancers = cls._distinct_text(_CANCER_CONTEXT_PATTERN.findall(joined))
+        pathway_matches = []
+        for match in _PATHWAY_CONTEXT_PATTERN.finditer(joined):
+            label = re.sub(r"^.*\b(?:activate|activates|activated|inhibit|inhibits|inhibited|drive|drives|driven|mediate|mediates|mediated|regulate|regulates|regulated)\s+", "", match.group(0), flags=re.IGNORECASE)
+            pathway_matches.append(re.sub(r"^(?:the|a|an)\s+", "", label, flags=re.IGNORECASE))
+        pathways = cls._distinct_text(pathway_matches)
+        lower = joined.casefold()
+        drugs = [term for term in _THERAPEUTIC_TERMS if re.search(rf"\b{re.escape(term)}\b", lower)]
+        return {
+            "cancers": cancers,
+            "pathways": pathways,
+            "drugs": cls._distinct_text(drugs),
+        }
+
+    @classmethod
+    def _merge_catalogue_contexts(cls, row: dict[str, Any]) -> None:
+        fallback = cls._source_text_contexts(row.pop("evidence_texts", []) or [])
+        for key in ("cancers", "pathways", "drugs"):
+            row[key] = cls._distinct_text([*(row.get(key) or []), *fallback[key]])
+
     def literature_fusions(
         self,
         query: str = "",
@@ -232,7 +298,7 @@ class Neo4jRAGRetriever:
         OPTIONAL MATCH (a:Article)-[:MENTIONS]->(e)
         OPTIONAL MATCH (:Article)-[:ASSERTS]->(c:Claim)-[:ABOUT]->(e)
         WITH e, collect(DISTINCT a.canonical_id) AS article_ids,
-          [item IN collect(c) WHERE item IS NOT NULL AND coalesce(item.graph_layer, '') <> 'AUDIT_ONLY'] AS claims
+          [item IN collect(DISTINCT c) WHERE item IS NOT NULL AND coalesce(item.graph_layer, '') <> 'AUDIT_ONLY'] AS claims
         WITH e, article_ids, claims,
           [item IN claims WHERE item.cancer_type IS NOT NULL | item.cancer_type] +
           [item IN claims WHERE item.predicate = 'DETECTED_IN' AND item.object_text IS NOT NULL | item.object_text] AS cancer_values,
@@ -251,7 +317,8 @@ class Neo4jRAGRetriever:
           AND ($drug = '' OR any(value IN drugs WHERE toLower(toString(value)) CONTAINS $drug))
         RETURN e.entity_id AS entity_id, e.label AS fusion_name, e.normalized_id AS normalized_id,
           size(article_ids) AS article_count, size(claims) AS evidence_count,
-          cancers[0..12] AS cancers, pathways[0..12] AS pathways, drugs[0..12] AS drugs
+          cancers[0..12] AS cancers, pathways[0..12] AS pathways, drugs[0..12] AS drugs,
+          [item IN claims WHERE item.evidence_sentence IS NOT NULL | item.evidence_sentence][0..80] AS evidence_texts
         ORDER BY article_count DESC, evidence_count DESC, fusion_name ASC
         SKIP $offset LIMIT $limit
         """
@@ -286,6 +353,7 @@ class Neo4jRAGRetriever:
             total = int(total_record["total"] or 0) if total_record is not None else 0
         for row in rows:
             row["gene_pair_id"] = self._literature_fusion_id(row.get("normalized_id") or row.get("fusion_name"))
+            self._merge_catalogue_contexts(row)
         return {
             "fusions": rows,
             "total": total,
@@ -321,6 +389,14 @@ class Neo4jRAGRetriever:
           a.journal AS journal, a.publication_date AS publication_date, evidence_count
         ORDER BY coalesce(a.publication_date, '') DESC, article_id ASC LIMIT 100
         """
+        atlas_query = """
+        MATCH (g:GenePair)
+        WHERE replace(replace(toUpper(g.gene_pair_id), '--', '|'), '::', '|') = $gene_pair_id
+        OPTIONAL MATCH (s:Sample)-[:OBSERVED_GENE_PAIR]->(g)
+        RETURN g.gene_pair_id AS gene_pair_id, g.fusion_name AS fusion_name,
+          count(DISTINCT s) AS observed_sample_count
+        LIMIT 1
+        """
         with self.driver.session(database=self.database, default_access_mode="READ") as session:
             entity_record = session.run(entity_query, gene_pair_id=normalized_id).single()
             if entity_record is None:
@@ -328,20 +404,32 @@ class Neo4jRAGRetriever:
             entity = entity_record.data()
             claims = [record.data() for record in session.run(claims_query, entity_id=entity["entity_id"])]
             articles = [record.data() for record in session.run(articles_query, entity_id=entity["entity_id"])]
+            atlas_record = session.run(atlas_query, gene_pair_id=normalized_id).single()
         for collection in (claims, articles):
             for item in collection:
                 item["doi_url"] = f"https://doi.org/{item['doi']}" if item.get("doi") else None
                 item["pubmed_url"] = f"https://pubmed.ncbi.nlm.nih.gov/{item['pmid']}/" if item.get("pmid") else None
+        typed_context = {
+            "cancers": [item.get("cancer_type") or item.get("object_text") for item in claims
+                        if item.get("cancer_type") or (item.get("predicate") == "DETECTED_IN" and item.get("object_text"))],
+            "pathways": [item.get("object_text") for item in claims
+                         if item.get("predicate") == "ASSOCIATED_WITH_PATHWAY" and item.get("object_text")],
+            "drugs": [item.get("object_text") for item in claims
+                      if item.get("predicate") == "ASSOCIATED_WITH_DRUG_RESPONSE" and item.get("object_text")],
+            "evidence_texts": [item.get("evidence_sentence") for item in claims],
+        }
+        self._merge_catalogue_contexts(typed_context)
         return {
             "fusion": {**entity, "gene_pair_id": normalized_id},
             "claims": claims,
             "articles": articles,
+            "atlas": atlas_record.data() if atlas_record is not None else None,
             "summary": {
                 "article_count": len(articles),
                 "evidence_count": len(claims),
-                "cancers": sorted({str(item.get("cancer_type") or item.get("object_text")) for item in claims if item.get("cancer_type") or (item.get("predicate") == "DETECTED_IN" and item.get("object_text"))}),
-                "pathways": sorted({str(item["object_text"]) for item in claims if item.get("predicate") == "ASSOCIATED_WITH_PATHWAY" and item.get("object_text")}),
-                "drugs": sorted({str(item["object_text"]) for item in claims if item.get("predicate") == "ASSOCIATED_WITH_DRUG_RESPONSE" and item.get("object_text")}),
+                "cancers": typed_context["cancers"],
+                "pathways": typed_context["pathways"],
+                "drugs": typed_context["drugs"],
             },
         }
 
