@@ -218,7 +218,9 @@ class Neo4jRAGRetriever:
         displayed disease/pathway/drug summaries.
         """
         filters = {
-            "query": str(query or "").strip().lower(),
+            # ``Session.run(query, **parameters)`` reserves ``query`` for its
+            # Cypher argument.  Do not use that name for a Cypher parameter.
+            "text_query": str(query or "").strip().lower(),
             "cancer": str(cancer or "").strip().lower(),
             "pathway": str(pathway or "").strip().lower(),
             "drug": str(drug or "").strip().lower(),
@@ -243,7 +245,7 @@ class Neo4jRAGRetriever:
             CASE WHEN trim(toString(item))='' OR item IN values THEN values ELSE values + item END) AS pathways,
           reduce(values=[], item IN drug_values |
             CASE WHEN trim(toString(item))='' OR item IN values THEN values ELSE values + item END) AS drugs
-        WHERE ($query = '' OR toLower(coalesce(e.label, '')) CONTAINS $query OR toLower(coalesce(e.normalized_id, '')) CONTAINS $query)
+        WHERE ($text_query = '' OR toLower(coalesce(e.label, '')) CONTAINS $text_query OR toLower(coalesce(e.normalized_id, '')) CONTAINS $text_query)
           AND ($cancer = '' OR any(value IN cancers WHERE toLower(toString(value)) CONTAINS $cancer))
           AND ($pathway = '' OR any(value IN pathways WHERE toLower(toString(value)) CONTAINS $pathway))
           AND ($drug = '' OR any(value IN drugs WHERE toLower(toString(value)) CONTAINS $drug))
@@ -269,7 +271,7 @@ class Neo4jRAGRetriever:
             CASE WHEN trim(toString(item))='' OR item IN values THEN values ELSE values + item END) AS pathways,
           reduce(values=[], item IN drug_values |
             CASE WHEN trim(toString(item))='' OR item IN values THEN values ELSE values + item END) AS drugs
-        WHERE ($query = '' OR toLower(coalesce(e.label, '')) CONTAINS $query OR toLower(coalesce(e.normalized_id, '')) CONTAINS $query)
+        WHERE ($text_query = '' OR toLower(coalesce(e.label, '')) CONTAINS $text_query OR toLower(coalesce(e.normalized_id, '')) CONTAINS $text_query)
           AND ($cancer = '' OR any(value IN cancers WHERE toLower(toString(value)) CONTAINS $cancer))
           AND ($pathway = '' OR any(value IN pathways WHERE toLower(toString(value)) CONTAINS $pathway))
           AND ($drug = '' OR any(value IN drugs WHERE toLower(toString(value)) CONTAINS $drug))

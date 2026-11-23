@@ -75,6 +75,49 @@ class Neo4jRAGUnitTests(unittest.TestCase):
         self.assertGreater(calls[1][1]["index_limit"], calls[1][1]["limit"])
         self.assertIn("MAPS_TO_ATLAS", calls[1][0])
 
+    def test_literature_catalog_parameter_does_not_collide_with_driver_query_argument(self):
+        calls = []
+
+        class Result(list):
+            def single(self):
+                return self[0] if self else None
+
+        class Record(dict):
+            def data(self):
+                return dict(self)
+
+        class Session:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return None
+
+            def run(self, query, **parameters):
+                calls.append((query, parameters))
+                if "RETURN count(e) AS total" in query:
+                    return Result([Record(total=1)])
+                return Result([Record(
+                    entity_id="fusion:eml4-alk", fusion_name="EML4--ALK",
+                    normalized_id="EML4|ALK", article_count=1, evidence_count=1,
+                    cancers=[], pathways=[], drugs=[],
+                )])
+
+        class Driver:
+            def session(self, **_):
+                return Session()
+
+        retriever = Neo4jRAGRetriever.__new__(Neo4jRAGRetriever)
+        retriever.driver = Driver()
+        retriever.database = "neo4j"
+
+        result = retriever.literature_fusions(query="EML4", limit=3)
+
+        self.assertEqual(result["total"], 1)
+        self.assertEqual(result["fusions"][0]["gene_pair_id"], "EML4|ALK")
+        self.assertEqual(calls[0][1]["text_query"], "eml4")
+        self.assertNotIn("query", calls[0][1])
+
 
 if __name__ == "__main__":
     unittest.main()
