@@ -662,6 +662,11 @@ def create_app(
     @application.get("/api/v1/literature-catalog/fusions/{gene_pair_id:path}")
     def literature_fusion_profile(
         gene_pair_id: str,
+        claim_query: str = Query(default="", max_length=160),
+        claim_limit: int = Query(default=10, ge=1, le=50),
+        claim_offset: int = Query(default=0, ge=0, le=100_000),
+        article_limit: int = Query(default=10, ge=1, le=50),
+        article_offset: int = Query(default=0, ge=0, le=100_000),
         _: None = Depends(authorize),
     ) -> dict[str, Any]:
         """Return evidence and articles for one normalized literature fusion."""
@@ -669,7 +674,14 @@ def create_app(
         if retriever is None:
             raise HTTPException(status_code=503, detail="Literature knowledge graph is not configured")
         try:
-            result = retriever.literature_fusion_profile(gene_pair_id)
+            result = retriever.literature_fusion_profile(
+                gene_pair_id,
+                claim_query=claim_query,
+                claim_limit=claim_limit,
+                claim_offset=claim_offset,
+                article_limit=article_limit,
+                article_offset=article_offset,
+            )
         except RAGConfigurationError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         except Exception as exc:

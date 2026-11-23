@@ -7,7 +7,9 @@
     zh: { eyebrow:'文献融合知识库', title:'检索文献中收集的融合证据', lead:'该目录与三代测序 Atlas 独立；每个融合均在单独详情页展示可追溯的文献证据。', boundary:'仅文献证据。癌种、通路和药物标签是有来源的背景元数据，不代表因果结论或治疗获益。', fusion:'融合名称', cancer:'癌种背景', pathway:'通路', drug:'药物 / 治疗背景', search:'检索', loading:'正在加载文献融合目录…', unavailable:'文献知识图谱暂时不可用。', noResults:'当前筛选条件下没有匹配的规范化文献融合。', results:'文献融合', papers:'篇论文', claims:'条证据 Claim', view:'查看文献证据', previous:'上一页', next:'下一页', page:'第', of:'/' }
   };
   const t = (key) => text[state.lang][key] || key;
-  const tags = (items) => (items && items.length) ? `<div class="literature-tags">${items.slice(0, 4).map((item) => `<span>${esc(item)}</span>`).join('')}</div>` : '';
+  const zhTerms = {'lymphoma':'淋巴瘤','leukemia':'白血病','sarcoma':'肉瘤','melanoma':'黑色素瘤','renal':'肾脏相关肿瘤','lung':'肺癌','lung cancer':'肺癌','non-small cell lung cancer':'非小细胞肺癌','non-small-cell lung cancer':'非小细胞肺癌','lung adenocarcinoma':'肺腺癌','colorectal cancer':'结直肠癌','colon cancer':'结肠癌','breast':'乳腺癌','breast cancer':'乳腺癌','prostate cancer':'前列腺癌','prostate':'前列腺癌','thyroid':'甲状腺癌','cervical':'宫颈癌','head and neck cancer':'头颈部癌','chemotherapy':'化疗','radiotherapy':'放疗','alk signaling':'ALK 信号通路','wnt/beta-catenin':'Wnt/β-连环蛋白通路','wnt/β-catenin pathway':'Wnt/β-连环蛋白通路'};
+  const localized = (value) => state.lang === 'zh' ? (zhTerms[String(value || '').trim().toLowerCase()] || value || '') : (value || '');
+  const tags = (items) => (items && items.length) ? `<div class="literature-tags">${items.slice(0, 4).map((item) => `<span>${esc(localized(item))}</span>`).join('')}</div>` : '';
   const filters = () => ({ query:$('literatureQuery').value.trim(), cancer:$('literatureCancer').value.trim(), pathway:$('literaturePathway').value.trim(), drug:$('literatureDrug').value.trim() });
   function renderLanguage() {
     document.documentElement.lang=state.lang==='zh'?'zh-Hans':'en'; $('langButton').textContent=state.lang==='en'?'中文':'EN';
@@ -24,7 +26,7 @@
     try { const response=await fetch(`/api/literature-fusions?${params}`,{cache:'no-store'}); if(!response.ok)throw new Error(String(response.status)); const data=await response.json(); state.total=Number(data.total||0); renderRows(data.fusions||[]); renderPagination(); $('literatureStatus').textContent=data.total?'':t('noResults'); } catch { state.total=0; $('literatureRows').innerHTML=''; renderPagination(); $('literatureStatus').textContent=t('unavailable'); }
   }
   document.addEventListener('DOMContentLoaded', () => {
-    document.documentElement.dataset.theme=localStorage.getItem('fusion-theme')||'dark'; renderLanguage();
+    document.documentElement.dataset.theme=localStorage.getItem('fusion-theme')||'dark'; document.title=document.title.replace('Pan-Cancer Fusion RNA Isoform Atlas','FusionAtlas'); document.querySelectorAll('.brand strong').forEach((item)=>{item.textContent='FusionAtlas';}); document.querySelectorAll('.brand-logo').forEach((item)=>{item.src='fusionatlas-logo.png?v=20261123';}); renderLanguage();
     $('themeButton').addEventListener('click',()=>{const next=document.documentElement.dataset.theme==='light'?'dark':'light';document.documentElement.dataset.theme=next;localStorage.setItem('fusion-theme',next);});
     $('langButton').addEventListener('click',()=>{state.lang=state.lang==='en'?'zh':'en';localStorage.setItem('fusion-language',state.lang);renderLanguage();loadList();});
     $('literatureFilters').addEventListener('submit',(event)=>{event.preventDefault();state.page=1;loadList();});

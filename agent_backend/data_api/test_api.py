@@ -50,7 +50,8 @@ class ReadOnlyDataApiTests(unittest.TestCase):
                     "scope": {"limit": limit, "offset": offset, "returned": 1},
                 }
 
-            def literature_fusion_profile(self, gene_pair_id):
+            def literature_fusion_profile(self, gene_pair_id, **kwargs):
+                self.profile_filters = kwargs
                 if gene_pair_id != "PTPRK|RSPO3":
                     return None
                 return {
@@ -78,6 +79,7 @@ class ReadOnlyDataApiTests(unittest.TestCase):
         profile = client.get("/api/v1/literature-catalog/fusions/PTPRK%7CRSPO3", headers=self.headers())
         self.assertEqual(profile.status_code, 200)
         self.assertEqual(profile.json()["data"]["articles"][0]["doi_url"], "https://doi.org/10.example/test")
+        self.assertEqual(retriever.profile_filters["claim_limit"], 10)
 
     def test_literature_catalog_returns_an_empty_result_without_reporting_graph_failure(self):
         class EmptyCatalogueRetriever:

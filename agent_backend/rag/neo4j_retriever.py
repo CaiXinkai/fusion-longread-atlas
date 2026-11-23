@@ -360,7 +360,15 @@ class Neo4jRAGRetriever:
             "scope": {"limit": filters["limit"], "offset": filters["offset"], "returned": len(rows)},
         }
 
-    def literature_fusion_profile(self, gene_pair_id: str) -> dict[str, Any] | None:
+    def literature_fusion_profile(
+        self,
+        gene_pair_id: str,
+        claim_query: str = "",
+        claim_limit: int = 10,
+        claim_offset: int = 0,
+        article_limit: int = 10,
+        article_offset: int = 0,
+    ) -> dict[str, Any] | None:
         """Return one literature-only fusion profile with source provenance."""
         normalized_id = self._literature_fusion_id(gene_pair_id)
         entity_query = """
@@ -369,9 +377,17 @@ class Neo4jRAGRetriever:
         RETURN e.entity_id AS entity_id, e.label AS fusion_name, e.normalized_id AS normalized_id
         LIMIT 1
         """
-        claims_query = """
-        MATCH (a:Article)-[:ASSERTS]->(c:Claim)-[:ABOUT]->(e:Entity {entity_id:$entity_id})
+        claim_filter = """
+          AND ($claim_text = ''
+            OR toLower(coalesce(c.predicate, '')) CONTAINS $claim_text
+            OR toLower(coalesce(c.object_text, '')) CONTAINS $claim_text
+            OR toLower(coalesce(c.evidence_sentence, '')) CONTAINS $claim_text
+            OR toLower(coalesce(a.title, '')) CONTAINS $claim_text)
+        """
+        claims_query = f"""
+        MATCH (a:Article)-[:ASSERTS]->(c:Claim)-[:ABOUT]->(e:Entity {{entity_id:$entity_id}})
         WHERE coalesce(c.graph_layer, '') <> 'AUDIT_ONLY'
+        {claim_filter}
         RETURN c.claim_id AS claim_id, c.predicate AS predicate, c.object_text AS object_text,
           c.cancer_type AS cancer_type, c.evidence_type AS evidence_type, c.polarity AS polarity,
           c.assertion_status AS assertion_status, c.graph_layer AS graph_layer,
@@ -379,7 +395,14 @@ class Neo4jRAGRetriever:
           c.study_design AS study_design, c.outcome AS outcome,
           a.canonical_id AS article_id, a.title AS title, a.doi AS doi, a.pmid AS pmid,
           a.journal AS journal, a.publication_date AS publication_date
-        ORDER BY coalesce(a.publication_date, '') DESC, c.claim_id ASC LIMIT 100
+        ORDER BY coalesce(a.publication_date, '') DESC, c.claim_id ASC
+        SKIP $claim_offset LIMIT $claim_limit
+        """
+        claim_total_query = f"""
+        MATCH (a:Article)-[:ASSERTS]->(c:Claim)-[:ABOUT]->(e:Entity {{entity_id:$entity_id}})
+        WHERE coalesce(c.graph_layer, '') <> 'AUDIT_ONLY'
+        {claim_filter}
+        RETURN count(c) AS total
         """
         articles_query = """
         MATCH (a:Article)-[:MENTIONS]->(e:Entity {entity_id:$entity_id})
@@ -387,7 +410,18 @@ class Neo4jRAGRetriever:
         WITH a, count(DISTINCT CASE WHEN coalesce(c.graph_layer, '') <> 'AUDIT_ONLY' THEN c END) AS evidence_count
         RETURN a.canonical_id AS article_id, a.title AS title, a.doi AS doi, a.pmid AS pmid,
           a.journal AS journal, a.publication_date AS publication_date, evidence_count
-        ORDER BY coalesce(a.publication_date, '') DESC, article_id ASC LIMIT 100
+        ORDER BY coalesce(a.publication_date, '') DESC, article_id ASC
+        SKIP $article_offset LIMIT $article_limit
+        """
+        article_total_query = """
+        MATCH (a:Article)-[:MENTIONS]->(e:Entity {entity_id:$entity_id})
+        RETURN count(DISTINCT a) AS total
+        """
+        contexts_query = """
+        MATCH (a:Article)-[:ASSERTS]->(c:Claim)-[:ABOUT]->(e:Entity {entity_id:$entity_id})
+        WHERE coalesce(c.graph_layer, '') <> 'AUDIT_ONLY'
+        RETURN c.predicate AS predicate, c.object_text AS object_text, c.cancer_type AS cancer_type,
+          c.evidence_sentence AS evidence_sentence
         """
         atlas_query = """
         MATCH (g:GenePair)
@@ -402,21 +436,32 @@ class Neo4jRAGRetriever:
             if entity_record is None:
                 return None
             entity = entity_record.data()
-            claims = [record.data() for record in session.run(claims_query, entity_id=entity["entity_id"])]
-            articles = [record.data() for record in session.run(articles_query, entity_id=entity["entity_id"])]
+            parameters = {
+                "entity_id": entity["entity_id"],
+                "claim_text": claim_query.strip().lower(),
+                "claim_limit": claim_limit,
+                "claim_offset": claim_offset,
+                "article_limit": article_limit,
+                "article_offset": article_offset,
+            }
+            claims = [record.data() for record in session.run(claims_query, **parameters)]
+            claim_total_record = session.run(claim_total_query, **parameters).single()
+            articles = [record.data() for record in session.run(articles_query, **parameters)]
+            article_total_record = session.run(article_total_query, **parameters).single()
+            contexts = [record.data() for record in session.run(contexts_query, entity_id=entity["entity_id"])]
             atlas_record = session.run(atlas_query, gene_pair_id=normalized_id).single()
         for collection in (claims, articles):
             for item in collection:
                 item["doi_url"] = f"https://doi.org/{item['doi']}" if item.get("doi") else None
                 item["pubmed_url"] = f"https://pubmed.ncbi.nlm.nih.gov/{item['pmid']}/" if item.get("pmid") else None
         typed_context = {
-            "cancers": [item.get("cancer_type") or item.get("object_text") for item in claims
+            "cancers": [item.get("cancer_type") or item.get("object_text") for item in contexts
                         if item.get("cancer_type") or (item.get("predicate") == "DETECTED_IN" and item.get("object_text"))],
-            "pathways": [item.get("object_text") for item in claims
+            "pathways": [item.get("object_text") for item in contexts
                          if item.get("predicate") == "ASSOCIATED_WITH_PATHWAY" and item.get("object_text")],
-            "drugs": [item.get("object_text") for item in claims
+            "drugs": [item.get("object_text") for item in contexts
                       if item.get("predicate") == "ASSOCIATED_WITH_DRUG_RESPONSE" and item.get("object_text")],
-            "evidence_texts": [item.get("evidence_sentence") for item in claims],
+            "evidence_texts": [item.get("evidence_sentence") for item in contexts],
         }
         self._merge_catalogue_contexts(typed_context)
         return {
@@ -425,11 +470,16 @@ class Neo4jRAGRetriever:
             "articles": articles,
             "atlas": atlas_record.data() if atlas_record is not None else None,
             "summary": {
-                "article_count": len(articles),
-                "evidence_count": len(claims),
+                "article_count": int(article_total_record["total"] or 0) if article_total_record else 0,
+                "evidence_count": int(claim_total_record["total"] or 0) if claim_total_record else 0,
                 "cancers": typed_context["cancers"],
                 "pathways": typed_context["pathways"],
                 "drugs": typed_context["drugs"],
             },
+            "claim_scope": {"limit": claim_limit, "offset": claim_offset, "returned": len(claims),
+                            "total": int(claim_total_record["total"] or 0) if claim_total_record else 0,
+                            "query": claim_query},
+            "article_scope": {"limit": article_limit, "offset": article_offset, "returned": len(articles),
+                              "total": int(article_total_record["total"] or 0) if article_total_record else 0},
         }
 

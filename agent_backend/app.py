@@ -644,8 +644,25 @@ def literature_fusions(
 
 
 @app.get("/api/literature-fusions/{gene_pair_id}")
-def literature_fusion_profile(gene_pair_id: str) -> dict[str, Any]:
-    return fetch_literature_catalog(f"/api/v1/literature-catalog/fusions/{quote(gene_pair_id, safe='|')}")
+def literature_fusion_profile(
+    gene_pair_id: str,
+    claim_query: str = Query(default="", max_length=160),
+    claim_limit: int = Query(default=10, ge=1, le=50),
+    claim_offset: int = Query(default=0, ge=0, le=100_000),
+    article_limit: int = Query(default=10, ge=1, le=50),
+    article_offset: int = Query(default=0, ge=0, le=100_000),
+) -> dict[str, Any]:
+    params = {
+        "claim_query": claim_query,
+        "claim_limit": str(claim_limit),
+        "claim_offset": str(claim_offset),
+        "article_limit": str(article_limit),
+        "article_offset": str(article_offset),
+    }
+    encoded = "&".join(f"{quote(key)}={quote(value)}" for key, value in params.items() if value != "")
+    return fetch_literature_catalog(
+        f"/api/v1/literature-catalog/fusions/{quote(gene_pair_id, safe='|')}?{encoded}"
+    )
 
 @app.get("/api/daily-literature")
 def daily_literature(limit: int = 12, offset: int = 0) -> dict[str, Any]:
