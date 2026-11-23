@@ -277,7 +277,11 @@ class Neo4jRAGRetriever:
         """
         with self.driver.session(database=self.database, default_access_mode="READ") as session:
             rows = [record.data() for record in session.run(catalogue_query, **filters)]
-            total = int(session.run(count_query, **filters).single()["total"])
+            # A grouped Cypher pipeline has no output row when no fusion entity
+            # survives the filters.  That is a valid empty catalogue, not a
+            # transport failure; ``single()`` therefore may be ``None``.
+            total_record = session.run(count_query, **filters).single()
+            total = int(total_record["total"] or 0) if total_record is not None else 0
         for row in rows:
             row["gene_pair_id"] = self._literature_fusion_id(row.get("normalized_id") or row.get("fusion_name"))
         return {

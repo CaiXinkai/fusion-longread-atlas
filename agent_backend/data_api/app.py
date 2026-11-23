@@ -642,7 +642,10 @@ def create_app(
         except RAGConfigurationError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         except Exception as exc:
-            LOGGER.warning("literature_fusion_catalog_failed error=%s", type(exc).__name__)
+            # Keep the public response intentionally generic, but retain the
+            # traceback in the private service log so an operational failure
+            # can be distinguished from an empty literature catalogue.
+            LOGGER.exception("literature_fusion_catalog_failed error=%s", type(exc).__name__)
             raise HTTPException(status_code=503, detail="Literature knowledge graph is unavailable") from exc
         with repo.connect() as db:
             release = repo.release(db)

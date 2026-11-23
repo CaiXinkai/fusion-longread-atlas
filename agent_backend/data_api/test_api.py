@@ -79,6 +79,25 @@ class ReadOnlyDataApiTests(unittest.TestCase):
         self.assertEqual(profile.status_code, 200)
         self.assertEqual(profile.json()["data"]["articles"][0]["doi_url"], "https://doi.org/10.example/test")
 
+    def test_literature_catalog_returns_an_empty_result_without_reporting_graph_failure(self):
+        class EmptyCatalogueRetriever:
+            def literature_fusions(self, query, cancer, pathway, drug, limit, offset):
+                return {
+                    "total": 0,
+                    "fusions": [],
+                    "scope": {"limit": limit, "offset": offset, "returned": 0},
+                }
+
+        client = TestClient(create_app(
+            self.repository,
+            internal_token="test-secret",
+            rag_retriever=EmptyCatalogueRetriever(),
+        ))
+        response = client.get("/api/v1/literature-catalog/fusions", headers=self.headers())
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["data"]["total"], 0)
+        self.assertEqual(response.json()["data"]["fusions"], [])
+
     def test_health_does_not_disclose_database_path(self):
         response = self.client.get("/api/health")
         self.assertEqual(response.status_code, 200)
