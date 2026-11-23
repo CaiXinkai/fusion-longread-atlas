@@ -512,9 +512,10 @@ body[data-page="home"] main#top > :not(.home-hero) { max-width: 1240px; margin-i
 
 /* FusionAtlas brand and literature evidence detail v3. */
 @media (min-width: 901px) {
-  .topbar { gap: 22px; padding-inline: max(32px, calc((100vw - 1640px) / 2)); }
-  .topbar .brand { flex: 0 0 auto; margin-right: 12px; }
-  .topbar nav { flex: 1; justify-content: space-between; gap: 14px; min-width: 0; }
+  .topbar { gap: 22px; padding-inline: clamp(28px, 3vw, 64px); }
+  .topbar .brand { flex: 0 0 auto; margin-right: 8px; }
+  .topbar .brand > strong { max-width: 185px; }
+  .topbar nav { flex: 1; justify-content: space-evenly; gap: 18px; min-width: 0; }
   .topbar nav > a, .topbar nav .nav-tools > a { white-space: nowrap; }
 }
 .literature-evidence-head { display:flex; align-items:end; justify-content:space-between; gap:16px; margin-bottom:10px; }
