@@ -38,6 +38,7 @@ _THERAPEUTIC_TERMS = (
     "nivolumab", "chemotherapy", "radiotherapy",
 )
 _FUSION_PARTNER_TITLE_ALIASES = {"ABL1": ("ABL",)}
+_POSITIVE_CANCER_PREDICATES = {"DETECTED_IN", "ASSOCIATED_WITH_CLINICAL_CONTEXT"}
 
 # Catalogue labels are derived from source-grounded claims, but their literal
 # surface forms are too inconsistent to act as reliable facets.  These rules
@@ -351,6 +352,35 @@ class Neo4jRAGRetriever:
             "drugs": cls._distinct_text(drugs),
         }
 
+    @staticmethod
+    def _sentence_mentions_fusion(sentence: str, fusion_id: str) -> bool:
+        partners = [part.strip() for part in str(fusion_id or "").split("|") if part.strip()]
+        if len(partners) != 2:
+            return False
+        for partner in partners:
+            aliases = (partner, *_FUSION_PARTNER_TITLE_ALIASES.get(partner.upper(), ()))
+            if not any(re.search(rf"(?<![A-Za-z0-9]){re.escape(alias)}(?![A-Za-z0-9])", sentence, re.IGNORECASE)
+                       for alias in aliases):
+                return False
+        return True
+
+    @classmethod
+    def _positive_cancer_contexts(cls, records: list[dict[str, Any]], fusion_id: str) -> list[str]:
+        """Return cancer labels only from direct, affirmative fusion evidence.
+
+        A paper-level co-mention or an ALK gene-name expansion is not enough to
+        establish a cancer context for a fusion entity.
+        """
+        labels: list[str] = []
+        for record in records:
+            if str(record.get("predicate") or "") not in _POSITIVE_CANCER_PREDICATES:
+                continue
+            text = record.get("evidence_sentence") or record.get("evidence_paragraph") or ""
+            for sentence in re.split(r"(?<=[.!?])\s+|\n+", str(text)):
+                if cls._sentence_mentions_fusion(sentence, fusion_id):
+                    labels.extend(cls._source_text_contexts([sentence])["cancers"])
+        return cls._distinct_text(labels)
+
     @classmethod
     def _canonical_cancers(cls, values: list[Any]) -> list[str]:
         labels: list[str] = []
@@ -429,10 +459,12 @@ class Neo4jRAGRetriever:
         article_titles = row.pop("article_titles", []) or []
         source_texts = [*evidence_texts, *cls._fusion_specific_titles(article_titles, fusion_id)]
         fallback = cls._source_text_contexts(source_texts)
-        # Source text is the authoritative context surface.  Earlier rule
-        # extraction could label a negative mention ("not detected in breast
-        # cancer") as a cancer context, so do not merge unpaired legacy labels.
-        row["cancers"] = fallback["cancers"]
+        # Disease facets require a direct affirmative fusion statement.  Do
+        # not derive them from article titles, broad co-mentions, or generic
+        # source text; each of those caused false contexts in the catalogue.
+        row["cancers"] = cls._positive_cancer_contexts(
+            row.pop("cancer_contexts", []) or [], fusion_id
+        )
         row["pathways"] = cls._canonical_pathways([*(row.get("pathways") or []), *source_texts])
         row["drugs"] = cls._distinct_text([*(row.get("drugs") or []), *fallback["drugs"]])
 
@@ -499,6 +531,8 @@ class Neo4jRAGRetriever:
           size(article_ids) AS article_count, size(claims) AS evidence_count,
           cancers[0..12] AS cancers, pathways[0..12] AS pathways, drugs[0..12] AS drugs,
           [item IN claims WHERE item.evidence_sentence IS NOT NULL | item.evidence_sentence][0..80] AS evidence_texts,
+          [item IN claims | {predicate:item.predicate, evidence_sentence:item.evidence_sentence,
+            evidence_paragraph:item.evidence_paragraph}][0..160] AS cancer_contexts,
           article_titles[0..80] AS article_titles
         ORDER BY article_count DESC, evidence_count DESC, fusion_name ASC
         LIMIT 10000
@@ -626,6 +660,7 @@ class Neo4jRAGRetriever:
                 if value
             ],
             "article_titles": [item.get("title") for item in contexts if item.get("title")],
+            "cancer_contexts": contexts,
         }
         self._merge_catalogue_contexts(typed_context, normalized_id)
         return {

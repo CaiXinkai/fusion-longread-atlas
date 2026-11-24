@@ -167,6 +167,10 @@ class Neo4jRAGUnitTests(unittest.TestCase):
         row = {
             "cancers": ["ovarian cancer"], "pathways": [], "drugs": [],
             "evidence_texts": ["BCR-ABL1 is an established fusion gene employed as a biomarker in leukemia."],
+            "cancer_contexts": [
+                {"predicate":"MENTIONED_IN", "evidence_sentence":"BCR-ABL1 is an established fusion gene employed as a biomarker in leukemia."},
+                {"predicate":"DETECTED_IN", "evidence_sentence":"BCR-ABL1 was detected in chronic myeloid leukemia."},
+            ],
             "article_titles": [
                 "RNAseq-based meta-analyses revealed fusion events in liver, oral, and ovarian cancer.",
                 "Repurposing primaquine via targeting BCR-ABL and Wnt/β-catenin pathway.",
@@ -175,6 +179,17 @@ class Neo4jRAGUnitTests(unittest.TestCase):
         Neo4jRAGRetriever._merge_catalogue_contexts(row, "BCR|ABL1")
         self.assertEqual(row["cancers"], ["leukemia"])
         self.assertEqual(row["pathways"], ["Wnt/β-catenin pathway (regulation direction unclear)"])
+
+    def test_cancer_context_requires_direct_affirmative_fusion_evidence(self):
+        records = [
+            {"predicate":"MENTIONED_IN", "evidence_sentence":"Anaplastic Lymphoma Kinase-positive NSCLC treatment followed EML4-ALK discovery."},
+            {"predicate":"DETECTED_IN", "evidence_sentence":"EML4-ALK was not detected in breast cancer."},
+            {"predicate":"DETECTED_IN", "evidence_sentence":"EML4-ALK was detected in non-small cell lung cancer."},
+        ]
+        self.assertEqual(
+            Neo4jRAGRetriever._positive_cancer_contexts(records, "EML4|ALK"),
+            ["non-small cell lung cancer"],
+        )
 
     def test_catalogue_filter_uses_normalized_context_labels(self):
         row = {"cancers": ["lung cancer"], "pathways": ["MAPK pathway (activated)"], "drugs": []}
