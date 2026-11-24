@@ -214,6 +214,35 @@ class Neo4jRAGUnitTests(unittest.TestCase):
             ["rhabdomyosarcoma"],
         )
 
+    def test_cancer_context_uses_nearest_fusion_anchored_malignancy(self):
+        records = [
+            {
+                "predicate": "DETECTED_IN",
+                "evidence_sentence": (
+                    "Malignant lymphoma complicated with lung adenocarcinoma "
+                    "harboring EML4-ALK fusion gene in one individual is rare."
+                ),
+            },
+            {
+                "predicate": "DETECTED_IN",
+                "evidence_sentence": (
+                    "EML4-ALK (Echinoderm Microtubule-associated Protein like 4 "
+                    "Anaplastic Lymphoma Receptor Tyrosine Kinase) fusion gene was presented."
+                ),
+            },
+            {
+                "predicate": "DETECTED_IN",
+                "evidence_sentence": (
+                    "ALK fusions occur in anaplastic lymphoma and non small cells "
+                    "lung cancer with EML4-ALK fusion gene."
+                ),
+            },
+        ]
+        self.assertEqual(
+            Neo4jRAGRetriever._positive_cancer_contexts(records, "EML4|ALK"),
+            ["lung adenocarcinoma", "lung cancer"],
+        )
+
     def test_pathway_facet_requires_visible_source_text(self):
         row = {
             "cancers": [],

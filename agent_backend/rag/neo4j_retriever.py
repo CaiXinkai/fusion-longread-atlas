@@ -22,9 +22,12 @@ class RAGConfigurationError(RuntimeError):
 _CANCER_CONTEXT_PATTERN = re.compile(
     r"\b(?:(?:non[- ]small[- ]cell|small[- ]cell|metastatic|pediatric)\s+)?"
     r"(?:lung|breast|colorectal|colon|rectal|ovarian|prostate|gastric|liver|"
-    r"pancreatic|thyroid|renal|kidney|bladder|cervical|endometrial|melanoma|"
-    r"glioblastoma|glioma|leukemia|lymphoma|rhabdomyosarcoma|sarcoma|myeloma|neuroblastoma|"
-    r"head and neck|biliary|cholangiocarcinoma|small intestinal|schwannomas?)"
+    r"pancreatic|thyroid|renal|kidney|bladder|cervical|endometrial|uterine|vulvar|testicular|"
+    r"esophageal|oral|nasopharyngeal|oropharyngeal|laryngeal|thymic|melanoma|mesothelioma|"
+    r"glioblastoma|glioma|medulloblastoma|retinoblastoma|leukemia|lymphoma|rhabdomyosarcoma|"
+    r"osteosarcoma|liposarcoma|leiomyosarcoma|angiosarcoma|fibrosarcoma|ewing sarcoma|sarcoma|"
+    r"myeloma|neuroblastoma|hepatocellular carcinoma|head and neck|biliary|cholangiocarcinoma|"
+    r"small intestinal|schwannomas?)"
     r"(?:\s+(?:cancer|carcinoma|adenocarcinoma|sarcoma|leukemia|lymphoma))?\b",
     re.IGNORECASE,
 )
@@ -70,7 +73,7 @@ _GENE_NAME_DISEASE_SPANS = (
     # EML4--ALK disease context.  Accept the common parenthesized/positive
     # forms so a sentence such as "Anaplastic Lymphoma Kinase (ALK)-positive
     # NSCLC" cannot leak a lymphoma label into the fusion profile.
-    re.compile(r"\banaplastic\s+lymphoma\s+kinase(?:\s*\([^)]*\))?(?:[-\s]*positive)?\b", re.IGNORECASE),
+    re.compile(r"\banaplastic\s+lymphoma\s+(?:receptor\s+)?(?:tyrosine\s+)?kinase(?:\s*\([^)]*\))?(?:[-\s]*positive)?\b", re.IGNORECASE),
 )
 _PATHWAY_ACTIVATION_PATTERN = re.compile(
     r"\b(?:activate|activates|activated|activation|drive|drives|driven|induce|induces|induced|promote|promotes|promoted)\b",
@@ -341,21 +344,7 @@ class Neo4jRAGRetriever:
         cancers: list[str] = []
         for value in texts:
             for sentence in re.split(r"(?<=[.!?])\s+|\n+", str(value or "")):
-                for match in _CANCER_CONTEXT_PATTERN.finditer(sentence):
-                    # Keep positive contexts in a mixed sentence (for example,
-                    # lung positive but breast negative), while dropping the
-                    # cancer named after a local negative observation.
-                    prefix = sentence[max(0, match.start() - 140):match.start()]
-                    if _NEGATED_CANCER_CONTEXT_PATTERN.search(prefix):
-                        continue
-                    # A disease word embedded in a gene's expanded name is
-                    # not a cancer context (for example, ALK = Anaplastic
-                    # Lymphoma Kinase in an NSCLC statement).
-                    if any(gene_span.start() <= match.start() and match.end() <= gene_span.end()
-                           for gene_name_pattern in _GENE_NAME_DISEASE_SPANS
-                           for gene_span in gene_name_pattern.finditer(sentence)):
-                        continue
-                    cancers.append(match.group(0))
+                cancers.extend(label for _, label in cls._cancer_context_matches(sentence))
         pathways = cls._canonical_pathways(texts)
         joined = "\n".join(str(text or "") for text in texts)
         lower = joined.casefold()
@@ -368,15 +357,39 @@ class Neo4jRAGRetriever:
 
     @staticmethod
     def _sentence_mentions_fusion(sentence: str, fusion_id: str) -> bool:
+        return bool(Neo4jRAGRetriever._fusion_spans(sentence, fusion_id))
+
+    @staticmethod
+    def _fusion_spans(sentence: str, fusion_id: str) -> list[tuple[int, int]]:
+        """Find explicit, direction-preserving written forms of one fusion."""
         partners = [part.strip() for part in str(fusion_id or "").split("|") if part.strip()]
         if len(partners) != 2:
-            return False
-        for partner in partners:
-            aliases = (partner, *_FUSION_PARTNER_TITLE_ALIASES.get(partner.upper(), ()))
-            if not any(re.search(rf"(?<![A-Za-z0-9]){re.escape(alias)}(?![A-Za-z0-9])", sentence, re.IGNORECASE)
-                       for alias in aliases):
-                return False
-        return True
+            return []
+        left = (partners[0], *_FUSION_PARTNER_TITLE_ALIASES.get(partners[0].upper(), ()))
+        right = (partners[1], *_FUSION_PARTNER_TITLE_ALIASES.get(partners[1].upper(), ()))
+        pattern = re.compile(
+            rf"(?<![A-Za-z0-9])(?:{'|'.join(re.escape(value) for value in left)})"
+            rf"\s*(?:--|::|:|[-/])\s*"
+            rf"(?:{'|'.join(re.escape(value) for value in right)})(?![A-Za-z0-9])",
+            re.IGNORECASE,
+        )
+        return [(match.start(), match.end()) for match in pattern.finditer(sentence)]
+
+    @staticmethod
+    def _cancer_context_matches(sentence: str) -> list[tuple[tuple[int, int], str]]:
+        """Return literal non-negated cancer mentions outside expanded gene names."""
+        matches: list[tuple[tuple[int, int], str]] = []
+        for match in _CANCER_CONTEXT_PATTERN.finditer(sentence):
+            prefix = sentence[max(0, match.start() - 140):match.start()]
+            if _NEGATED_CANCER_CONTEXT_PATTERN.search(prefix):
+                continue
+            if any(gene_span.start() <= match.start() and match.end() <= gene_span.end()
+                   for gene_name_pattern in _GENE_NAME_DISEASE_SPANS
+                   for gene_span in gene_name_pattern.finditer(sentence)):
+                continue
+            labels = Neo4jRAGRetriever._canonical_cancers([match.group(0)])
+            matches.extend(((match.start(), match.end()), label) for label in labels)
+        return matches
 
     @classmethod
     def _positive_cancer_contexts(cls, records: list[dict[str, Any]], fusion_id: str) -> list[str]:
@@ -391,8 +404,25 @@ class Neo4jRAGRetriever:
                 continue
             text = record.get("evidence_sentence") or record.get("evidence_paragraph") or ""
             for sentence in re.split(r"(?<=[.!?])\s+|\n+", str(text)):
-                if cls._sentence_mentions_fusion(sentence, fusion_id):
-                    labels.extend(cls._source_text_contexts([sentence])["cancers"])
+                fusion_spans = cls._fusion_spans(sentence, fusion_id)
+                if not fusion_spans:
+                    continue
+                candidates = cls._cancer_context_matches(sentence)
+                if not candidates:
+                    continue
+                distances = [
+                    (min(max(0, start - cancer_end, cancer_start - end)
+                         for start, end in fusion_spans), label)
+                    for (cancer_start, cancer_end), label in candidates
+                ]
+                nearest = min(distance for distance, _ in distances)
+                # A co-morbid prior malignancy may occur in the same sentence
+                # as the fusion-positive tumour.  Retain only cancer mentions
+                # locally anchored to the explicit fusion notation.  The
+                # tolerance preserves enumerations such as "lung and colon
+                # cancer with EML4--ALK" while rejecting remote history.
+                tolerance = nearest + max(24, nearest // 2)
+                labels.extend(label for distance, label in distances if distance <= tolerance)
         return cls._distinct_text(labels)
 
     @classmethod
@@ -418,10 +448,30 @@ class Neo4jRAGRetriever:
                 elif re.search(r"\brenal\b|\bkidney\b", lower): label = "renal cancer"
                 elif re.search(r"\bliver\b", lower): label = "liver cancer"
                 elif re.search(r"\bpancreatic\b", lower): label = "pancreatic carcinoma"
+                elif re.search(r"\bhepatocellular carcinoma\b", lower): label = "hepatocellular carcinoma"
                 elif re.search(r"\bbiliary\b", lower): label = "biliary tract cancer"
                 elif re.search(r"\bcholangiocarcinoma\b", lower): label = "cholangiocarcinoma"
                 elif re.search(r"\bhead and neck\b", lower): label = "head and neck cancer"
+                elif re.search(r"\besophageal\b", lower): label = "esophageal cancer"
+                elif re.search(r"\boral\b", lower): label = "oral cancer"
+                elif re.search(r"\bnaso(?:pharyngeal|pharynx)\b", lower): label = "nasopharyngeal cancer"
+                elif re.search(r"\boropharyngeal\b", lower): label = "oropharyngeal cancer"
+                elif re.search(r"\blaryngeal\b", lower): label = "laryngeal cancer"
+                elif re.search(r"\b(?:endometrial|uterine)\b", lower): label = "endometrial cancer"
+                elif re.search(r"\bcervical\b", lower): label = "cervical cancer"
+                elif re.search(r"\bvulvar\b", lower): label = "vulvar cancer"
+                elif re.search(r"\btesticular\b", lower): label = "testicular cancer"
+                elif re.search(r"\bthymic\b", lower): label = "thymic cancer"
+                elif re.search(r"\bmesothelioma\b", lower): label = "mesothelioma"
                 elif re.search(r"\brhabdomyosarcoma\b", lower): label = "rhabdomyosarcoma"
+                elif re.search(r"\bosteosarcoma\b", lower): label = "osteosarcoma"
+                elif re.search(r"\bliposarcoma\b", lower): label = "liposarcoma"
+                elif re.search(r"\bleiomyosarcoma\b", lower): label = "leiomyosarcoma"
+                elif re.search(r"\bangiosarcoma\b", lower): label = "angiosarcoma"
+                elif re.search(r"\bfibrosarcoma\b", lower): label = "fibrosarcoma"
+                elif re.search(r"\bewing sarcoma\b", lower): label = "Ewing sarcoma"
+                elif re.search(r"\bmedulloblastoma\b", lower): label = "medulloblastoma"
+                elif re.search(r"\bretinoblastoma\b", lower): label = "retinoblastoma"
                 elif re.search(r"\b(leukemia|lymphoma|sarcoma|melanoma|myeloma|neuroblastoma|glioma|glioblastoma)\b", lower): label = re.search(r"\b(leukemia|lymphoma|sarcoma|melanoma|myeloma|neuroblastoma|glioma|glioblastoma)\b", lower).group(1)
                 elif len(text) <= 80: label = text
                 else: continue
