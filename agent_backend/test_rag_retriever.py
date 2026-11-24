@@ -201,6 +201,32 @@ class Neo4jRAGUnitTests(unittest.TestCase):
             ["non-small cell lung cancer"],
         )
 
+    def test_cancer_context_recognizes_rhabdomyosarcoma_in_direct_fusion_claim(self):
+        records = [{
+            "predicate": "DETECTED_IN",
+            "evidence_sentence": (
+                "The PAX3::FOXO1 fusion gene is a signature driver of "
+                "fusion-positive rhabdomyosarcoma."
+            ),
+        }]
+        self.assertEqual(
+            Neo4jRAGRetriever._positive_cancer_contexts(records, "PAX3|FOXO1"),
+            ["rhabdomyosarcoma"],
+        )
+
+    def test_pathway_facet_requires_visible_source_text(self):
+        row = {
+            "cancers": [],
+            "pathways": ["PI3K/AKT signaling pathway"],
+            "drugs": [],
+            "evidence_texts": ["EML4-ALK activates ALK signaling pathway."],
+            "evidence_paragraphs": [],
+            "article_titles": [],
+            "cancer_contexts": [],
+        }
+        Neo4jRAGRetriever._merge_catalogue_contexts(row, "EML4|ALK")
+        self.assertEqual(row["pathways"], ["ALK signaling pathway (activated)"])
+
     def test_catalogue_filter_uses_normalized_context_labels(self):
         row = {"cancers": ["lung cancer"], "pathways": ["MAPK pathway (activated)"], "drugs": []}
         self.assertTrue(Neo4jRAGRetriever._matches_catalogue_filters(row, "肺癌", "激活", ""))

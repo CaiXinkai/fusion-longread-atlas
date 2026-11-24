@@ -23,7 +23,7 @@ _CANCER_CONTEXT_PATTERN = re.compile(
     r"\b(?:(?:non[- ]small[- ]cell|small[- ]cell|metastatic|pediatric)\s+)?"
     r"(?:lung|breast|colorectal|colon|rectal|ovarian|prostate|gastric|liver|"
     r"pancreatic|thyroid|renal|kidney|bladder|cervical|endometrial|melanoma|"
-    r"glioblastoma|glioma|leukemia|lymphoma|sarcoma|myeloma|neuroblastoma|"
+    r"glioblastoma|glioma|leukemia|lymphoma|rhabdomyosarcoma|sarcoma|myeloma|neuroblastoma|"
     r"head and neck|biliary|cholangiocarcinoma|small intestinal|schwannomas?)"
     r"(?:\s+(?:cancer|carcinoma|adenocarcinoma|sarcoma|leukemia|lymphoma))?\b",
     re.IGNORECASE,
@@ -66,7 +66,11 @@ _NEGATED_CANCER_CONTEXT_PATTERN = re.compile(
     re.IGNORECASE,
 )
 _GENE_NAME_DISEASE_SPANS = (
-    re.compile(r"\banaplastic\s+lymphoma\s+kinase\b", re.IGNORECASE),
+    # "lymphoma" in the expanded name of ALK is part of a gene name, not an
+    # EML4--ALK disease context.  Accept the common parenthesized/positive
+    # forms so a sentence such as "Anaplastic Lymphoma Kinase (ALK)-positive
+    # NSCLC" cannot leak a lymphoma label into the fusion profile.
+    re.compile(r"\banaplastic\s+lymphoma\s+kinase(?:\s*\([^)]*\))?(?:[-\s]*positive)?\b", re.IGNORECASE),
 )
 _PATHWAY_ACTIVATION_PATTERN = re.compile(
     r"\b(?:activate|activates|activated|activation|drive|drives|driven|induce|induces|induced|promote|promotes|promoted)\b",
@@ -417,6 +421,7 @@ class Neo4jRAGRetriever:
                 elif re.search(r"\bbiliary\b", lower): label = "biliary tract cancer"
                 elif re.search(r"\bcholangiocarcinoma\b", lower): label = "cholangiocarcinoma"
                 elif re.search(r"\bhead and neck\b", lower): label = "head and neck cancer"
+                elif re.search(r"\brhabdomyosarcoma\b", lower): label = "rhabdomyosarcoma"
                 elif re.search(r"\b(leukemia|lymphoma|sarcoma|melanoma|myeloma|neuroblastoma|glioma|glioblastoma)\b", lower): label = re.search(r"\b(leukemia|lymphoma|sarcoma|melanoma|myeloma|neuroblastoma|glioma|glioblastoma)\b", lower).group(1)
                 elif len(text) <= 80: label = text
                 else: continue
@@ -466,8 +471,13 @@ class Neo4jRAGRetriever:
     @classmethod
     def _merge_catalogue_contexts(cls, row: dict[str, Any], fusion_id: str = "") -> None:
         evidence_texts = row.pop("evidence_texts", []) or []
+        evidence_paragraphs = row.pop("evidence_paragraphs", []) or []
         article_titles = row.pop("article_titles", []) or []
-        source_texts = [*evidence_texts, *cls._fusion_specific_titles(article_titles, fusion_id)]
+        source_texts = [
+            *evidence_texts,
+            *evidence_paragraphs,
+            *cls._fusion_specific_titles(article_titles, fusion_id),
+        ]
         fallback = cls._source_text_contexts(source_texts)
         # Disease facets require a direct affirmative fusion statement.  Do
         # not derive them from article titles, broad co-mentions, or generic
@@ -475,7 +485,10 @@ class Neo4jRAGRetriever:
         row["cancers"] = cls._positive_cancer_contexts(
             row.pop("cancer_contexts", []) or [], fusion_id
         )
-        row["pathways"] = cls._canonical_pathways([*(row.get("pathways") or []), *source_texts])
+        # Do not display a pre-extracted pathway field unless the normalized
+        # label can be reconstructed from cited sentence/paragraph/title text.
+        # This keeps a displayed pathway searchable in the evidence pane.
+        row["pathways"] = cls._canonical_pathways(source_texts)
         row["drugs"] = cls._distinct_text([*(row.get("drugs") or []), *fallback["drugs"]])
 
     @staticmethod
@@ -541,6 +554,7 @@ class Neo4jRAGRetriever:
           size(article_ids) AS article_count, size(claims) AS evidence_count,
           cancers[0..12] AS cancers, pathways[0..12] AS pathways, drugs[0..12] AS drugs,
           [item IN claims WHERE item.evidence_sentence IS NOT NULL | item.evidence_sentence][0..80] AS evidence_texts,
+          [item IN claims WHERE item.evidence_paragraph IS NOT NULL | item.evidence_paragraph][0..80] AS evidence_paragraphs,
           [item IN claims | {predicate:item.predicate, evidence_sentence:item.evidence_sentence,
             evidence_paragraph:item.evidence_paragraph}][0..160] AS cancer_contexts,
           article_titles[0..80] AS article_titles
@@ -585,6 +599,7 @@ class Neo4jRAGRetriever:
             OR toLower(coalesce(c.predicate, '')) CONTAINS $claim_text
             OR toLower(coalesce(c.object_text, '')) CONTAINS $claim_text
             OR toLower(coalesce(c.evidence_sentence, '')) CONTAINS $claim_text
+            OR toLower(coalesce(c.evidence_paragraph, '')) CONTAINS $claim_text
             OR toLower(coalesce(a.title, '')) CONTAINS $claim_text)
         """
         claims_query = f"""
@@ -664,11 +679,8 @@ class Neo4jRAGRetriever:
                          if item.get("predicate") == "ASSOCIATED_WITH_PATHWAY" and item.get("object_text")],
             "drugs": [item.get("object_text") for item in contexts
                       if item.get("predicate") == "ASSOCIATED_WITH_DRUG_RESPONSE" and item.get("object_text")],
-            "evidence_texts": [
-                value for item in contexts
-                for value in (item.get("evidence_sentence"), item.get("evidence_paragraph"))
-                if value
-            ],
+            "evidence_texts": [item.get("evidence_sentence") for item in contexts if item.get("evidence_sentence")],
+            "evidence_paragraphs": [item.get("evidence_paragraph") for item in contexts if item.get("evidence_paragraph")],
             "article_titles": [item.get("title") for item in contexts if item.get("title")],
             "cancer_contexts": contexts,
         }
