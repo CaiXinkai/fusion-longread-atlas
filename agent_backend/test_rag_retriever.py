@@ -134,6 +134,15 @@ class Neo4jRAGUnitTests(unittest.TestCase):
         self.assertEqual(contexts["cancers"], ["schwannoma"])
         self.assertEqual(contexts["pathways"], ["MAPK pathway (activated)"])
 
+    def test_context_facets_capture_explicit_unlisted_named_pathway(self):
+        contexts = Neo4jRAGRetriever._source_text_contexts([
+            "ACTA1 is inhibited by PAX3-FOXO1 through RhoA-MKL1-SRF signaling pathway."
+        ])
+        self.assertEqual(
+            contexts["pathways"],
+            ["RhoA-MKL1-SRF signaling pathway (inhibited)"],
+        )
+
     def test_catalogue_filter_uses_normalized_context_labels(self):
         row = {"cancers": ["lung cancer"], "pathways": ["MAPK pathway (activated)"], "drugs": []}
         self.assertTrue(Neo4jRAGRetriever._matches_catalogue_filters(row, "肺癌", "激活", ""))

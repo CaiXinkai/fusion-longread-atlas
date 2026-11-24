@@ -53,6 +53,11 @@ _PATHWAY_TERMS = (
 )
 _ACTIVATION_PATTERN = re.compile(r"\b(?:activate|activates|activated|activation|drive|drives|driven|induce|induces|induced)\b", re.IGNORECASE)
 _INHIBITION_PATTERN = re.compile(r"\b(?:inhibit|inhibits|inhibited|inhibition|block|blocks|blocked|suppress|suppresses|suppressed)\b", re.IGNORECASE)
+_GENERIC_NAMED_PATHWAY_PATTERN = re.compile(
+    r"\b([A-Za-z0-9β]+(?:[-/][A-Za-z0-9β]+){0,5})\s+(?:signaling\s+)?pathway\b",
+    re.IGNORECASE,
+)
+_GENERIC_PATHWAY_NOISE = {"pathway", "signaling", "downstream", "upstream", "important", "canonical"}
 _CHINESE_FILTER_ALIASES = {
     "肺癌": "lung cancer", "非小细胞肺癌": "non-small cell lung cancer", "肺腺癌": "lung adenocarcinoma",
     "神经鞘瘤": "schwannoma", "淋巴瘤": "lymphoma", "白血病": "leukemia", "肉瘤": "sarcoma",
@@ -317,9 +322,27 @@ class Neo4jRAGRetriever:
         directions: dict[str, set[str]] = {}
         for value in values:
             for sentence in re.split(r"(?<=[.!?])\s+|\n+", str(value or "")):
+                known_spans: list[tuple[int, int]] = []
                 for name, pattern in _PATHWAY_TERMS:
-                    if not pattern.search(sentence):
+                    matches = list(pattern.finditer(sentence))
+                    if not matches:
                         continue
+                    known_spans.extend((match.start(), match.end()) for match in matches)
+                    if _ACTIVATION_PATTERN.search(sentence): direction = "activated"
+                    elif _INHIBITION_PATTERN.search(sentence): direction = "inhibited"
+                    else: direction = "regulation direction unclear"
+                    directions.setdefault(name, set()).add(direction)
+                for match in _GENERIC_NAMED_PATHWAY_PATTERN.finditer(sentence):
+                    # A controlled canonical label already covers this exact
+                    # span.  Do not add a second surface-form label, but keep
+                    # generic extraction available for other named pathways
+                    # in the same source statement.
+                    if any(start < match.end() and match.start() < end for start, end in known_spans):
+                        continue
+                    token = match.group(1).strip()
+                    if token.casefold() in _GENERIC_PATHWAY_NOISE:
+                        continue
+                    name = f"{token} signaling pathway" if "signaling" in match.group(0).casefold() else f"{token} pathway"
                     if _ACTIVATION_PATTERN.search(sentence): direction = "activated"
                     elif _INHIBITION_PATTERN.search(sentence): direction = "inhibited"
                     else: direction = "regulation direction unclear"

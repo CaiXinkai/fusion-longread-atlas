@@ -21,9 +21,11 @@
     if (state.lang !== 'zh' || !source) return source;
     if (kind === 'pathway') {
       const match = source.match(/^(.*) \((activated|inhibited|regulation direction unclear)\)$/i);
-      const pathway = (match ? match[1] : source).trim().toLowerCase();
+      const base = (match ? match[1] : source).trim();
+      const pathway = base.toLowerCase();
       const direction = match && zhDirections[match[2].toLowerCase()];
-      const label = zhPathways[pathway] || zhTerms[pathway] || source;
+      const label = zhPathways[pathway] || zhTerms[pathway]
+        || base.replace(/\bsignaling\s+pathway$/i, '信号通路').replace(/\bpathway$/i, '通路');
       return direction ? `${label}（${direction}）` : label;
     }
     return zhTerms[source.toLowerCase()] || source;
