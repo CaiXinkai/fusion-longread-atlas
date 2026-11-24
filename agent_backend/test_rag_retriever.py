@@ -256,6 +256,41 @@ class Neo4jRAGUnitTests(unittest.TestCase):
         Neo4jRAGRetriever._merge_catalogue_contexts(row, "EML4|ALK")
         self.assertEqual(row["pathways"], ["ALK signaling pathway (activated)"])
 
+    def test_therapy_contexts_require_fusion_target_overlap(self):
+        direct = ["crizotinib", "alectinib", "ceritinib", "brigatinib", "lorlatinib"]
+        records = [
+            {
+                "predicate": "ASSOCIATED_WITH_DRUG_RESPONSE",
+                "object_text": drug,
+                "evidence_sentence": f"EML4-ALK-positive lung cancer responded to {drug}.",
+            }
+            for drug in direct
+        ] + [
+            {
+                "predicate": "ASSOCIATED_WITH_DRUG_RESPONSE",
+                "object_text": "imatinib",
+                "evidence_sentence": "EML4-ALK was compared with BCR-ABL treatment using imatinib.",
+            },
+            {
+                "predicate": "ASSOCIATED_WITH_DRUG_RESPONSE",
+                "object_text": "osimertinib",
+                "evidence_sentence": "EML4-ALK and EGFR mutations were considered for osimertinib treatment.",
+            },
+            {
+                "predicate": "ASSOCIATED_WITH_DRUG_RESPONSE",
+                "object_text": "chemotherapy",
+                "evidence_sentence": "EML4-ALK-positive lung cancer received chemotherapy.",
+            },
+            {
+                "predicate": "ASSOCIATED_WITH_DRUG_RESPONSE",
+                "object_text": "pembrolizumab",
+                "evidence_sentence": "EML4-ALK-positive lung cancer received pembrolizumab.",
+            },
+        ]
+        directed, other = Neo4jRAGRetriever._therapy_contexts(records, "EML4|ALK")
+        self.assertEqual(directed, direct)
+        self.assertEqual(other, ["chemotherapy", "pembrolizumab"])
+
     def test_catalogue_filter_uses_normalized_context_labels(self):
         row = {"cancers": ["lung cancer"], "pathways": ["MAPK pathway (activated)"], "drugs": []}
         self.assertTrue(Neo4jRAGRetriever._matches_catalogue_filters(row, "肺癌", "激活", ""))

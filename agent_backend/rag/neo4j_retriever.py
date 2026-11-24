@@ -40,6 +40,35 @@ _THERAPEUTIC_TERMS = (
     "nilotinib", "osimertinib", "gefitinib", "erlotinib", "pembrolizumab",
     "nivolumab", "chemotherapy", "radiotherapy",
 )
+# Curated molecular-target reference used only to label a drug as
+# *fusion-directed*.  A drug mention alone remains a treatment context, not
+# evidence that it targets the fusion.  The set deliberately includes only
+# stable, gene-level targets used by this catalogue; unsupported/unknown drugs
+# are withheld from the directed-therapy facet rather than guessed.
+_DRUG_TARGETS = {
+    "crizotinib": {"ALK", "MET", "ROS1"},
+    "alectinib": {"ALK"},
+    "ceritinib": {"ALK"},
+    "brigatinib": {"ALK"},
+    "lorlatinib": {"ALK", "ROS1"},
+    "entrectinib": {"NTRK1", "NTRK2", "NTRK3", "ROS1"},
+    "repotrectinib": {"NTRK1", "NTRK2", "NTRK3", "ROS1"},
+    "gilteritinib": {"FLT3"},
+    "imatinib": {"ABL1", "KIT", "PDGFRA", "PDGFRB"},
+    "dasatinib": {"ABL1", "SRC", "KIT", "PDGFRA", "PDGFRB"},
+    "nilotinib": {"ABL1", "KIT", "PDGFRA", "PDGFRB"},
+    "osimertinib": {"EGFR"},
+    "gefitinib": {"EGFR"},
+    "erlotinib": {"EGFR"},
+}
+_DIRECT_DRUG_PREDICATES = {"ASSOCIATED_WITH_DRUG_RESPONSE", "THERAPEUTIC_RELEVANCE_CANDIDATE"}
+_OTHER_TREATMENT_TERMS = {"chemotherapy", "radiotherapy", "pembrolizumab", "nivolumab"}
+_THERAPY_RELATION_PATTERN = re.compile(
+    r"\b(?:treated\s+with|treatment\s+with|respond(?:ed|s|ing)?\s+to|"
+    r"sensitive\s+to|resistan(?:t|ce)\s+to|inhibitor|therap(?:y|ies)|"
+    r"administered|received|combined\s+with)\b",
+    re.IGNORECASE,
+)
 _FUSION_PARTNER_TITLE_ALIASES = {"ABL1": ("ABL",)}
 _POSITIVE_CANCER_PREDICATES = {"DETECTED_IN", "ASSOCIATED_WITH_CLINICAL_CONTEXT"}
 
@@ -426,6 +455,47 @@ class Neo4jRAGRetriever:
         return cls._distinct_text(labels)
 
     @classmethod
+    def _therapy_contexts(
+        cls, records: list[dict[str, Any]], fusion_id: str
+    ) -> tuple[list[str], list[str]]:
+        """Separate fusion-directed drugs from non-specific treatment context.
+
+        A drug is *directed* only when its curated molecular target overlaps a
+        fusion partner and the cited Claim explicitly mentions that fusion in a
+        therapeutic relation.  Chemotherapy, radiotherapy and checkpoint
+        inhibitors may remain as separately labelled reported contexts, but
+        never enter the fusion-directed drug facet.
+        """
+        partners = {
+            partner.upper()
+            for part in str(fusion_id or "").split("|")
+            for partner in (part.strip(), *_FUSION_PARTNER_TITLE_ALIASES.get(part.strip().upper(), ()))
+            if partner.strip()
+        }
+        directed: list[str] = []
+        other_contexts: list[str] = []
+        for record in records:
+            predicate = str(record.get("predicate") or "")
+            sentence = str(record.get("evidence_sentence") or "")
+            paragraph = str(record.get("evidence_paragraph") or "")
+            text = "\n".join(value for value in (sentence, paragraph) if value)
+            if not text or not cls._fusion_spans(text, fusion_id):
+                continue
+            object_text = str(record.get("object_text") or "").casefold()
+            lower = text.casefold()
+            therapeutic_relation = bool(_THERAPY_RELATION_PATTERN.search(text))
+            if predicate not in _DIRECT_DRUG_PREDICATES and not therapeutic_relation:
+                continue
+            for drug, targets in _DRUG_TARGETS.items():
+                if drug in object_text or re.search(rf"\b{re.escape(drug)}\b", lower):
+                    if partners.intersection(targets):
+                        directed.append(drug)
+            for treatment in _OTHER_TREATMENT_TERMS:
+                if treatment in object_text or re.search(rf"\b{re.escape(treatment)}\b", lower):
+                    other_contexts.append(treatment)
+        return cls._distinct_text(directed), cls._distinct_text(other_contexts)
+
+    @classmethod
     def _canonical_cancers(cls, values: list[Any]) -> list[str]:
         labels: list[str] = []
         for value in values:
@@ -528,18 +598,18 @@ class Neo4jRAGRetriever:
             *evidence_paragraphs,
             *cls._fusion_specific_titles(article_titles, fusion_id),
         ]
-        fallback = cls._source_text_contexts(source_texts)
+        contexts = row.pop("cancer_contexts", []) or []
         # Disease facets require a direct affirmative fusion statement.  Do
         # not derive them from article titles, broad co-mentions, or generic
         # source text; each of those caused false contexts in the catalogue.
         row["cancers"] = cls._positive_cancer_contexts(
-            row.pop("cancer_contexts", []) or [], fusion_id
+            contexts, fusion_id
         )
         # Do not display a pre-extracted pathway field unless the normalized
         # label can be reconstructed from cited sentence/paragraph/title text.
         # This keeps a displayed pathway searchable in the evidence pane.
         row["pathways"] = cls._canonical_pathways(source_texts)
-        row["drugs"] = cls._distinct_text([*(row.get("drugs") or []), *fallback["drugs"]])
+        row["drugs"], row["treatment_contexts"] = cls._therapy_contexts(contexts, fusion_id)
 
     @staticmethod
     def _matches_catalogue_filters(row: dict[str, Any], cancer: str, pathway: str, drug: str) -> bool:
@@ -605,7 +675,8 @@ class Neo4jRAGRetriever:
           cancers[0..12] AS cancers, pathways[0..12] AS pathways, drugs[0..12] AS drugs,
           [item IN claims WHERE item.evidence_sentence IS NOT NULL | item.evidence_sentence][0..80] AS evidence_texts,
           [item IN claims WHERE item.evidence_paragraph IS NOT NULL | item.evidence_paragraph][0..80] AS evidence_paragraphs,
-          [item IN claims | {predicate:item.predicate, evidence_sentence:item.evidence_sentence,
+          [item IN claims | {predicate:item.predicate, object_text:item.object_text,
+            evidence_sentence:item.evidence_sentence,
             evidence_paragraph:item.evidence_paragraph}][0..160] AS cancer_contexts,
           article_titles[0..80] AS article_titles
         ORDER BY article_count DESC, evidence_count DESC, fusion_name ASC
@@ -746,6 +817,7 @@ class Neo4jRAGRetriever:
                 "cancers": typed_context["cancers"],
                 "pathways": typed_context["pathways"],
                 "drugs": typed_context["drugs"],
+                "treatment_contexts": typed_context["treatment_contexts"],
             },
             "claim_scope": {"limit": claim_limit, "offset": claim_offset, "returned": len(claims),
                             "total": int(claim_total_record["total"] or 0) if claim_total_record else 0,
