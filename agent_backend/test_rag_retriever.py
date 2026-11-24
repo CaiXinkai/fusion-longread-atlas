@@ -191,6 +191,16 @@ class Neo4jRAGUnitTests(unittest.TestCase):
             ["non-small cell lung cancer"],
         )
 
+    def test_cancer_context_excludes_disease_word_inside_alk_full_name(self):
+        records = [{
+            "predicate": "DETECTED_IN",
+            "evidence_sentence": "Anaplastic Lymphoma Kinase (ALK)-positive non-small cell lung cancer harbored EML4-ALK.",
+        }]
+        self.assertEqual(
+            Neo4jRAGRetriever._positive_cancer_contexts(records, "EML4|ALK"),
+            ["non-small cell lung cancer"],
+        )
+
     def test_catalogue_filter_uses_normalized_context_labels(self):
         row = {"cancers": ["lung cancer"], "pathways": ["MAPK pathway (activated)"], "drugs": []}
         self.assertTrue(Neo4jRAGRetriever._matches_catalogue_filters(row, "肺癌", "激活", ""))

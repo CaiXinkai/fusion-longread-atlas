@@ -65,6 +65,9 @@ _NEGATED_CANCER_CONTEXT_PATTERN = re.compile(
     r"no|none|without|absence\s+of|negative\s+for)\b.{0,120}$",
     re.IGNORECASE,
 )
+_GENE_NAME_DISEASE_SPANS = (
+    re.compile(r"\banaplastic\s+lymphoma\s+kinase\b", re.IGNORECASE),
+)
 _PATHWAY_ACTIVATION_PATTERN = re.compile(
     r"\b(?:activate|activates|activated|activation|drive|drives|driven|induce|induces|induced|promote|promotes|promoted)\b",
     re.IGNORECASE,
@@ -340,6 +343,13 @@ class Neo4jRAGRetriever:
                     # cancer named after a local negative observation.
                     prefix = sentence[max(0, match.start() - 140):match.start()]
                     if _NEGATED_CANCER_CONTEXT_PATTERN.search(prefix):
+                        continue
+                    # A disease word embedded in a gene's expanded name is
+                    # not a cancer context (for example, ALK = Anaplastic
+                    # Lymphoma Kinase in an NSCLC statement).
+                    if any(gene_span.start() <= match.start() and match.end() <= gene_span.end()
+                           for gene_name_pattern in _GENE_NAME_DISEASE_SPANS
+                           for gene_span in gene_name_pattern.finditer(sentence)):
                         continue
                     cancers.append(match.group(0))
         pathways = cls._canonical_pathways(texts)
