@@ -37,14 +37,15 @@ _THERAPEUTIC_TERMS = (
     "nilotinib", "osimertinib", "gefitinib", "erlotinib", "pembrolizumab",
     "nivolumab", "chemotherapy", "radiotherapy",
 )
+_FUSION_PARTNER_TITLE_ALIASES = {"ABL1": ("ABL",)}
 
 # Catalogue labels are derived from source-grounded claims, but their literal
 # surface forms are too inconsistent to act as reliable facets.  These rules
 # intentionally recognize only bounded disease/pathway names; they do not
 # classify arbitrary prose as a cancer or a pathway.
 _PATHWAY_TERMS = (
-    ("MAPK pathway", re.compile(r"\b(?:MAPK|RAS/MAPK|ERK)\s*(?:signaling\s*)?pathway\b", re.IGNORECASE)),
-    ("JAK-STAT signaling pathway", re.compile(r"\bJAK[- ]?STAT\s*(?:signaling\s*)?pathway\b", re.IGNORECASE)),
+    ("RAS/MAPK signaling pathway", re.compile(r"\b(?:MAPK|RAS(?:\s*/\s*MAPK)?|ERK)\s*(?:signaling\s*)?pathway\b", re.IGNORECASE)),
+    ("JAK-STAT signaling pathway", re.compile(r"\bJAK\d*[- /]?STAT\d*\s*(?:signaling\s*)?pathway\b", re.IGNORECASE)),
     ("Wnt/β-catenin pathway", re.compile(r"\bWnt\s*(?:/|[- ])\s*(?:β|beta)[- ]?catenin\s*(?:signaling\s*)?pathway\b", re.IGNORECASE)),
     ("ALK signaling pathway", re.compile(r"\bALK\s*(?:signaling(?:\s+pathway)?|pathway)\b", re.IGNORECASE)),
     ("MET signaling pathway", re.compile(r"\b(?:(?:HGF|hepatocyte\s+growth\s+factor)\s*/\s*)?MET\s*(?:signaling\s*)?pathway\b", re.IGNORECASE)),
@@ -54,13 +55,21 @@ _PATHWAY_TERMS = (
 _ACTIVATION_PATTERN = re.compile(r"\b(?:activate|activates|activated|activation|drive|drives|driven|induce|induces|induced)\b", re.IGNORECASE)
 _INHIBITION_PATTERN = re.compile(r"\b(?:inhibit|inhibits|inhibited|inhibition|block|blocks|blocked|suppress|suppresses|suppressed)\b", re.IGNORECASE)
 _GENERIC_NAMED_PATHWAY_PATTERN = re.compile(
-    r"\b([A-Za-z0-9β]+(?:[-/][A-Za-z0-9β]+){0,5})\s+(?:signaling\s+)?pathway\b",
+    r"\b([A-Za-z0-9β]+(?:[-/][A-Za-z0-9β]+){1,5})\s+(?:signaling\s+)?pathway\b",
     re.IGNORECASE,
 )
 _GENERIC_PATHWAY_NOISE = {"pathway", "signaling", "downstream", "upstream", "important", "canonical"}
 _NEGATED_CANCER_CONTEXT_PATTERN = re.compile(
     r"\b(?:not\s+(?:found|detected|present|identified|observed|seen)|"
     r"no|none|without|absence\s+of|negative\s+for)\b.{0,120}$",
+    re.IGNORECASE,
+)
+_PATHWAY_ACTIVATION_PATTERN = re.compile(
+    r"\b(?:activate|activates|activated|activation|drive|drives|driven|induce|induces|induced|promote|promotes|promoted)\b",
+    re.IGNORECASE,
+)
+_PATHWAY_INHIBITION_PATTERN = re.compile(
+    r"\b(?:inhibit|inhibits|inhibited|inhibition|block|blocks|blocked|suppress|suppresses|suppressed)\b",
     re.IGNORECASE,
 )
 _CHINESE_FILTER_ALIASES = {
@@ -272,6 +281,48 @@ class Neo4jRAGRetriever:
                 break
         return result
 
+    @staticmethod
+    def _fusion_specific_titles(values: list[Any], fusion_id: str) -> list[str]:
+        """Keep a title only when it explicitly names both fusion partners."""
+        partners = [part.strip() for part in str(fusion_id or "").split("|") if part.strip()]
+        if len(partners) != 2:
+            return []
+        patterns = []
+        for partner in partners:
+            aliases = (partner, *_FUSION_PARTNER_TITLE_ALIASES.get(partner.upper(), ()))
+            alternatives = "|".join(re.escape(item) for item in aliases)
+            patterns.append(re.compile(
+                rf"(?<![A-Za-z0-9])(?:{alternatives})(?![A-Za-z0-9])",
+                re.IGNORECASE,
+            ))
+        return [str(value) for value in values if value and all(pattern.search(str(value)) for pattern in patterns)]
+
+    @staticmethod
+    def _pathway_direction(sentence: str, start: int, end: int) -> str:
+        """Assign direction only when the verb is locally tied to the pathway.
+
+        This excludes statements such as "an ALK inhibitor blocked downstream
+        signalling", which describe a treatment action rather than the
+        direction of signalling driven by the fusion itself.
+        """
+        before = sentence[max(0, start - 35):start]
+        after = sentence[end:min(len(sentence), end + 35)]
+        def direct(pattern: re.Pattern[str]) -> bool:
+            return bool(
+                re.search(rf"{pattern.pattern}(?:\s+(?:the|this|a|an|its))?\s*$", before, pattern.flags)
+                or re.search(rf"{pattern.pattern}\s+of\s+(?:the\s+)?$", before, pattern.flags)
+                or re.match(rf"^\s*(?:(?:is|was|were|has been)\s+)?{pattern.pattern}", after, pattern.flags)
+            )
+
+        if direct(_PATHWAY_ACTIVATION_PATTERN):
+            return "activated"
+        if direct(_PATHWAY_INHIBITION_PATTERN):
+            lower = sentence.casefold()
+            if "inhibitor" in lower or any(term in lower for term in _THERAPEUTIC_TERMS):
+                return "regulation direction unclear"
+            return "inhibited"
+        return "regulation direction unclear"
+
     @classmethod
     def _source_text_contexts(cls, texts: list[Any]) -> dict[str, list[str]]:
         """Extract bounded, literal context labels from cited source text.
@@ -343,10 +394,10 @@ class Neo4jRAGRetriever:
                     if not matches:
                         continue
                     known_spans.extend((match.start(), match.end()) for match in matches)
-                    if _ACTIVATION_PATTERN.search(sentence): direction = "activated"
-                    elif _INHIBITION_PATTERN.search(sentence): direction = "inhibited"
-                    else: direction = "regulation direction unclear"
-                    directions.setdefault(name, set()).add(direction)
+                    for match in matches:
+                        directions.setdefault(name, set()).add(
+                            cls._pathway_direction(sentence, match.start(), match.end())
+                        )
                 for match in _GENERIC_NAMED_PATHWAY_PATTERN.finditer(sentence):
                     # A controlled canonical label already covers this exact
                     # span.  Do not add a second surface-form label, but keep
@@ -358,10 +409,9 @@ class Neo4jRAGRetriever:
                     if token.casefold() in _GENERIC_PATHWAY_NOISE:
                         continue
                     name = f"{token} signaling pathway" if "signaling" in match.group(0).casefold() else f"{token} pathway"
-                    if _ACTIVATION_PATTERN.search(sentence): direction = "activated"
-                    elif _INHIBITION_PATTERN.search(sentence): direction = "inhibited"
-                    else: direction = "regulation direction unclear"
-                    directions.setdefault(name, set()).add(direction)
+                    directions.setdefault(name, set()).add(
+                        cls._pathway_direction(sentence, match.start(), match.end())
+                    )
         labels: list[str] = []
         for name in sorted(directions):
             observed = directions[name]
@@ -374,14 +424,16 @@ class Neo4jRAGRetriever:
         return labels
 
     @classmethod
-    def _merge_catalogue_contexts(cls, row: dict[str, Any]) -> None:
+    def _merge_catalogue_contexts(cls, row: dict[str, Any], fusion_id: str = "") -> None:
         evidence_texts = row.pop("evidence_texts", []) or []
-        fallback = cls._source_text_contexts(evidence_texts)
+        article_titles = row.pop("article_titles", []) or []
+        source_texts = [*evidence_texts, *cls._fusion_specific_titles(article_titles, fusion_id)]
+        fallback = cls._source_text_contexts(source_texts)
         # Source text is the authoritative context surface.  Earlier rule
         # extraction could label a negative mention ("not detected in breast
         # cancer") as a cancer context, so do not merge unpaired legacy labels.
         row["cancers"] = fallback["cancers"]
-        row["pathways"] = cls._canonical_pathways([*(row.get("pathways") or []), *evidence_texts])
+        row["pathways"] = cls._canonical_pathways([*(row.get("pathways") or []), *source_texts])
         row["drugs"] = cls._distinct_text([*(row.get("drugs") or []), *fallback["drugs"]])
 
     @staticmethod
@@ -446,8 +498,8 @@ class Neo4jRAGRetriever:
         RETURN e.entity_id AS entity_id, e.label AS fusion_name, e.normalized_id AS normalized_id,
           size(article_ids) AS article_count, size(claims) AS evidence_count,
           cancers[0..12] AS cancers, pathways[0..12] AS pathways, drugs[0..12] AS drugs,
-          ([item IN claims WHERE item.evidence_sentence IS NOT NULL | item.evidence_sentence][0..80]
-            + article_titles[0..80]) AS evidence_texts
+          [item IN claims WHERE item.evidence_sentence IS NOT NULL | item.evidence_sentence][0..80] AS evidence_texts,
+          article_titles[0..80] AS article_titles
         ORDER BY article_count DESC, evidence_count DESC, fusion_name ASC
         LIMIT 10000
         """
@@ -455,7 +507,7 @@ class Neo4jRAGRetriever:
             rows = [record.data() for record in session.run(catalogue_query, **filters)]
         for row in rows:
             row["gene_pair_id"] = self._literature_fusion_id(row.get("normalized_id") or row.get("fusion_name"))
-            self._merge_catalogue_contexts(row)
+            self._merge_catalogue_contexts(row, row["gene_pair_id"])
         rows = [row for row in rows if self._matches_catalogue_filters(
             row, filters["cancer"], filters["pathway"], filters["drug"]
         )]
@@ -570,11 +622,12 @@ class Neo4jRAGRetriever:
                       if item.get("predicate") == "ASSOCIATED_WITH_DRUG_RESPONSE" and item.get("object_text")],
             "evidence_texts": [
                 value for item in contexts
-                for value in (item.get("evidence_sentence"), item.get("evidence_paragraph"), item.get("title"))
+                for value in (item.get("evidence_sentence"), item.get("evidence_paragraph"))
                 if value
             ],
+            "article_titles": [item.get("title") for item in contexts if item.get("title")],
         }
-        self._merge_catalogue_contexts(typed_context)
+        self._merge_catalogue_contexts(typed_context, normalized_id)
         return {
             "fusion": {**entity, "gene_pair_id": normalized_id},
             "claims": claims,

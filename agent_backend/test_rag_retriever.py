@@ -132,7 +132,7 @@ class Neo4jRAGUnitTests(unittest.TestCase):
             "A downstream signaling pathway was also assessed.",
         ])
         self.assertEqual(contexts["cancers"], ["schwannoma"])
-        self.assertEqual(contexts["pathways"], ["MAPK pathway (activated)"])
+        self.assertEqual(contexts["pathways"], ["RAS/MAPK signaling pathway (activated)"])
 
     def test_context_facets_capture_explicit_unlisted_named_pathway(self):
         contexts = Neo4jRAGRetriever._source_text_contexts([
@@ -140,7 +140,7 @@ class Neo4jRAGUnitTests(unittest.TestCase):
         ])
         self.assertEqual(
             contexts["pathways"],
-            ["RhoA-MKL1-SRF signaling pathway (inhibited)"],
+            ["RhoA-MKL1-SRF signaling pathway (regulation direction unclear)"],
         )
 
     def test_context_facets_exclude_negated_cancer_but_keep_positive_peer_context(self):
@@ -153,7 +153,28 @@ class Neo4jRAGUnitTests(unittest.TestCase):
         contexts = Neo4jRAGRetriever._source_text_contexts([
             "ACTA1 is inhibited by PAX3-FOXO1 through RhoA-MKL1-SRF signaling pathway and impairs tumour growth."
         ])
-        self.assertIn("RhoA-MKL1-SRF signaling pathway (inhibited)", contexts["pathways"])
+        self.assertIn("RhoA-MKL1-SRF signaling pathway (regulation direction unclear)", contexts["pathways"])
+
+    def test_context_facets_reject_generic_pathway_noise_and_merge_jak_variants(self):
+        contexts = Neo4jRAGRetriever._source_text_contexts([
+            "The signaling pathway, a targeted pathway, repair pathway, and oncogenic signaling pathway were discussed.",
+            "The fusion activates the JAK2-STAT3 signaling pathway.",
+            "An ALK inhibitor blocks the JAK-STAT signaling pathway.",
+        ])
+        self.assertEqual(contexts["pathways"], ["JAK-STAT signaling pathway (activated)"])
+
+    def test_merge_contexts_uses_only_fusion_specific_titles(self):
+        row = {
+            "cancers": ["ovarian cancer"], "pathways": [], "drugs": [],
+            "evidence_texts": ["BCR-ABL1 is an established fusion gene employed as a biomarker in leukemia."],
+            "article_titles": [
+                "RNAseq-based meta-analyses revealed fusion events in liver, oral, and ovarian cancer.",
+                "Repurposing primaquine via targeting BCR-ABL and Wnt/β-catenin pathway.",
+            ],
+        }
+        Neo4jRAGRetriever._merge_catalogue_contexts(row, "BCR|ABL1")
+        self.assertEqual(row["cancers"], ["leukemia"])
+        self.assertEqual(row["pathways"], ["Wnt/β-catenin pathway (regulation direction unclear)"])
 
     def test_catalogue_filter_uses_normalized_context_labels(self):
         row = {"cancers": ["lung cancer"], "pathways": ["MAPK pathway (activated)"], "drugs": []}

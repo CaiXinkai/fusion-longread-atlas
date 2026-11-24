@@ -13,7 +13,7 @@
   const zhTerms = {
     'lymphoma':'淋巴瘤','leukemia':'白血病','sarcoma':'肉瘤','melanoma':'黑色素瘤','renal cancer':'肾癌','lung cancer':'肺癌','lung adenocarcinoma':'肺腺癌','non-small cell lung cancer':'非小细胞肺癌','colorectal cancer':'结直肠癌','colon cancer':'结肠癌','breast cancer':'乳腺癌','prostate cancer':'前列腺癌','thyroid cancer':'甲状腺癌','cervical cancer':'宫颈癌','head and neck cancer':'头颈部癌','schwannoma':'神经鞘瘤','small intestinal adenocarcinoma':'小肠腺癌','liver cancer':'肝癌','biliary tract cancer':'胆道癌','pancreatic carcinoma':'胰腺癌','cholangiocarcinoma':'胆管癌','chemotherapy':'化疗','radiotherapy':'放疗','crizotinib':'克唑替尼','alectinib':'阿来替尼'
   };
-  const zhPathways = {'mapk pathway':'MAPK 通路','jak-stat signaling pathway':'JAK-STAT 信号通路','wnt/β-catenin pathway':'Wnt/β-连环蛋白通路','alk signaling pathway':'ALK 信号通路','met signaling pathway':'MET 信号通路','pi3k/akt signaling pathway':'PI3K/AKT 信号通路','egfr signaling pathway':'EGFR 信号通路'};
+  const zhPathways = {'ras/mapk signaling pathway':'RAS/MAPK 信号通路','mapk pathway':'MAPK 通路','jak-stat signaling pathway':'JAK-STAT 信号通路','wnt/β-catenin pathway':'Wnt/β-连环蛋白通路','alk signaling pathway':'ALK 信号通路','met signaling pathway':'MET 信号通路','pi3k/akt signaling pathway':'PI3K/AKT 信号通路','egfr signaling pathway':'EGFR 信号通路'};
   const zhDirections = {activated:'激活',inhibited:'抑制','regulation direction unclear':'调控方向不明'};
   const t = (key) => text[state.lang][key] || key;
   function localized(value, kind = 'term') {
