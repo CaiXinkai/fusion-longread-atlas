@@ -123,8 +123,20 @@ class Neo4jRAGUnitTests(unittest.TestCase):
             "In non-small cell lung cancer, EML4--ALK activates ALK signaling and responded to crizotinib.",
         ])
         self.assertIn("non-small cell lung cancer", contexts["cancers"])
-        self.assertIn("ALK signaling", contexts["pathways"])
+        self.assertIn("ALK signaling pathway (activated)", contexts["pathways"])
         self.assertEqual(contexts["drugs"], ["crizotinib"])
+
+    def test_context_facets_normalize_schwannoma_and_exclude_generic_pathway(self):
+        contexts = Neo4jRAGRetriever._source_text_contexts([
+            "The SH3PXD2A-HTRA1 fusion was identified in vestibular schwannomas and activates the MAPK pathway.",
+            "A downstream signaling pathway was also assessed.",
+        ])
+        self.assertEqual(contexts["cancers"], ["schwannoma"])
+        self.assertEqual(contexts["pathways"], ["MAPK pathway (activated)"])
+
+    def test_catalogue_filter_uses_normalized_context_labels(self):
+        row = {"cancers": ["lung cancer"], "pathways": ["MAPK pathway (activated)"], "drugs": []}
+        self.assertTrue(Neo4jRAGRetriever._matches_catalogue_filters(row, "肺癌", "激活", ""))
 
 
 if __name__ == "__main__":

@@ -24,7 +24,7 @@ _CANCER_CONTEXT_PATTERN = re.compile(
     r"(?:lung|breast|colorectal|colon|rectal|ovarian|prostate|gastric|liver|"
     r"pancreatic|thyroid|renal|kidney|bladder|cervical|endometrial|melanoma|"
     r"glioblastoma|glioma|leukemia|lymphoma|sarcoma|myeloma|neuroblastoma|"
-    r"head and neck|biliary|cholangiocarcinoma|small intestinal)"
+    r"head and neck|biliary|cholangiocarcinoma|small intestinal|schwannomas?)"
     r"(?:\s+(?:cancer|carcinoma|adenocarcinoma|sarcoma|leukemia|lymphoma))?\b",
     re.IGNORECASE,
 )
@@ -37,6 +37,28 @@ _THERAPEUTIC_TERMS = (
     "nilotinib", "osimertinib", "gefitinib", "erlotinib", "pembrolizumab",
     "nivolumab", "chemotherapy", "radiotherapy",
 )
+
+# Catalogue labels are derived from source-grounded claims, but their literal
+# surface forms are too inconsistent to act as reliable facets.  These rules
+# intentionally recognize only bounded disease/pathway names; they do not
+# classify arbitrary prose as a cancer or a pathway.
+_PATHWAY_TERMS = (
+    ("MAPK pathway", re.compile(r"\b(?:MAPK|RAS/MAPK|ERK)\s*(?:signaling\s*)?pathway\b", re.IGNORECASE)),
+    ("JAK-STAT signaling pathway", re.compile(r"\bJAK[- ]?STAT\s*(?:signaling\s*)?pathway\b", re.IGNORECASE)),
+    ("Wnt/β-catenin pathway", re.compile(r"\bWnt\s*(?:/|[- ])\s*(?:β|beta)[- ]?catenin\s*(?:signaling\s*)?pathway\b", re.IGNORECASE)),
+    ("ALK signaling pathway", re.compile(r"\bALK\s*(?:signaling(?:\s+pathway)?|pathway)\b", re.IGNORECASE)),
+    ("MET signaling pathway", re.compile(r"\b(?:(?:HGF|hepatocyte\s+growth\s+factor)\s*/\s*)?MET\s*(?:signaling\s*)?pathway\b", re.IGNORECASE)),
+    ("PI3K/AKT signaling pathway", re.compile(r"\bPI3K(?:\s*/\s*AKT)?\s*(?:signaling\s*)?pathway\b", re.IGNORECASE)),
+    ("EGFR signaling pathway", re.compile(r"\b(?:AREG[- ]?)?EGFR\s*(?:signaling\s*)?pathway\b", re.IGNORECASE)),
+)
+_ACTIVATION_PATTERN = re.compile(r"\b(?:activate|activates|activated|activation|drive|drives|driven|induce|induces|induced)\b", re.IGNORECASE)
+_INHIBITION_PATTERN = re.compile(r"\b(?:inhibit|inhibits|inhibited|inhibition|block|blocks|blocked|suppress|suppresses|suppressed)\b", re.IGNORECASE)
+_CHINESE_FILTER_ALIASES = {
+    "肺癌": "lung cancer", "非小细胞肺癌": "non-small cell lung cancer", "肺腺癌": "lung adenocarcinoma",
+    "神经鞘瘤": "schwannoma", "淋巴瘤": "lymphoma", "白血病": "leukemia", "肉瘤": "sarcoma",
+    "乳腺癌": "breast cancer", "肝癌": "liver cancer", "胰腺癌": "pancreatic carcinoma",
+    "结直肠癌": "colorectal cancer", "甲状腺癌": "thyroid cancer", "激活": "activated", "抑制": "inhibited",
+}
 
 
 @dataclass(frozen=True)
@@ -248,12 +270,8 @@ class Neo4jRAGRetriever:
         neural-symbolic claims keep their typed fields and take precedence.
         """
         joined = "\n".join(str(text or "") for text in texts)
-        cancers = cls._distinct_text(_CANCER_CONTEXT_PATTERN.findall(joined))
-        pathway_matches = []
-        for match in _PATHWAY_CONTEXT_PATTERN.finditer(joined):
-            label = re.sub(r"^.*\b(?:activate|activates|activated|inhibit|inhibits|inhibited|drive|drives|driven|mediate|mediates|mediated|regulate|regulates|regulated)\s+", "", match.group(0), flags=re.IGNORECASE)
-            pathway_matches.append(re.sub(r"^(?:the|a|an)\s+", "", label, flags=re.IGNORECASE))
-        pathways = cls._distinct_text(pathway_matches)
+        cancers = cls._canonical_cancers(_CANCER_CONTEXT_PATTERN.findall(joined))
+        pathways = cls._canonical_pathways(texts)
         lower = joined.casefold()
         drugs = [term for term in _THERAPEUTIC_TERMS if re.search(rf"\b{re.escape(term)}\b", lower)]
         return {
@@ -263,10 +281,81 @@ class Neo4jRAGRetriever:
         }
 
     @classmethod
+    def _canonical_cancers(cls, values: list[Any]) -> list[str]:
+        labels: list[str] = []
+        for value in values:
+            text = re.sub(r"\s+", " ", str(value or "")).strip()
+            if not text:
+                continue
+            candidates = _CANCER_CONTEXT_PATTERN.findall(text) or [text]
+            for candidate in candidates:
+                lower = candidate.casefold().strip()
+                if re.search(r"\bschwannomas?\b", lower): label = "schwannoma"
+                elif "non-small" in lower and "lung" in lower: label = "non-small cell lung cancer"
+                elif "lung adenocarcinoma" in lower: label = "lung adenocarcinoma"
+                elif re.search(r"\blung\b", lower): label = "lung cancer"
+                elif "small intestinal" in lower: label = "small intestinal adenocarcinoma"
+                elif "colorectal" in lower: label = "colorectal cancer"
+                elif re.search(r"\bcolon\b", lower): label = "colon cancer"
+                elif re.search(r"\bbreast\b", lower): label = "breast cancer"
+                elif re.search(r"\bprostate\b", lower): label = "prostate cancer"
+                elif re.search(r"\bthyroid\b", lower): label = "thyroid cancer"
+                elif re.search(r"\brenal\b|\bkidney\b", lower): label = "renal cancer"
+                elif re.search(r"\bliver\b", lower): label = "liver cancer"
+                elif re.search(r"\bpancreatic\b", lower): label = "pancreatic carcinoma"
+                elif re.search(r"\bbiliary\b", lower): label = "biliary tract cancer"
+                elif re.search(r"\bcholangiocarcinoma\b", lower): label = "cholangiocarcinoma"
+                elif re.search(r"\bhead and neck\b", lower): label = "head and neck cancer"
+                elif re.search(r"\b(leukemia|lymphoma|sarcoma|melanoma|myeloma|neuroblastoma|glioma|glioblastoma)\b", lower): label = re.search(r"\b(leukemia|lymphoma|sarcoma|melanoma|myeloma|neuroblastoma|glioma|glioblastoma)\b", lower).group(1)
+                elif len(text) <= 80: label = text
+                else: continue
+                labels.append(label)
+        return cls._distinct_text(labels)
+
+    @classmethod
+    def _canonical_pathways(cls, values: list[Any]) -> list[str]:
+        directions: dict[str, set[str]] = {}
+        for value in values:
+            for sentence in re.split(r"(?<=[.!?])\s+|\n+", str(value or "")):
+                for name, pattern in _PATHWAY_TERMS:
+                    if not pattern.search(sentence):
+                        continue
+                    if _ACTIVATION_PATTERN.search(sentence): direction = "activated"
+                    elif _INHIBITION_PATTERN.search(sentence): direction = "inhibited"
+                    else: direction = "regulation direction unclear"
+                    directions.setdefault(name, set()).add(direction)
+        labels: list[str] = []
+        for name in sorted(directions):
+            observed = directions[name]
+            # A directional observation is more informative than an untyped
+            # mention of the same pathway.  Preserve opposed directions rather
+            # than silently reconciling them.
+            if "activated" in observed: labels.append(f"{name} (activated)")
+            if "inhibited" in observed: labels.append(f"{name} (inhibited)")
+            if not observed.intersection({"activated", "inhibited"}): labels.append(f"{name} (regulation direction unclear)")
+        return labels
+
+    @classmethod
     def _merge_catalogue_contexts(cls, row: dict[str, Any]) -> None:
-        fallback = cls._source_text_contexts(row.pop("evidence_texts", []) or [])
-        for key in ("cancers", "pathways", "drugs"):
-            row[key] = cls._distinct_text([*(row.get(key) or []), *fallback[key]])
+        evidence_texts = row.pop("evidence_texts", []) or []
+        fallback = cls._source_text_contexts(evidence_texts)
+        row["cancers"] = cls._canonical_cancers([*(row.get("cancers") or []), *fallback["cancers"]])
+        row["pathways"] = cls._canonical_pathways([*(row.get("pathways") or []), *evidence_texts])
+        row["drugs"] = cls._distinct_text([*(row.get("drugs") or []), *fallback["drugs"]])
+
+    @staticmethod
+    def _matches_catalogue_filters(row: dict[str, Any], cancer: str, pathway: str, drug: str) -> bool:
+        def normalized(value: str) -> str:
+            raw = str(value or "").strip().casefold()
+            return _CHINESE_FILTER_ALIASES.get(raw, raw)
+
+        def matches(query: str, values: list[Any]) -> bool:
+            query = normalized(query)
+            return not query or any(query in str(value).casefold() for value in values)
+
+        return (matches(cancer, row.get("cancers") or [])
+                and matches(pathway, row.get("pathways") or [])
+                and matches(drug, row.get("drugs") or []))
 
     def literature_fusions(
         self,
@@ -312,48 +401,23 @@ class Neo4jRAGRetriever:
           reduce(values=[], item IN drug_values |
             CASE WHEN trim(toString(item))='' OR item IN values THEN values ELSE values + item END) AS drugs
         WHERE ($text_query = '' OR toLower(coalesce(e.label, '')) CONTAINS $text_query OR toLower(coalesce(e.normalized_id, '')) CONTAINS $text_query)
-          AND ($cancer = '' OR any(value IN cancers WHERE toLower(toString(value)) CONTAINS $cancer))
-          AND ($pathway = '' OR any(value IN pathways WHERE toLower(toString(value)) CONTAINS $pathway))
-          AND ($drug = '' OR any(value IN drugs WHERE toLower(toString(value)) CONTAINS $drug))
         RETURN e.entity_id AS entity_id, e.label AS fusion_name, e.normalized_id AS normalized_id,
           size(article_ids) AS article_count, size(claims) AS evidence_count,
           cancers[0..12] AS cancers, pathways[0..12] AS pathways, drugs[0..12] AS drugs,
           [item IN claims WHERE item.evidence_sentence IS NOT NULL | item.evidence_sentence][0..80] AS evidence_texts
         ORDER BY article_count DESC, evidence_count DESC, fusion_name ASC
-        SKIP $offset LIMIT $limit
-        """
-        count_query = """
-        MATCH (e:Entity {entity_type:'fusion'})
-        OPTIONAL MATCH (:Article)-[:ASSERTS]->(c:Claim)-[:ABOUT]->(e)
-        WITH e, [item IN collect(c) WHERE item IS NOT NULL AND coalesce(item.graph_layer, '') <> 'AUDIT_ONLY'] AS claims
-        WITH e, claims,
-          [item IN claims WHERE item.cancer_type IS NOT NULL | item.cancer_type] +
-          [item IN claims WHERE item.predicate = 'DETECTED_IN' AND item.object_text IS NOT NULL | item.object_text] AS cancer_values,
-          [item IN claims WHERE item.predicate = 'ASSOCIATED_WITH_PATHWAY' AND item.object_text IS NOT NULL | item.object_text] AS pathway_values,
-          [item IN claims WHERE item.predicate = 'ASSOCIATED_WITH_DRUG_RESPONSE' AND item.object_text IS NOT NULL | item.object_text] AS drug_values
-        WITH e, claims,
-          reduce(values=[], item IN cancer_values |
-            CASE WHEN trim(toString(item))='' OR item IN values THEN values ELSE values + item END) AS cancers,
-          reduce(values=[], item IN pathway_values |
-            CASE WHEN trim(toString(item))='' OR item IN values THEN values ELSE values + item END) AS pathways,
-          reduce(values=[], item IN drug_values |
-            CASE WHEN trim(toString(item))='' OR item IN values THEN values ELSE values + item END) AS drugs
-        WHERE ($text_query = '' OR toLower(coalesce(e.label, '')) CONTAINS $text_query OR toLower(coalesce(e.normalized_id, '')) CONTAINS $text_query)
-          AND ($cancer = '' OR any(value IN cancers WHERE toLower(toString(value)) CONTAINS $cancer))
-          AND ($pathway = '' OR any(value IN pathways WHERE toLower(toString(value)) CONTAINS $pathway))
-          AND ($drug = '' OR any(value IN drugs WHERE toLower(toString(value)) CONTAINS $drug))
-        RETURN count(e) AS total
+        LIMIT 10000
         """
         with self.driver.session(database=self.database, default_access_mode="READ") as session:
             rows = [record.data() for record in session.run(catalogue_query, **filters)]
-            # A grouped Cypher pipeline has no output row when no fusion entity
-            # survives the filters.  That is a valid empty catalogue, not a
-            # transport failure; ``single()`` therefore may be ``None``.
-            total_record = session.run(count_query, **filters).single()
-            total = int(total_record["total"] or 0) if total_record is not None else 0
         for row in rows:
             row["gene_pair_id"] = self._literature_fusion_id(row.get("normalized_id") or row.get("fusion_name"))
             self._merge_catalogue_contexts(row)
+        rows = [row for row in rows if self._matches_catalogue_filters(
+            row, filters["cancer"], filters["pathway"], filters["drug"]
+        )]
+        total = len(rows)
+        rows = rows[filters["offset"]:filters["offset"] + filters["limit"]]
         return {
             "fusions": rows,
             "total": total,
