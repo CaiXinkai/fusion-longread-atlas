@@ -143,6 +143,18 @@ class Neo4jRAGUnitTests(unittest.TestCase):
             ["RhoA-MKL1-SRF signaling pathway (inhibited)"],
         )
 
+    def test_context_facets_exclude_negated_cancer_but_keep_positive_peer_context(self):
+        contexts = Neo4jRAGRetriever._source_text_contexts([
+            "Only one lung cancer sample tested positive, whereas none were detected in breast cancer cases."
+        ])
+        self.assertEqual(contexts["cancers"], ["lung cancer"])
+
+    def test_context_facets_extract_pathway_from_source_title(self):
+        contexts = Neo4jRAGRetriever._source_text_contexts([
+            "ACTA1 is inhibited by PAX3-FOXO1 through RhoA-MKL1-SRF signaling pathway and impairs tumour growth."
+        ])
+        self.assertIn("RhoA-MKL1-SRF signaling pathway (inhibited)", contexts["pathways"])
+
     def test_catalogue_filter_uses_normalized_context_labels(self):
         row = {"cancers": ["lung cancer"], "pathways": ["MAPK pathway (activated)"], "drugs": []}
         self.assertTrue(Neo4jRAGRetriever._matches_catalogue_filters(row, "肺癌", "激活", ""))

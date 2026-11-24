@@ -58,6 +58,11 @@ _GENERIC_NAMED_PATHWAY_PATTERN = re.compile(
     re.IGNORECASE,
 )
 _GENERIC_PATHWAY_NOISE = {"pathway", "signaling", "downstream", "upstream", "important", "canonical"}
+_NEGATED_CANCER_CONTEXT_PATTERN = re.compile(
+    r"\b(?:not\s+(?:found|detected|present|identified|observed|seen)|"
+    r"no|none|without|absence\s+of|negative\s+for)\b.{0,120}$",
+    re.IGNORECASE,
+)
 _CHINESE_FILTER_ALIASES = {
     "肺癌": "lung cancer", "非小细胞肺癌": "non-small cell lung cancer", "肺腺癌": "lung adenocarcinoma",
     "神经鞘瘤": "schwannoma", "淋巴瘤": "lymphoma", "白血病": "leukemia", "肉瘤": "sarcoma",
@@ -274,13 +279,23 @@ class Neo4jRAGRetriever:
         This is only a compatibility layer for older untyped claims.  New
         neural-symbolic claims keep their typed fields and take precedence.
         """
-        joined = "\n".join(str(text or "") for text in texts)
-        cancers = cls._canonical_cancers(_CANCER_CONTEXT_PATTERN.findall(joined))
+        cancers: list[str] = []
+        for value in texts:
+            for sentence in re.split(r"(?<=[.!?])\s+|\n+", str(value or "")):
+                for match in _CANCER_CONTEXT_PATTERN.finditer(sentence):
+                    # Keep positive contexts in a mixed sentence (for example,
+                    # lung positive but breast negative), while dropping the
+                    # cancer named after a local negative observation.
+                    prefix = sentence[max(0, match.start() - 140):match.start()]
+                    if _NEGATED_CANCER_CONTEXT_PATTERN.search(prefix):
+                        continue
+                    cancers.append(match.group(0))
         pathways = cls._canonical_pathways(texts)
+        joined = "\n".join(str(text or "") for text in texts)
         lower = joined.casefold()
         drugs = [term for term in _THERAPEUTIC_TERMS if re.search(rf"\b{re.escape(term)}\b", lower)]
         return {
-            "cancers": cancers,
+            "cancers": cls._canonical_cancers(cancers),
             "pathways": pathways,
             "drugs": cls._distinct_text(drugs),
         }
@@ -362,7 +377,10 @@ class Neo4jRAGRetriever:
     def _merge_catalogue_contexts(cls, row: dict[str, Any]) -> None:
         evidence_texts = row.pop("evidence_texts", []) or []
         fallback = cls._source_text_contexts(evidence_texts)
-        row["cancers"] = cls._canonical_cancers([*(row.get("cancers") or []), *fallback["cancers"]])
+        # Source text is the authoritative context surface.  Earlier rule
+        # extraction could label a negative mention ("not detected in breast
+        # cancer") as a cancer context, so do not merge unpaired legacy labels.
+        row["cancers"] = fallback["cancers"]
         row["pathways"] = cls._canonical_pathways([*(row.get("pathways") or []), *evidence_texts])
         row["drugs"] = cls._distinct_text([*(row.get("drugs") or []), *fallback["drugs"]])
 
@@ -410,13 +428,14 @@ class Neo4jRAGRetriever:
         OPTIONAL MATCH (a:Article)-[:MENTIONS]->(e)
         OPTIONAL MATCH (:Article)-[:ASSERTS]->(c:Claim)-[:ABOUT]->(e)
         WITH e, collect(DISTINCT a.canonical_id) AS article_ids,
+          collect(DISTINCT a.title) AS article_titles,
           [item IN collect(DISTINCT c) WHERE item IS NOT NULL AND coalesce(item.graph_layer, '') <> 'AUDIT_ONLY'] AS claims
-        WITH e, article_ids, claims,
+        WITH e, article_ids, article_titles, claims,
           [item IN claims WHERE item.cancer_type IS NOT NULL | item.cancer_type] +
           [item IN claims WHERE item.predicate = 'DETECTED_IN' AND item.object_text IS NOT NULL | item.object_text] AS cancer_values,
           [item IN claims WHERE item.predicate = 'ASSOCIATED_WITH_PATHWAY' AND item.object_text IS NOT NULL | item.object_text] AS pathway_values,
           [item IN claims WHERE item.predicate = 'ASSOCIATED_WITH_DRUG_RESPONSE' AND item.object_text IS NOT NULL | item.object_text] AS drug_values
-        WITH e, article_ids, claims,
+        WITH e, article_ids, article_titles, claims,
           reduce(values=[], item IN cancer_values |
             CASE WHEN trim(toString(item))='' OR item IN values THEN values ELSE values + item END) AS cancers,
           reduce(values=[], item IN pathway_values |
@@ -427,7 +446,8 @@ class Neo4jRAGRetriever:
         RETURN e.entity_id AS entity_id, e.label AS fusion_name, e.normalized_id AS normalized_id,
           size(article_ids) AS article_count, size(claims) AS evidence_count,
           cancers[0..12] AS cancers, pathways[0..12] AS pathways, drugs[0..12] AS drugs,
-          [item IN claims WHERE item.evidence_sentence IS NOT NULL | item.evidence_sentence][0..80] AS evidence_texts
+          ([item IN claims WHERE item.evidence_sentence IS NOT NULL | item.evidence_sentence][0..80]
+            + article_titles[0..80]) AS evidence_texts
         ORDER BY article_count DESC, evidence_count DESC, fusion_name ASC
         LIMIT 10000
         """
@@ -508,7 +528,8 @@ class Neo4jRAGRetriever:
         MATCH (a:Article)-[:ASSERTS]->(c:Claim)-[:ABOUT]->(e:Entity {entity_id:$entity_id})
         WHERE coalesce(c.graph_layer, '') <> 'AUDIT_ONLY'
         RETURN c.predicate AS predicate, c.object_text AS object_text, c.cancer_type AS cancer_type,
-          c.evidence_sentence AS evidence_sentence
+          c.evidence_sentence AS evidence_sentence, c.evidence_paragraph AS evidence_paragraph,
+          a.title AS title
         """
         atlas_query = """
         MATCH (g:GenePair)
@@ -542,13 +563,16 @@ class Neo4jRAGRetriever:
                 item["doi_url"] = f"https://doi.org/{item['doi']}" if item.get("doi") else None
                 item["pubmed_url"] = f"https://pubmed.ncbi.nlm.nih.gov/{item['pmid']}/" if item.get("pmid") else None
         typed_context = {
-            "cancers": [item.get("cancer_type") or item.get("object_text") for item in contexts
-                        if item.get("cancer_type") or (item.get("predicate") == "DETECTED_IN" and item.get("object_text"))],
+            "cancers": [],
             "pathways": [item.get("object_text") for item in contexts
                          if item.get("predicate") == "ASSOCIATED_WITH_PATHWAY" and item.get("object_text")],
             "drugs": [item.get("object_text") for item in contexts
                       if item.get("predicate") == "ASSOCIATED_WITH_DRUG_RESPONSE" and item.get("object_text")],
-            "evidence_texts": [item.get("evidence_sentence") for item in contexts],
+            "evidence_texts": [
+                value for item in contexts
+                for value in (item.get("evidence_sentence"), item.get("evidence_paragraph"), item.get("title"))
+                if value
+            ],
         }
         self._merge_catalogue_contexts(typed_context)
         return {
