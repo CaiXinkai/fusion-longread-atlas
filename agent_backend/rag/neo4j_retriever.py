@@ -83,6 +83,13 @@ _FUSION_PARTNER_TITLE_ALIASES = {
     "EWSR1": ("EWS",),
     "FLI1": ("FLI-1",),
 }
+# Historic literature imports contain one audited entity-level typo: every
+# claim attached to EWSR1|FLII names the EWS--FLI-1 fusion.  FLII is itself a
+# valid gene symbol, so this must remain a full-pair correction rather than a
+# global partner-symbol rewrite.
+_LITERATURE_FUSION_PAIR_ALIASES = {
+    "EWSR1|FLII": "EWSR1|FLI1",
+}
 _POSITIVE_CANCER_PREDICATES = {"DETECTED_IN", "ASSOCIATED_WITH_CLINICAL_CONTEXT"}
 
 # Catalogue labels are derived from source-grounded claims, but their literal
@@ -319,7 +326,17 @@ class Neo4jRAGRetriever:
     @staticmethod
     def _literature_fusion_id(value: str) -> str:
         """Normalize an exported fusion identifier without changing its direction."""
-        return str(value or "").strip().upper().replace("--", "|").replace("::", "|")
+        normalized = str(value or "").strip().upper().replace("--", "|").replace("::", "|")
+        return _LITERATURE_FUSION_PAIR_ALIASES.get(normalized, normalized)
+
+    @staticmethod
+    def _literature_fusion_source_ids(canonical_id: str) -> list[str]:
+        """Return the exact stored IDs that belong to an audited canonical pair."""
+        return [
+            canonical_id,
+            *(source_id for source_id, target_id in _LITERATURE_FUSION_PAIR_ALIASES.items()
+              if target_id == canonical_id),
+        ]
 
     @staticmethod
     def _distinct_text(values: list[Any], limit: int = 12) -> list[str]:
@@ -633,6 +650,48 @@ class Neo4jRAGRetriever:
         row["pathways"] = cls._canonical_pathways(source_texts)
         row["drugs"], row["treatment_contexts"] = cls._therapy_contexts(contexts, fusion_id)
 
+    @classmethod
+    def _merge_catalogue_entities(cls, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Merge only explicit, audited duplicate literature fusion entities."""
+        grouped: dict[str, dict[str, Any]] = {}
+        for row in rows:
+            canonical_id = cls._literature_fusion_id(row.get("normalized_id") or row.get("fusion_name"))
+            entry = grouped.setdefault(canonical_id, {
+                "entity_ids": [], "article_ids": [], "claim_ids": [],
+                "article_titles": [], "evidence_texts": [], "evidence_paragraphs": [],
+                "cancer_contexts": [],
+            })
+            entry["entity_ids"].append(row.get("entity_id"))
+            # The fallback keeps compatibility with lightweight test/mocked
+            # records; production rows always carry the real IDs above.
+            entity_key = str(row.get("entity_id") or canonical_id)
+            entry["article_ids"].extend(
+                row.get("article_ids") or
+                [f"{entity_key}:article:{index}" for index in range(int(row.get("article_count") or 0))]
+            )
+            entry["claim_ids"].extend(
+                row.get("claim_ids") or
+                [f"{entity_key}:claim:{index}" for index in range(int(row.get("evidence_count") or 0))]
+            )
+            for field in ("article_titles", "evidence_texts", "evidence_paragraphs", "cancer_contexts"):
+                entry[field].extend(row.get(field) or [])
+
+        merged: list[dict[str, Any]] = []
+        for canonical_id, entry in grouped.items():
+            # Keep the public identifier canonical even when only the historic
+            # source entity was present in the database.
+            entry["entity_id"] = "|".join(sorted(str(value) for value in entry.pop("entity_ids") if value))
+            entry["fusion_name"] = canonical_id.replace("|", "--")
+            entry["normalized_id"] = canonical_id
+            entry["gene_pair_id"] = canonical_id
+            article_ids = {str(value) for value in entry.pop("article_ids") if value}
+            claim_ids = {str(value) for value in entry.pop("claim_ids") if value}
+            entry["article_count"] = len(article_ids)
+            entry["evidence_count"] = len(claim_ids)
+            cls._merge_catalogue_contexts(entry, canonical_id)
+            merged.append(entry)
+        return merged
+
     @staticmethod
     def _matches_catalogue_filters(row: dict[str, Any], cancer: str, pathway: str, drug: str) -> bool:
         def normalized(value: str) -> str:
@@ -694,6 +753,8 @@ class Neo4jRAGRetriever:
         WHERE ($text_query = '' OR toLower(coalesce(e.label, '')) CONTAINS $text_query OR toLower(coalesce(e.normalized_id, '')) CONTAINS $text_query)
         RETURN e.entity_id AS entity_id, e.label AS fusion_name, e.normalized_id AS normalized_id,
           size(article_ids) AS article_count, size(claims) AS evidence_count,
+          article_ids AS article_ids,
+          [item IN claims | item.claim_id] AS claim_ids,
           cancers[0..12] AS cancers, pathways[0..12] AS pathways, drugs[0..12] AS drugs,
           [item IN claims WHERE item.evidence_sentence IS NOT NULL | item.evidence_sentence][0..80] AS evidence_texts,
           [item IN claims WHERE item.evidence_paragraph IS NOT NULL | item.evidence_paragraph][0..80] AS evidence_paragraphs,
@@ -706,9 +767,7 @@ class Neo4jRAGRetriever:
         """
         with self.driver.session(database=self.database, default_access_mode="READ") as session:
             rows = [record.data() for record in session.run(catalogue_query, **filters)]
-        for row in rows:
-            row["gene_pair_id"] = self._literature_fusion_id(row.get("normalized_id") or row.get("fusion_name"))
-            self._merge_catalogue_contexts(row, row["gene_pair_id"])
+        rows = self._merge_catalogue_entities(rows)
         rows = [row for row in rows if self._matches_catalogue_filters(
             row, filters["cancer"], filters["pathway"], filters["drug"]
         )]
@@ -731,11 +790,11 @@ class Neo4jRAGRetriever:
     ) -> dict[str, Any] | None:
         """Return one literature-only fusion profile with source provenance."""
         normalized_id = self._literature_fusion_id(gene_pair_id)
+        source_gene_pair_ids = self._literature_fusion_source_ids(normalized_id)
         entity_query = """
         MATCH (e:Entity {entity_type:'fusion'})
-        WHERE replace(replace(toUpper(coalesce(e.normalized_id, e.label)), '--', '|'), '::', '|') = $gene_pair_id
-        RETURN e.entity_id AS entity_id, e.label AS fusion_name, e.normalized_id AS normalized_id
-        LIMIT 1
+        WHERE replace(replace(toUpper(coalesce(e.normalized_id, e.label)), '--', '|'), '::', '|') IN $source_gene_pair_ids
+        RETURN collect(DISTINCT e.entity_id) AS entity_ids
         """
         claim_filter = """
           AND ($claim_text = ''
@@ -746,8 +805,9 @@ class Neo4jRAGRetriever:
             OR toLower(coalesce(a.title, '')) CONTAINS $claim_text)
         """
         claims_query = f"""
-        MATCH (a:Article)-[:ASSERTS]->(c:Claim)-[:ABOUT]->(e:Entity {{entity_id:$entity_id}})
-        WHERE coalesce(c.graph_layer, '') <> 'AUDIT_ONLY'
+        MATCH (a:Article)-[:ASSERTS]->(c:Claim)-[:ABOUT]->(e:Entity)
+        WHERE e.entity_id IN $entity_ids
+          AND coalesce(c.graph_layer, '') <> 'AUDIT_ONLY'
         {claim_filter}
         RETURN c.claim_id AS claim_id, c.predicate AS predicate, c.object_text AS object_text,
           c.cancer_type AS cancer_type, c.evidence_type AS evidence_type, c.polarity AS polarity,
@@ -760,13 +820,15 @@ class Neo4jRAGRetriever:
         SKIP $claim_offset LIMIT $claim_limit
         """
         claim_total_query = f"""
-        MATCH (a:Article)-[:ASSERTS]->(c:Claim)-[:ABOUT]->(e:Entity {{entity_id:$entity_id}})
-        WHERE coalesce(c.graph_layer, '') <> 'AUDIT_ONLY'
+        MATCH (a:Article)-[:ASSERTS]->(c:Claim)-[:ABOUT]->(e:Entity)
+        WHERE e.entity_id IN $entity_ids
+          AND coalesce(c.graph_layer, '') <> 'AUDIT_ONLY'
         {claim_filter}
         RETURN count(c) AS total
         """
         articles_query = """
-        MATCH (a:Article)-[:MENTIONS]->(e:Entity {entity_id:$entity_id})
+        MATCH (a:Article)-[:MENTIONS]->(e:Entity)
+        WHERE e.entity_id IN $entity_ids
         OPTIONAL MATCH (a)-[:ASSERTS]->(c:Claim)-[:ABOUT]->(e)
         WITH a, count(DISTINCT CASE WHEN coalesce(c.graph_layer, '') <> 'AUDIT_ONLY' THEN c END) AS evidence_count
         RETURN a.canonical_id AS article_id, a.title AS title, a.doi AS doi, a.pmid AS pmid,
@@ -775,12 +837,14 @@ class Neo4jRAGRetriever:
         SKIP $article_offset LIMIT $article_limit
         """
         article_total_query = """
-        MATCH (a:Article)-[:MENTIONS]->(e:Entity {entity_id:$entity_id})
+        MATCH (a:Article)-[:MENTIONS]->(e:Entity)
+        WHERE e.entity_id IN $entity_ids
         RETURN count(DISTINCT a) AS total
         """
         contexts_query = """
-        MATCH (a:Article)-[:ASSERTS]->(c:Claim)-[:ABOUT]->(e:Entity {entity_id:$entity_id})
-        WHERE coalesce(c.graph_layer, '') <> 'AUDIT_ONLY'
+        MATCH (a:Article)-[:ASSERTS]->(c:Claim)-[:ABOUT]->(e:Entity)
+        WHERE e.entity_id IN $entity_ids
+          AND coalesce(c.graph_layer, '') <> 'AUDIT_ONLY'
         RETURN c.predicate AS predicate, c.object_text AS object_text, c.cancer_type AS cancer_type,
           c.evidence_sentence AS evidence_sentence, c.evidence_paragraph AS evidence_paragraph,
           a.title AS title
@@ -794,12 +858,19 @@ class Neo4jRAGRetriever:
         LIMIT 1
         """
         with self.driver.session(database=self.database, default_access_mode="READ") as session:
-            entity_record = session.run(entity_query, gene_pair_id=normalized_id).single()
-            if entity_record is None:
+            entity_record = session.run(
+                entity_query, source_gene_pair_ids=source_gene_pair_ids
+            ).single()
+            if entity_record is None or not entity_record["entity_ids"]:
                 return None
-            entity = entity_record.data()
+            entity_ids = entity_record["entity_ids"]
+            entity = {
+                "entity_id": "|".join(sorted(entity_ids)),
+                "fusion_name": normalized_id.replace("|", "--"),
+                "normalized_id": normalized_id,
+            }
             parameters = {
-                "entity_id": entity["entity_id"],
+                "entity_ids": entity_ids,
                 "claim_text": claim_query.strip().lower(),
                 "claim_limit": claim_limit,
                 "claim_offset": claim_offset,
@@ -810,7 +881,7 @@ class Neo4jRAGRetriever:
             claim_total_record = session.run(claim_total_query, **parameters).single()
             articles = [record.data() for record in session.run(articles_query, **parameters)]
             article_total_record = session.run(article_total_query, **parameters).single()
-            contexts = [record.data() for record in session.run(contexts_query, entity_id=entity["entity_id"])]
+            contexts = [record.data() for record in session.run(contexts_query, entity_ids=entity_ids)]
             atlas_record = session.run(atlas_query, gene_pair_id=normalized_id).single()
         for collection in (claims, articles):
             for item in collection:

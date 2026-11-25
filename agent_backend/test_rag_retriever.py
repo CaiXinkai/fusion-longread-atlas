@@ -243,6 +243,33 @@ class Neo4jRAGUnitTests(unittest.TestCase):
             ["Ewing sarcoma"],
         )
 
+    def test_catalogue_merges_audited_ewsr1_flii_import_typo_only(self):
+        rows = [
+            {
+                "entity_id": "fusion:correct", "fusion_name": "EWSR1--FLI1",
+                "normalized_id": "EWSR1|FLI1", "article_ids": ["a1"],
+                "claim_ids": ["c1"], "article_titles": [], "evidence_texts": [],
+                "evidence_paragraphs": [], "cancer_contexts": [],
+            },
+            {
+                "entity_id": "fusion:historic-typo", "fusion_name": "EWSR1--FLII",
+                "normalized_id": "EWSR1|FLII", "article_ids": ["a2"],
+                "claim_ids": ["c2"], "article_titles": [], "evidence_texts": [],
+                "evidence_paragraphs": [], "cancer_contexts": [],
+            },
+            {
+                "entity_id": "fusion:real-flii-partner", "fusion_name": "OTHER--FLII",
+                "normalized_id": "OTHER|FLII", "article_ids": ["a3"],
+                "claim_ids": ["c3"], "article_titles": [], "evidence_texts": [],
+                "evidence_paragraphs": [], "cancer_contexts": [],
+            },
+        ]
+        merged = Neo4jRAGRetriever._merge_catalogue_entities(rows)
+        by_pair = {row["gene_pair_id"]: row for row in merged}
+        self.assertEqual(set(by_pair), {"EWSR1|FLI1", "OTHER|FLII"})
+        self.assertEqual(by_pair["EWSR1|FLI1"]["article_count"], 2)
+        self.assertEqual(by_pair["EWSR1|FLI1"]["evidence_count"], 2)
+
     def test_cancer_context_uses_nearest_fusion_anchored_malignancy(self):
         records = [
             {
