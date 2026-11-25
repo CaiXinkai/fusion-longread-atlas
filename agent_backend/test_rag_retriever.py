@@ -215,19 +215,24 @@ class Neo4jRAGUnitTests(unittest.TestCase):
         )
 
     def test_cancer_context_normalizes_ewing_family_aliases(self):
+        legacy_symbol_record = {
+            "predicate": "DETECTED_IN",
+            "evidence_sentence": (
+                "The diagnosis of ESFT was confirmed by detecting EWS/FLI-1 fusion gene using RT-PCR."
+            ),
+        }
+        self.assertEqual(
+            Neo4jRAGRetriever._positive_cancer_contexts([legacy_symbol_record], "EWSR1|FLI1"),
+            ["Ewing sarcoma"],
+        )
         records = [
-            {
-                "predicate": "DETECTED_IN",
-                "evidence_sentence": (
-                    "RT-PCR detected the EWS/FLI-1 fusion gene, confirming the diagnosis of ESFT."
-                ),
-            },
             {
                 "predicate": "DETECTED_IN",
                 "evidence_sentence": (
                     "The EWSR1-FLI1 fusion was identified in extraskeletal Ewing's sarcoma."
                 ),
             },
+            legacy_symbol_record,
             {
                 "predicate": "DETECTED_IN",
                 "evidence_sentence": "通过 RT-PCR 检出 EWS/FLI-1 融合基因，确诊为肾脏尤因肉瘤。",

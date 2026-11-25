@@ -74,7 +74,15 @@ _THERAPY_RELATION_PATTERN = re.compile(
     r"administered|received|combined\s+with)\b",
     re.IGNORECASE,
 )
-_FUSION_PARTNER_TITLE_ALIASES = {"ABL1": ("ABL",)}
+# Stable historical symbols used by source literature.  These aliases are
+# only considered as a direction-preserving *pair* by `_fusion_spans`; e.g.
+# `EWS/FLI-1` can match EWSR1|FLI1, but a standalone `EWS` cannot create a
+# fusion context.
+_FUSION_PARTNER_TITLE_ALIASES = {
+    "ABL1": ("ABL",),
+    "EWSR1": ("EWS",),
+    "FLI1": ("FLI-1",),
+}
 _POSITIVE_CANCER_PREDICATES = {"DETECTED_IN", "ASSOCIATED_WITH_CLINICAL_CONTEXT"}
 
 # Catalogue labels are derived from source-grounded claims, but their literal
