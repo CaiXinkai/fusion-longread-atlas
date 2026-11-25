@@ -97,10 +97,16 @@ class Fasta:
         offset, bases, width = self.index[key]
         with self.path.open("rb") as handle:
             chunks = []
-            for position in range(start, end):
+            position = start
+            # A genomic block typically spans hundreds to thousands of bases.
+            # Read contiguous stretches per FASTA line; doing one seek/open per
+            # nucleotide makes a few hundred long reads effectively unusable.
+            while position < end:
                 line, column = divmod(position, bases)
+                take = min(end - position, bases - column)
                 handle.seek(offset + line * width + column)
-                chunks.append(handle.read(1).decode())
+                chunks.append(handle.read(take).decode())
+                position += take
         return "".join(chunks)
 
 
