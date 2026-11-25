@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse, json, sqlite3
 from pathlib import Path
 
-REQUIRED = {"article","acquisition","parsed_document","passage","entity","mention","relation","literature_claim","provenance_activity","knowledge_release"}
+REQUIRED = {"article","acquisition","parsed_document","passage","entity","mention","relation","literature_claim","case_image_evidence","case_image_fusion","provenance_activity","knowledge_release"}
 
 
 def main() -> int:
@@ -42,6 +42,10 @@ def main() -> int:
         if duplicate_claims: errors.append(f"duplicate claim groups: {duplicate_claims}")
         unknown_license=db.execute("SELECT COUNT(*) FROM acquisition WHERE status LIKE 'retrieved_open%' AND COALESCE(license,'')='' ").fetchone()[0]
         if unknown_license: warnings.append(f"retrieved full text with unspecified license: {unknown_license}")
+        unlicensed_images=db.execute("SELECT COUNT(*) FROM case_image_evidence WHERE COALESCE(license,'')='' ").fetchone()[0]
+        if unlicensed_images: errors.append(f"case images without license: {unlicensed_images}")
+        orphan_images=db.execute("SELECT COUNT(*) FROM case_image_evidence i LEFT JOIN case_image_fusion f USING(image_id) WHERE f.image_id IS NULL").fetchone()[0]
+        if orphan_images: errors.append(f"case images without fusion link: {orphan_images}")
     finally: db.close()
     report={"status":"PASS" if not errors else "FAIL","errors":errors,"warnings":warnings,"counts":counts,
             "claim_context":{"paragraph_linked":paragraph_claims,"sentence_only":claims_without_context}}

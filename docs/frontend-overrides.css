@@ -537,6 +537,7 @@ body[data-page="home"] main#top > :not(.home-hero) { max-width: 1240px; margin-i
 .evidence-network-node.drug circle { stroke:color-mix(in srgb,#cb9eff 75%,var(--line)); }
 .evidence-network-node.center circle { fill:color-mix(in srgb,var(--teal) 22%,var(--panel)); stroke:var(--teal); stroke-width:3; }
 .evidence-network-node text { fill:var(--ink); font-size:12px; font-weight:750; pointer-events:none; }
+.case-image-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:10px}.case-image-card{padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--panel2)}.case-image-card>div:first-child{display:flex;justify-content:space-between;gap:8px}.case-image-card span,.case-image-card small{display:block;color:var(--muted);font-size:.72rem}.case-image-card span{padding:2px 6px;border-radius:999px;background:color-mix(in srgb,var(--teal) 12%,var(--panel))}.case-image-card p{margin:8px 0;font-size:.84rem;line-height:1.45}.case-image-card a{display:inline-block;margin:6px 8px 0 0;color:var(--teal);font-size:.78rem;font-weight:750;text-decoration:none}
 @media(max-width:900px){.literature-evidence-head{align-items:stretch;flex-direction:column}.literature-evidence-search{max-width:none}.evidence-network{min-height:210px}}
 @media(max-width:600px){.literature-evidence-search{flex-direction:column}.literature-evidence-search .detail-button{width:100%}}
 

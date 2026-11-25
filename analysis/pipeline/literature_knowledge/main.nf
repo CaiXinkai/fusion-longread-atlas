@@ -139,6 +139,29 @@ process EXTRACT_PASSAGES {
     """
 }
 
+process EXTRACT_CASE_IMAGE_EVIDENCE {
+    publishDir params.outdir, mode: 'copy', overwrite: true
+
+    input:
+    path articles
+    path manifest
+    path documents
+    path entities
+    path mentions
+
+    output:
+    path 'case_image_evidence.jsonl', emit: case_images
+
+    script:
+    def implementationHash = implementationFingerprint(['bin/extract_case_image_evidence.py', 'bin/common.py'])
+    """
+    # implementation-fingerprint: ${implementationHash}
+    python '${projectDir}/bin/extract_case_image_evidence.py' \\
+      --articles '${articles}' --manifest '${manifest}' --documents '${documents}' \\
+      --entities '${entities}' --mentions '${mentions}' --output case_image_evidence.jsonl
+    """
+}
+
 process EXTRACT_CLAIMS {
     publishDir params.outdir, mode: 'copy', overwrite: true
 
@@ -252,6 +275,7 @@ process BUILD_KNOWLEDGE_BASE {
     path mentions
     path relations
     path claims
+    path case_images
 
     output:
     path 'literature_knowledge.sqlite', emit: database
@@ -265,7 +289,7 @@ process BUILD_KNOWLEDGE_BASE {
     python '${projectDir}/bin/build_knowledge_base.py' \\
       --articles '${articles}' --events '${events}' --manifest '${manifest}' \\
       --parsed '${parsed}' --passages '${passages}' --entities '${entities}' --mentions '${mentions}' \\
-      --relations '${relations}' --claims '${claims}' --query '${params.query.replace("'", "'\\''")}' \\
+      --relations '${relations}' --claims '${claims}' --case-images '${case_images}' --query '${params.query.replace("'", "'\\''")}' \\
       --database literature_knowledge.sqlite --annotations fusion_annotations.tsv \\
       --provenance provenance.json
     """
@@ -348,6 +372,13 @@ workflow {
         VALIDATE_NEURAL_CLAIMS(EXTRACT_CLAIMS.out.claims)
         claimsForBuild = VALIDATE_NEURAL_CLAIMS.out.claims
     }
+    EXTRACT_CASE_IMAGE_EVIDENCE(
+        DISCOVER_LITERATURE.out.articles,
+        ACQUIRE_OPEN_FULLTEXT.out.manifest,
+        ACQUIRE_OPEN_FULLTEXT.out.documents,
+        entitiesForClaims,
+        mentionsForClaims
+    )
     BUILD_KNOWLEDGE_BASE(
         DISCOVER_LITERATURE.out.articles,
         DISCOVER_LITERATURE.out.events,
@@ -357,7 +388,8 @@ workflow {
         entitiesForClaims,
         mentionsForClaims,
         EXTRACT_KNOWLEDGE.out.relations,
-        claimsForBuild
+        claimsForBuild,
+        EXTRACT_CASE_IMAGE_EVIDENCE.out.case_images
     )
     VALIDATE_KNOWLEDGE_BASE(BUILD_KNOWLEDGE_BASE.out.database)
     if (neo4jEnabled) {
