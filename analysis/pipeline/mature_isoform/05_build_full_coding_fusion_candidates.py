@@ -196,10 +196,14 @@ def main():
 
     table = args.output_dir / "eml4_alk_full_coding_candidates.tsv"
     fasta = args.output_dir / "eml4_alk_full_coding_candidates.fa"
+    evidence = args.output_dir / "eml4_alk_full_coding_candidate_read_support.tsv"
     fields = ["candidate_id", "fusion_name", "feature_id", "genomic_chain_signature", "supporting_direct_full_reads", "samples", "representative_sample", "representative_nr_isoform", "representative_raw_id", "sequence_length", "junction_offset", "sequence_class"]
-    with table.open("w", encoding="utf-8", newline="") as tab, fasta.open("w", encoding="utf-8") as fa:
+    evidence_fields = ["candidate_id", "sample_id", "nr_isoform_id", "raw_id", "sequence_length", "feature_id", "genomic_chain_signature"]
+    with table.open("w", encoding="utf-8", newline="") as tab, fasta.open("w", encoding="utf-8") as fa, evidence.open("w", encoding="utf-8", newline="") as ev:
         writer = csv.DictWriter(tab, fieldnames=fields, delimiter="\t", lineterminator="\n")
+        evidence_writer = csv.DictWriter(ev, fieldnames=evidence_fields, delimiter="\t", lineterminator="\n")
         writer.writeheader()
+        evidence_writer.writeheader()
         for index, ((feature, chain), members) in enumerate(sorted(candidates.items()), 1):
             # All reads here cover both coding terminals.  The longest projected
             # span maximises observed UTR evidence without inventing sequence.
@@ -212,10 +216,20 @@ def main():
             offset = len(project(reference, left_chrom, trim_blocks(left_alignment[3], left_bp, left_strand, "left"), left_strand))
             row = {"candidate_id": candidate_id, "fusion_name": args.fusion, "feature_id": feature, "genomic_chain_signature": chain, "supporting_direct_full_reads": len(members), "samples": ";".join(sorted({member[0] for member in members})), "representative_sample": sample, "representative_nr_isoform": nr_id, "representative_raw_id": raw_id, "sequence_length": len(sequence), "junction_offset": offset, "sequence_class": "OBSERVED_FULL_CODING_SPAN_REFERENCE_PROJECTED"}
             writer.writerow(row)
+            for member_sample, member_nr, member_raw, member_sequence, _, _ in members:
+                evidence_writer.writerow({
+                    "candidate_id": candidate_id,
+                    "sample_id": member_sample,
+                    "nr_isoform_id": member_nr,
+                    "raw_id": member_raw,
+                    "sequence_length": len(member_sequence),
+                    "feature_id": feature,
+                    "genomic_chain_signature": chain,
+                })
             fa.write(">" + "|".join(f"{key}={value}" for key, value in row.items() if key not in {"genomic_chain_signature", "samples"}) + "\n")
             for pos in range(0, len(sequence), 80):
                 fa.write(sequence[pos:pos + 80] + "\n")
-    print({"direct_full_reads": sum(len(value) for value in candidates.values()), "candidate_sequences": len(candidates), "table": str(table), "fasta": str(fasta)})
+    print({"direct_full_reads": sum(len(value) for value in candidates.values()), "candidate_sequences": len(candidates), "table": str(table), "fasta": str(fasta), "read_support": str(evidence)})
 
 
 if __name__ == "__main__":
