@@ -243,6 +243,33 @@ class Neo4jRAGUnitTests(unittest.TestCase):
             ["Ewing sarcoma"],
         )
 
+    def test_cancer_context_rejects_negated_fusion_at_an_anatomic_site(self):
+        records = [{
+            "predicate": "DETECTED_IN",
+            "polarity": "NEGATED",
+            "evidence_sentence": (
+                "The foot and lung lesions were positive for SYT/SSX, whereas "
+                "the EWS/FLI1 transcript was not detected in either lesion."
+            ),
+        }]
+        self.assertEqual(
+            Neo4jRAGRetriever._positive_cancer_contexts(records, "EWSR1|FLI1"),
+            [],
+        )
+
+    def test_cancer_context_preserves_cervical_pnet_without_calling_it_cervical_cancer(self):
+        records = [{
+            "predicate": "DETECTED_IN",
+            "polarity": "AFFIRMED",
+            "evidence_sentence": (
+                "The EWS-FLI1 fusion gene confirmed the diagnosis of cervical PNET."
+            ),
+        }]
+        self.assertEqual(
+            Neo4jRAGRetriever._positive_cancer_contexts(records, "EWSR1|FLI1"),
+            ["cervical PNET"],
+        )
+
     def test_catalogue_merges_audited_ewsr1_flii_import_typo_only(self):
         rows = [
             {

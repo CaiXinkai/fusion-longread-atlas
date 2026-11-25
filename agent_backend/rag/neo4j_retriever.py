@@ -36,6 +36,17 @@ _CANCER_CONTEXT_PATTERN = re.compile(
 # dependable between adjacent Han characters, so Ewing-family terms use their
 # own literal matcher rather than being forced through the English token rule.
 _EWING_SARCOMA_CHINESE_PATTERN = re.compile(r"(?:尤因|尤文)(?:氏)?肉瘤(?:家族(?:肿瘤)?)?")
+# Keep a documented tumour entity at an unusual site distinct from the broad
+# organ-cancer label.  A cervical PNET is not a cervical carcinoma.
+_SITE_SPECIFIC_TUMOUR_PATTERN = re.compile(
+    r"\b(?:cervical|cervix)\s+(?:primitive\s+neuroectodermal\s+tumou?r|pnet)\b",
+    re.IGNORECASE,
+)
+_ANATOMICAL_SITE_ONLY_TERMS = {
+    "lung", "renal", "kidney", "liver", "cervical", "endometrial", "uterine",
+    "vulvar", "testicular", "thyroid", "pancreatic", "oral", "nasopharyngeal",
+    "oropharyngeal", "laryngeal", "thymic", "biliary", "colon", "breast", "prostate",
+}
 _PATHWAY_CONTEXT_PATTERN = re.compile(
     r"\b(?:[A-Za-z0-9β/+\-]+\s+){0,5}(?:pathway|signaling|cascade)\b", re.IGNORECASE
 )
@@ -115,6 +126,11 @@ _GENERIC_PATHWAY_NOISE = {"pathway", "signaling", "downstream", "upstream", "imp
 _NEGATED_CANCER_CONTEXT_PATTERN = re.compile(
     r"\b(?:not\s+(?:found|detected|present|identified|observed|seen)|"
     r"no|none|without|absence\s+of|negative\s+for)\b.{0,120}$",
+    re.IGNORECASE,
+)
+_NEGATED_FUSION_PATTERN = re.compile(
+    r"\b(?:fusion(?:\s+(?:gene|transcript))?|transcript|gene\s+rearrangement)\b"
+    r".{0,100}\b(?:not\s+(?:detected|found|identified|present)|negative\s+for)\b",
     re.IGNORECASE,
 )
 _GENE_NAME_DISEASE_SPANS = (
@@ -439,8 +455,17 @@ class Neo4jRAGRetriever:
     def _cancer_context_matches(sentence: str) -> list[tuple[tuple[int, int], str]]:
         """Return literal non-negated cancer mentions outside expanded gene names."""
         matches: list[tuple[tuple[int, int], str]] = []
-        source_matches = [*_CANCER_CONTEXT_PATTERN.finditer(sentence), *_EWING_SARCOMA_CHINESE_PATTERN.finditer(sentence)]
+        source_matches = [
+            *_CANCER_CONTEXT_PATTERN.finditer(sentence),
+            *_EWING_SARCOMA_CHINESE_PATTERN.finditer(sentence),
+            *_SITE_SPECIFIC_TUMOUR_PATTERN.finditer(sentence),
+        ]
         for match in source_matches:
+            if match.group(0).casefold().strip() in _ANATOMICAL_SITE_ONLY_TERMS:
+                # A lesion site, metastasis site, or surgical target is not a
+                # cancer entity.  This prevents "lung lesion" from becoming
+                # "lung cancer" and avoids similar organ-site false labels.
+                continue
             prefix = sentence[max(0, match.start() - 140):match.start()]
             if _NEGATED_CANCER_CONTEXT_PATTERN.search(prefix):
                 continue
@@ -463,11 +488,15 @@ class Neo4jRAGRetriever:
         for record in records:
             if str(record.get("predicate") or "") not in _POSITIVE_CANCER_PREDICATES:
                 continue
+            if str(record.get("polarity") or "").upper() in {"NEGATED", "NEGATIVE"}:
+                continue
             text = record.get("evidence_sentence") or record.get("evidence_paragraph") or ""
             for sentence in re.split(r"(?<=[.!?])\s+|\n+", str(text)):
-                fusion_spans = cls._fusion_spans(sentence, fusion_id)
-                if not fusion_spans:
+                if not cls._fusion_spans(sentence, fusion_id):
                     continue
+                if _NEGATED_FUSION_PATTERN.search(sentence):
+                    continue
+                fusion_spans = cls._fusion_spans(sentence, fusion_id)
                 candidates = cls._cancer_context_matches(sentence)
                 if not candidates:
                     continue
@@ -537,6 +566,9 @@ class Neo4jRAGRetriever:
             if _EWING_SARCOMA_CHINESE_PATTERN.search(text):
                 labels.append("Ewing sarcoma")
                 continue
+            if _SITE_SPECIFIC_TUMOUR_PATTERN.search(text):
+                labels.append("cervical PNET")
+                continue
             candidates = _CANCER_CONTEXT_PATTERN.findall(text) or [text]
             for candidate in candidates:
                 lower = candidate.casefold().strip()
@@ -563,6 +595,7 @@ class Neo4jRAGRetriever:
                 elif re.search(r"\boropharyngeal\b", lower): label = "oropharyngeal cancer"
                 elif re.search(r"\blaryngeal\b", lower): label = "laryngeal cancer"
                 elif re.search(r"\b(?:endometrial|uterine)\b", lower): label = "endometrial cancer"
+                elif re.search(r"\bcervical\s+(?:primitive\s+neuroectodermal\s+tumou?r|pnet)\b", lower): label = "cervical PNET"
                 elif re.search(r"\bcervical\b", lower): label = "cervical cancer"
                 elif re.search(r"\bvulvar\b", lower): label = "vulvar cancer"
                 elif re.search(r"\btesticular\b", lower): label = "testicular cancer"
@@ -759,6 +792,7 @@ class Neo4jRAGRetriever:
           [item IN claims WHERE item.evidence_sentence IS NOT NULL | item.evidence_sentence][0..80] AS evidence_texts,
           [item IN claims WHERE item.evidence_paragraph IS NOT NULL | item.evidence_paragraph][0..80] AS evidence_paragraphs,
           [item IN claims | {predicate:item.predicate, object_text:item.object_text,
+            polarity:item.polarity,
             evidence_sentence:item.evidence_sentence,
             evidence_paragraph:item.evidence_paragraph}][0..160] AS cancer_contexts,
           article_titles[0..80] AS article_titles
@@ -846,6 +880,7 @@ class Neo4jRAGRetriever:
         WHERE e.entity_id IN $entity_ids
           AND coalesce(c.graph_layer, '') <> 'AUDIT_ONLY'
         RETURN c.predicate AS predicate, c.object_text AS object_text, c.cancer_type AS cancer_type,
+          c.polarity AS polarity,
           c.evidence_sentence AS evidence_sentence, c.evidence_paragraph AS evidence_paragraph,
           a.title AS title
         """
