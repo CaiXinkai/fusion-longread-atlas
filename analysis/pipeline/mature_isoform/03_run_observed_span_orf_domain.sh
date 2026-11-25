@@ -16,7 +16,7 @@ Usage:
     --work-dir OUTPUT_DIRECTORY \
     --pfam Pfam-A.hmm \
     --swissprot uniprot_sprot_human.dmnd \
-    [--threads 16] [--min-aa 100]
+    [--threads 16] [--min-aa 100] [--no-refine-starts]
 EOF
 }
 
@@ -26,6 +26,7 @@ PFAM=""
 SWISSPROT=""
 THREADS=16
 MIN_AA=100
+NO_REFINE_STARTS=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --fasta) FASTA=$2; shift 2 ;;
@@ -34,6 +35,7 @@ while [[ $# -gt 0 ]]; do
     --swissprot) SWISSPROT=$2; shift 2 ;;
     --threads) THREADS=$2; shift 2 ;;
     --min-aa) MIN_AA=$2; shift 2 ;;
+    --no-refine-starts) NO_REFINE_STARTS=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
   esac
@@ -76,10 +78,18 @@ hmmscan --cpu "$THREADS" --cut_ga \
   --domtblout candidate_orfs.pfam.domtblout "$PFAM" "$CANDIDATE_PEP" \
   > candidate_orfs.pfam.txt
 
+PREDICT_OPTIONS=()
+if [[ "$NO_REFINE_STARTS" -eq 1 ]]; then
+  # Required for very small validation panels, where a start-codon PWM cannot
+  # be trained robustly. This changes start-site refinement only, not ORF
+  # enumeration or the DIAMOND/Pfam evidence filters.
+  PREDICT_OPTIONS+=(--no_refine_starts)
+fi
+
 TransDecoder.Predict -t "$INPUT" \
   --retain_blastp_hits candidate_orfs.swissprot.outfmt6 \
   --retain_pfam_hits candidate_orfs.pfam.domtblout \
-  --single_best_only
+  --single_best_only "${PREDICT_OPTIONS[@]}"
 
 FINAL_PEP="${INPUT}.transdecoder.pep"
 [[ -s "$FINAL_PEP" ]] || { echo "No final ORFs selected" >&2; exit 1; }
