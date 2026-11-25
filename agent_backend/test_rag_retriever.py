@@ -214,6 +214,30 @@ class Neo4jRAGUnitTests(unittest.TestCase):
             ["rhabdomyosarcoma"],
         )
 
+    def test_cancer_context_normalizes_ewing_family_aliases(self):
+        records = [
+            {
+                "predicate": "DETECTED_IN",
+                "evidence_sentence": (
+                    "RT-PCR detected the EWS/FLI-1 fusion gene, confirming the diagnosis of ESFT."
+                ),
+            },
+            {
+                "predicate": "DETECTED_IN",
+                "evidence_sentence": (
+                    "The EWSR1-FLI1 fusion was identified in extraskeletal Ewing's sarcoma."
+                ),
+            },
+            {
+                "predicate": "DETECTED_IN",
+                "evidence_sentence": "通过 RT-PCR 检出 EWS/FLI-1 融合基因，确诊为肾脏尤因肉瘤。",
+            },
+        ]
+        self.assertEqual(
+            Neo4jRAGRetriever._positive_cancer_contexts(records, "EWSR1|FLI1"),
+            ["Ewing sarcoma"],
+        )
+
     def test_cancer_context_uses_nearest_fusion_anchored_malignancy(self):
         records = [
             {

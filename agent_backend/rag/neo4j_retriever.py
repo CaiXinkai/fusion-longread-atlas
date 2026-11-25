@@ -25,12 +25,17 @@ _CANCER_CONTEXT_PATTERN = re.compile(
     r"pancreatic|thyroid|renal|kidney|bladder|cervical|endometrial|uterine|vulvar|testicular|"
     r"esophageal|oral|nasopharyngeal|oropharyngeal|laryngeal|thymic|melanoma|mesothelioma|"
     r"glioblastoma|glioma|medulloblastoma|retinoblastoma|leukemia|lymphoma|rhabdomyosarcoma|"
-    r"osteosarcoma|liposarcoma|leiomyosarcoma|angiosarcoma|fibrosarcoma|ewing sarcoma|sarcoma|"
+    r"osteosarcoma|liposarcoma|leiomyosarcoma|angiosarcoma|fibrosarcoma|"
+    r"(?:extra[- ]?(?:skeletal|osseous)\s+)?ewing(?:['’]s)?\s+(?:sarcoma|family(?:\s+(?:of\s+)?tumou?rs?)?|tumou?r)|esft|sarcoma|"
     r"myeloma|neuroblastoma|hepatocellular carcinoma|head and neck|biliary|cholangiocarcinoma|"
     r"small intestinal|schwannomas?)"
     r"(?:\s+(?:cancer|carcinoma|adenocarcinoma|sarcoma|leukemia|lymphoma))?\b",
     re.IGNORECASE,
 )
+# Chinese full text is retained for a subset of source papers.  `\b` is not
+# dependable between adjacent Han characters, so Ewing-family terms use their
+# own literal matcher rather than being forced through the English token rule.
+_EWING_SARCOMA_CHINESE_PATTERN = re.compile(r"(?:尤因|尤文)(?:氏)?肉瘤(?:家族(?:肿瘤)?)?")
 _PATHWAY_CONTEXT_PATTERN = re.compile(
     r"\b(?:[A-Za-z0-9β/+\-]+\s+){0,5}(?:pathway|signaling|cascade)\b", re.IGNORECASE
 )
@@ -116,7 +121,8 @@ _CHINESE_FILTER_ALIASES = {
     "肺癌": "lung cancer", "非小细胞肺癌": "non-small cell lung cancer", "肺腺癌": "lung adenocarcinoma",
     "神经鞘瘤": "schwannoma", "淋巴瘤": "lymphoma", "白血病": "leukemia", "肉瘤": "sarcoma",
     "乳腺癌": "breast cancer", "肝癌": "liver cancer", "胰腺癌": "pancreatic carcinoma",
-    "结直肠癌": "colorectal cancer", "甲状腺癌": "thyroid cancer", "激活": "activated", "抑制": "inhibited",
+    "结直肠癌": "colorectal cancer", "甲状腺癌": "thyroid cancer", "尤因肉瘤": "Ewing sarcoma",
+    "尤文肉瘤": "Ewing sarcoma", "激活": "activated", "抑制": "inhibited",
 }
 
 
@@ -408,7 +414,8 @@ class Neo4jRAGRetriever:
     def _cancer_context_matches(sentence: str) -> list[tuple[tuple[int, int], str]]:
         """Return literal non-negated cancer mentions outside expanded gene names."""
         matches: list[tuple[tuple[int, int], str]] = []
-        for match in _CANCER_CONTEXT_PATTERN.finditer(sentence):
+        source_matches = [*_CANCER_CONTEXT_PATTERN.finditer(sentence), *_EWING_SARCOMA_CHINESE_PATTERN.finditer(sentence)]
+        for match in source_matches:
             prefix = sentence[max(0, match.start() - 140):match.start()]
             if _NEGATED_CANCER_CONTEXT_PATTERN.search(prefix):
                 continue
@@ -502,6 +509,9 @@ class Neo4jRAGRetriever:
             text = re.sub(r"\s+", " ", str(value or "")).strip()
             if not text:
                 continue
+            if _EWING_SARCOMA_CHINESE_PATTERN.search(text):
+                labels.append("Ewing sarcoma")
+                continue
             candidates = _CANCER_CONTEXT_PATTERN.findall(text) or [text]
             for candidate in candidates:
                 lower = candidate.casefold().strip()
@@ -539,7 +549,11 @@ class Neo4jRAGRetriever:
                 elif re.search(r"\bleiomyosarcoma\b", lower): label = "leiomyosarcoma"
                 elif re.search(r"\bangiosarcoma\b", lower): label = "angiosarcoma"
                 elif re.search(r"\bfibrosarcoma\b", lower): label = "fibrosarcoma"
-                elif re.search(r"\bewing sarcoma\b", lower): label = "Ewing sarcoma"
+                elif re.search(
+                    r"\b(?:extra[- ]?(?:skeletal|osseous)\s+)?ewing(?:['’]s)?\s+"
+                    r"(?:sarcoma|family(?:\s+(?:of\s+)?tumou?rs?)?|tumou?r)|esft\b",
+                    lower,
+                ): label = "Ewing sarcoma"
                 elif re.search(r"\bmedulloblastoma\b", lower): label = "medulloblastoma"
                 elif re.search(r"\bretinoblastoma\b", lower): label = "retinoblastoma"
                 elif re.search(r"\b(leukemia|lymphoma|sarcoma|melanoma|myeloma|neuroblastoma|glioma|glioblastoma)\b", lower): label = re.search(r"\b(leukemia|lymphoma|sarcoma|melanoma|myeloma|neuroblastoma|glioma|glioblastoma)\b", lower).group(1)
