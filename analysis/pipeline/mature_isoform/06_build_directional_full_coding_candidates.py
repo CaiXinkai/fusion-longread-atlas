@@ -14,6 +14,7 @@ import csv
 import gzip
 import importlib.util
 import statistics
+import sys
 from collections import defaultdict
 from pathlib import Path
 
@@ -28,6 +29,9 @@ def legacy_module():
     if spec is None or spec.loader is None:
         raise RuntimeError(f"Cannot load reconstruction core: {path}")
     module = importlib.util.module_from_spec(spec)
+    # dataclasses resolves postponed annotations via sys.modules while the
+    # legacy reconstruction module is executing.
+    sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
 
