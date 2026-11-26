@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build defensible reference-projected sequences for HC fusion isoforms.
 
-Revision 2 adds evidence-constrained rescue for internal alignment block
+Revision 3 adds evidence-constrained rescue for internal alignment block
 boundaries, reproducible extended anchors, fuzzy core splice chains, terminal
 read truncation, and non-competing extra alignments.  The original strict run
 should be retained as a baseline and revision 2 written to a new output folder.
@@ -22,6 +22,13 @@ The main FASTA therefore contains reference-projected, observed-span sequences.
 Sample variants and unsupported insertions are intentionally not invented.  Every
 decision is recorded in gzip-compressed audit tables.  Per-sample checkpoints make
 large runs resumable.
+
+Fusion reads must be mapped without a fixed transcript-strand option.  A
+strand-forced minimap2 invocation (for example ``-uf``) is inappropriate for
+an inversion fusion such as EML4--ALK: its two genomic partners legitimately
+map on opposite reference strands.  Mapping remains splice-aware, while the
+per-partner orientation checks below decide whether the two split alignments
+are transcript coherent.
 
 Only minimap2 is required externally.  Reference extraction uses a pure-Python
 FASTA index reader; an existing ``.fai`` is required (create once with
@@ -474,7 +481,10 @@ def load_support(path: Path) -> dict[str, list[str]]:
 def run_minimap2(exe: str, index: Path, reads: Path, sam: Path, threads: int):
     sam.parent.mkdir(parents=True, exist_ok=True)
     tmp = sam.with_suffix(sam.suffix + ".tmp")
-    cmd = [exe, "-ax", "splice:hq", "-uf", "--secondary=no", "--cs=long", "-t", str(threads), str(index), str(reads)]
+    # Do not use -uf/-ur here.  Fusion RNA can connect partners on opposite
+    # genomic strands, so a single global transcript-strand assumption loses
+    # a legitimate split alignment (notably the 5' EML4 segment in EML4--ALK).
+    cmd = [exe, "-ax", "splice:hq", "--secondary=no", "--cs=long", "-t", str(threads), str(index), str(reads)]
     with tmp.open("wb") as out:
         proc = subprocess.run(cmd, stdout=out, stderr=subprocess.PIPE)
     if proc.returncode:
@@ -493,7 +503,7 @@ def file_signature(paths: list[Path], settings: dict) -> str:
 
 def checkpoint_signature(sample: str, hc_rows: list[dict], paths: list[Path], args) -> str:
     settings = {
-        "algorithm_revision": 2,
+        "algorithm_revision": 3,
         "sample": sample,
         "hc_rows": hc_rows,
         "reference_fasta": str(args.reference_fasta.resolve()),
@@ -536,7 +546,13 @@ def process_sample(sample: str, hc_rows: list[dict], args, ref: FastaIndex) -> t
     checkpoint = args.output_dir / "checkpoints" / sample
     checkpoint.mkdir(parents=True, exist_ok=True)
     sam_path = checkpoint / f"{sample}.fusion_reads.hg38.sam"
-    settings = {"minimap2": args.minimap2, "index": str(args.reference_index), "threads": args.threads}
+    settings = {
+        "algorithm_revision": 3,
+        "minimap2": args.minimap2,
+        "index": str(args.reference_index),
+        "threads": args.threads,
+        "strand_mode": "unconstrained_for_chimeric_fusion_reads",
+    }
     sig = file_signature([reads_path, args.reference_index], settings)
     sig_path = checkpoint / "alignment.signature"
     if not sam_path.is_file() or not sig_path.is_file() or sig_path.read_text().strip() != sig:
@@ -918,7 +934,7 @@ def main():
     write_tsv(args.output_dir / "06_best_hc_isoform_reference_sequence_audit.tsv.gz", ISOFORM_FIELDS, best_rows)
     classes = Counter(r.get("sequence_class", "") or r.get("status", "") for r in all_iso)
     methods = Counter(r.get("projection_method", "") or "NO_SEQUENCE" for r in all_iso)
-    summary = {"algorithm_revision": "2.1", "samples": len(samples), "hc_isoform_calls": len(all_iso),
+    summary = {"algorithm_revision": "3.0", "samples": len(samples), "hc_isoform_calls": len(all_iso),
                "sample_level_sequences": len(all_fasta), "best_unique_isoform_sequences": len(best_fasta),
                "classes": dict(classes), "projection_methods": dict(methods)}
     (args.output_dir / "06_summary.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
