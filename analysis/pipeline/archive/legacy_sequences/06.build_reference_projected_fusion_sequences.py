@@ -742,9 +742,20 @@ def process_sample(sample: str, hc_rows: list[dict], args, ref: FastaIndex) -> t
 def sample_ids(path: Path | None, hc: dict[str, list[dict]]) -> list[str]:
     if path is None:
         return sorted(hc)
+    # Accept either a normal one-column TSV with ``sample_id`` as its header,
+    # or a simple headerless one-ID-per-line file.  The latter is convenient
+    # for focused validation panels assembled with printf.
     with open_text(path) as handle:
-        rows = list(csv.DictReader(handle, delimiter="\t"))
-    return [clean(r.get("sample_id")) for r in rows if clean(r.get("sample_id")) in hc]
+        lines = [line.rstrip("\n\r") for line in handle if clean(line)]
+    if not lines:
+        return []
+    if clean(lines[0].split("\t", 1)[0]).lower() == "sample_id":
+        return [
+            clean(line.split("\t", 1)[0])
+            for line in lines[1:]
+            if clean(line.split("\t", 1)[0]) in hc
+        ]
+    return [clean(line.split("\t", 1)[0]) for line in lines if clean(line.split("\t", 1)[0]) in hc]
 
 
 def main():
@@ -790,6 +801,8 @@ def main():
     args.output_dir.mkdir(parents=True, exist_ok=True)
     hc = load_hc(args.hc_isoform_calls)
     samples = sample_ids(args.sample_list, hc)
+    if args.sample_list is not None and not samples:
+        p.error(f"No sample IDs from {args.sample_list} were found in --hc-isoform-calls")
     ref = FastaIndex(args.reference_fasta)
     all_iso, all_reads, all_fasta = [], [], []
     try:
