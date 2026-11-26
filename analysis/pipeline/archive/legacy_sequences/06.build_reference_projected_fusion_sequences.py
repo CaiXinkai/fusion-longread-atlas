@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build defensible reference-projected sequences for HC fusion isoforms.
 
-Revision 3 adds evidence-constrained rescue for internal alignment block
+Revision 4 adds evidence-constrained rescue for internal alignment block
 boundaries, reproducible extended anchors, fuzzy core splice chains, terminal
 read truncation, and non-competing extra alignments.  The original strict run
 should be retained as a baseline and revision 2 written to a new output folder.
@@ -29,6 +29,13 @@ an inversion fusion such as EML4--ALK: its two genomic partners legitimately
 map on opposite reference strands.  Mapping remains splice-aware, while the
 per-partner orientation checks below decide whether the two split alignments
 are transcript coherent.
+
+For a strictly anchored alignment, the declared CTAT breakpoint remains the
+sequence-projection boundary.  A nearest CIGAR block boundary is evidence that
+the read supports that breakpoint, not a licence to replace it by one or two
+bases.  Such a replacement can manufacture a frame shift at a coding fusion
+junction.  Only a reproducible *extended* anchor rescue is allowed to change
+the projected breakpoint.
 
 Only minimap2 is required externally.  Reference extraction uses a pure-Python
 FASTA index reader; an existing ``.fai`` is required (create once with
@@ -503,7 +510,7 @@ def file_signature(paths: list[Path], settings: dict) -> str:
 
 def checkpoint_signature(sample: str, hc_rows: list[dict], paths: list[Path], args) -> str:
     settings = {
-        "algorithm_revision": 3,
+        "algorithm_revision": 4,
         "sample": sample,
         "hc_rows": hc_rows,
         "reference_fasta": str(args.reference_fasta.resolve()),
@@ -547,11 +554,12 @@ def process_sample(sample: str, hc_rows: list[dict], args, ref: FastaIndex) -> t
     checkpoint.mkdir(parents=True, exist_ok=True)
     sam_path = checkpoint / f"{sample}.fusion_reads.hg38.sam"
     settings = {
-        "algorithm_revision": 3,
+        "algorithm_revision": 4,
         "minimap2": args.minimap2,
         "index": str(args.reference_index),
         "threads": args.threads,
         "strand_mode": "unconstrained_for_chimeric_fusion_reads",
+        "projection_boundary": "declared_breakpoint_unless_extended_rescue",
     }
     sig = file_signature([reads_path, args.reference_index], settings)
     sig_path = checkpoint / "alignment.signature"
@@ -628,8 +636,21 @@ def process_sample(sample: str, hc_rows: list[dict], args, ref: FastaIndex) -> t
                     elif extra:
                         rr["warning"] = "NONCOMPETING_EXTRA_ALIGNMENT_RETAINED"
                 if not reason:
-                    effective_left_bp = (left_bp[0], lm[2], left_bp[2])
-                    effective_right_bp = (right_bp[0], rm[2], right_bp[2])
+                    # For strict/internal-boundary support, retain the event
+                    # breakpoint supplied by CTAT.  Moving a boundary by even
+                    # 1--2 nt changes the translation frame.  An observed
+                    # boundary is used only for an independently reproducible
+                    # 21--100 bp extended-anchor rescue.
+                    effective_left_bp = (
+                        left_bp[0],
+                        lm[2] if left_method == "EXTENDED_BLOCK_BOUNDARY_RESCUE" else left_bp[1],
+                        left_bp[2],
+                    )
+                    effective_right_bp = (
+                        right_bp[0],
+                        rm[2] if right_method == "EXTENDED_BLOCK_BOUNDARY_RESCUE" else right_bp[1],
+                        right_bp[2],
+                    )
                     lb = trim_blocks(la, effective_left_bp, "left")
                     rb = trim_blocks(ra, effective_right_bp, "right")
                     if not lb or not rb: reason = "EMPTY_BLOCKS_AFTER_BREAKPOINT_TRIM"
@@ -947,7 +968,7 @@ def main():
     write_tsv(args.output_dir / "06_best_hc_isoform_reference_sequence_audit.tsv.gz", ISOFORM_FIELDS, best_rows)
     classes = Counter(r.get("sequence_class", "") or r.get("status", "") for r in all_iso)
     methods = Counter(r.get("projection_method", "") or "NO_SEQUENCE" for r in all_iso)
-    summary = {"algorithm_revision": "3.0", "samples": len(samples), "hc_isoform_calls": len(all_iso),
+    summary = {"algorithm_revision": "4.0", "samples": len(samples), "hc_isoform_calls": len(all_iso),
                "sample_level_sequences": len(all_fasta), "best_unique_isoform_sequences": len(best_fasta),
                "classes": dict(classes), "projection_methods": dict(methods)}
     (args.output_dir / "06_summary.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
