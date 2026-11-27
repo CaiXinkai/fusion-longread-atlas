@@ -76,8 +76,10 @@ process ACQUIRE_OPEN_FULLTEXT {
     path 'documents', emit: documents
 
     script:
+    def implementationHash = implementationFingerprint(['bin/acquire.py', 'bin/common.py'])
     def fixture = params.mode == 'fixture' ? "--fixture-dir '${params.fixture_dir}'" : ''
     """
+    # implementation-fingerprint: ${implementationHash}
     python '${projectDir}/bin/acquire.py' \\
       --articles '${articles}' --email '${params.email}' ${fixture} \\
       --documents documents --manifest acquisition_manifest.jsonl
