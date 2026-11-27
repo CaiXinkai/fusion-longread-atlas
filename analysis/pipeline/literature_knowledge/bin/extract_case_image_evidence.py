@@ -75,14 +75,14 @@ def fusion_pattern(fusion: dict) -> re.Pattern[str]:
     )
 
 
-def figure_source_url(article: dict, figure_id: str) -> str | None:
-    pmcid = clean(article.get("pmcid"))
+def figure_source_url(article: dict, manifest: dict, figure_id: str) -> str | None:
+    pmcid = clean(article.get("pmcid") or manifest.get("pmcid"))
     if pmcid:
         return f"https://pmc.ncbi.nlm.nih.gov/articles/{pmcid}/#{figure_id}"
     return clean(article.get("record_url")) or None
 
 
-def extract_article_figures(article: dict, document: Path, fusions: list[dict]) -> list[dict]:
+def extract_article_figures(article: dict, manifest: dict, document: Path, fusions: list[dict]) -> list[dict]:
     if document.suffix.lower() != ".xml":
         return []
     root = ET.parse(document).getroot()
@@ -112,7 +112,7 @@ def extract_article_figures(article: dict, document: Path, fusions: list[dict]) 
             "image_modality": "H_AND_E" if H_AND_E.search(caption) else "HISTOPATHOLOGY_OTHER",
             "case_context": "CASE_CONTEXT_REPORTED" if CASE_CONTEXT.search(caption) else "CASE_CONTEXT_UNCLEAR",
             "same_sample_fusion_status": status,
-            "source_url": figure_source_url(article, figure_id),
+            "source_url": figure_source_url(article, manifest, figure_id),
             "media_locator": graphic_locator(figure),
             "license": article.get("license"),
             "source_scope": "OPEN_ACCESS_FULL_TEXT",
@@ -142,16 +142,18 @@ def main() -> int:
             article_fusions[mention["article_id"]].append(fusion)
 
     collected: list[dict] = []
+    eligible_xml_documents = 0
     for article_id, mentioned_fusions in article_fusions.items():
         article, manifest = articles.get(article_id), manifests.get(article_id, {})
         local_path = manifest.get("local_path")
-        if article is None or not local_path or not article.get("is_open_access") or not (manifest.get("license") or article.get("license")):
+        if article is None or not local_path or not (manifest.get("license") or article.get("license")):
             continue
         document = args.documents / local_path
-        if document.is_file():
-            collected.extend(extract_article_figures(article, document, mentioned_fusions))
+        if document.suffix.lower() == ".xml" and document.is_file():
+            eligible_xml_documents += 1
+            collected.extend(extract_article_figures(article, manifest, document, mentioned_fusions))
     write_jsonl(args.output, collected)
-    print(f"Collected {len(collected)} open-access pathology figure candidates")
+    print(f"Collected {len(collected)} open-access pathology figure candidates from {eligible_xml_documents} licensed JATS XML documents")
     return 0
 
 
