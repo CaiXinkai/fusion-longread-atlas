@@ -1,8 +1,10 @@
 # 融合 RNA isoform 的 ORF 与 Pfam 注释方法
 
+> **当前状态：**本文档中的软件和注释方法仍可用，但早期 21,687 条输入及其 ORF/Pfam 数量是历史测试结果。正式重跑必须使用 V4 `06_all_reference_projected_isoforms.fa.gz` 中全部 `sequence_available = YES` 的 read-supported 序列。详见 [`../mature_isoform/README.md`](../mature_isoform/README.md)。
+
 ## 目的与输入
 
-本流程针对通过结构质控的癌细胞系融合 RNA isoform 序列进行编码潜能注释。输入为 `12.inputs_qc/` 中通过长度、断点两侧序列和结构一致性筛选的融合 isoform FASTA；每条序列均保留融合断点在重建 RNA 序列中的边界坐标。流程输出预测 ORF、与融合断点的相对关系、NMD 倾向、Swiss-Prot 同源支持和 Pfam 保守结构域注释。
+本流程针对癌细胞系中已成功进行 V4 raw-read/GRCh38 重建的 fusion RNA isoform 序列进行编码潜能注释。正式输入是 `06_all_reference_projected_isoforms.fa.gz`，包含全部 `sequence_available = YES` 的 HQ 和 low-support observed-span 序列。`annotation_supported_full_length` 只作结果解释标签，不作为 ORF 输入过滤条件。流程输出预测 ORF、与融合断点的相对关系、NMD 倾向、Swiss-Prot 同源支持和 Pfam 保守结构域注释。
 
 本流程的结果为**序列层面的计算预测**，不能单独作为融合蛋白表达、亲本结构域保留/破坏或功能效应的实验证据。
 
@@ -30,7 +32,7 @@
 7. **严格亲本 CDS 读框判定**：仅对跨 RNA 融合断点的预测 ORF，使用重建阶段选定的左右端转录本及匹配的 GENCODE v44 注释，将左侧融合面对的最后一个碱基和右侧融合面对的第一个碱基投影到各自亲本 CDS。若二者的 CDS phase 相同，标为 `IN_FRAME`；不同则标为 `FRAME_SHIFT`。任一端无可用转录本、无 CDS 或 RNA junction 不在亲本 CDS 内时，标为 `UNRESOLVED`，不强行归入 frameshift。
 8. **结果导出与数据库整合**：输出每个预测 ORF 的 CDS 坐标、长度、断点覆盖状态、junction phase、严格亲本 CDS 读框状态、NMD 状态、Swiss-Prot 命中和 Pfam domain；仅对最终选中的 ORF 保留 Pfam 命中。数据库详情页中的 ORF 蛋白序列由预测 CDS 翻译而来，融合断点以颜色分界标记，Pfam 覆盖的氨基酸以粗体显示。
 
-## 本次运行结果
+## 历史运行结果（不得导入当前正式数据库）
 
 | 指标 | 数量 |
 | --- | ---: |
@@ -43,6 +45,8 @@
 | `IN_FRAME` | 413 |
 | `FRAME_SHIFT` | 383 |
 | `UNRESOLVED`（跨断点 ORF） | 6,095 |
+
+这些数量来自早期 synthetic-contig/注释反推序列，仅作流程历史和软件验证记录。不得与 V4 序列重跑结果混合，也不得导入当前 Atlas 正式数据库。正式 V4 ORF/domain 数量应在新一轮全部 `sequence_available = YES` 序列运行完成后回填。
 
 流程以轻量模式运行（`RUN_INTERPROSCAN=0`），故未产生 InterProScan、GO 或 pathway 注释。Pfam 命中描述的是预测融合 ORF 上可识别的 domain，不应被解释为两个亲本蛋白 domain 的“保留”或“破坏”结论。
 

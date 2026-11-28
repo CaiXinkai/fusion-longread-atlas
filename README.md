@@ -10,6 +10,7 @@ and a static, privacy-conscious browser for the current high-confidence result.
 - Database builder: `analysis/pipeline/core/09_build_fusion_database.py`
 - Frontend data exporter: `analysis/pipeline/core/11_export_public_site_data.py`
 - Evidence-grounded database Agent: `agent_backend/README.md`
+- Fusion RNA isoform 序列获取终版流程：`analysis/pipeline/mature_isoform/README.md`
 
 The public frontend includes `docs/agent.html`. Its companion FastAPI service
 uses parameterized, read-only database tools and can optionally use the OpenAI

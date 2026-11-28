@@ -16,10 +16,10 @@
 
 1. 已建立服务器端功能注释流程，入口为
    `analysis/pipeline/server_functional/run_fusion_orf_domain.slurm`。
-2. 输入是结构质控后的融合 RNA isoform FASTA，并保留融合断点坐标、外显子块和原始 isoform ID 映射。
+2. 最终输入是 V4 从原始支持 reads 重比对 GRCh38 后生成的全部 `sequence_available = YES` 序列，即 `06_all_reference_projected_isoforms.fa.gz`；不使用 CTAT synthetic-contig/NR 序列或注释反推序列。
 3. 使用 TransDecoder 5.7.1 枚举和选择 ORF；使用 DIAMOND 2.2.8.188 对本地 reviewed human Swiss-Prot 快照做同源搜索；使用 HMMER 3.4 / Pfam-A 做结构域扫描。
-4. 已输出并导入：预测 CDS/肽段、是否跨融合断点、junction phase、NMD 倾向、Swiss-Prot 支持、Pfam 命中和可追溯运行元数据。
-5. 本次记录的规模：21,687 个结构质控后 isoform、20,182 个最终 ORF、6,891 个跨断点 ORF、17,220 个最终 ORF 的 Pfam domain 命中。
+4. terminal evidence 只生成 `annotation_supported_full_length = YES/NO` 解释标签，不得过滤 ORF 输入。当前癌样本 V4 有 16,158 条样本级可用序列，应全部进入 ORF/Swiss-Prot/Pfam。
+5. 早期 21,687 序列、20,182 ORF、6,891 跨断点 ORF 和 17,220 Pfam 命中来自已废弃的 synthetic-contig/注释反推序列，只作历史测试记录，不得并入当前 Atlas 正式功能注释。
 
 ### 已知边界
 

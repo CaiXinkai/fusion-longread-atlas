@@ -160,6 +160,7 @@ READ_FIELDS = [
 ]
 ISOFORM_FIELDS = [
     "sample_id", "feature_id", "fusion_name", "nr_isoform_id", "sequence_class",
+    "sequence_available", "annotation_supported_full_length",
     "clean_support_reads", "modal_chain_support_reads", "reads_audited",
     "direct_5p_terminal_reads", "direct_3p_terminal_reads", "direct_bi_terminal_reads",
     "direct_cds_span_reads", "direct_terminal_and_cds_reads", "terminal_evidence_tier",
@@ -296,6 +297,8 @@ def main():
             tier = "OBSERVED_SPAN_ONLY"
         isoform_rows.append({"sample_id": row["sample_id"], "feature_id": row["feature_id"], "fusion_name": row["fusion_name"],
                              "nr_isoform_id": row.get("nr_isoform_id", ""), "sequence_class": row.get("sequence_class", ""),
+                             "sequence_available": "YES",
+                             "annotation_supported_full_length": "YES" if tier == "TERMINAL_AND_CDS_SPAN_SUPPORTED" else "NO",
                              "clean_support_reads": row.get("clean_support_reads", ""), "modal_chain_support_reads": row.get("modal_chain_support_reads", ""),
                              "reads_audited": sum(counts[x] for x in ("TERMINAL_AND_CDS_SPAN_SUPPORTED", "ANNOTATED_BI_TERMINAL_SUPPORTED", "CDS_COMPLETE_SPAN_ONLY", "OBSERVED_SPAN_ONLY", "TERMINAL_ALIGNMENT_NOT_RECOVERED")),
                              "direct_5p_terminal_reads": counts["__5P"],
@@ -305,11 +308,19 @@ def main():
 
     write_tsv(args.output_dir / "read_level_terminal_evidence.tsv", read_rows, READ_FIELDS)
     write_tsv(args.output_dir / "isoform_level_terminal_evidence.tsv", isoform_rows, ISOFORM_FIELDS)
+    annotation_supported = sum(row["annotation_supported_full_length"] == "YES" for row in isoform_rows)
     summary = {"passed_sample_level_sequences": len(passed), "reads_audited": len(read_rows),
+               "sequence_available_yes": len(isoform_rows),
+               "annotation_supported_full_length_yes": annotation_supported,
+               "annotation_supported_full_length_no": len(isoform_rows) - annotation_supported,
                "read_terminal_evidence": dict(Counter(row["terminal_evidence_status"] for row in read_rows)),
                "isoform_terminal_evidence": dict(Counter(row["terminal_evidence_tier"] for row in isoform_rows)),
                "terminal_tolerance_bp": args.terminal_tolerance,
                "terminal_evidence_definition": "same clean fusion-junction-spanning raw read reaches a GENCODE v44 left-parent TSS and/or right-parent TTS within the stated tolerance",
+               "database_fields": {
+                   "sequence_available": "YES for every V4 PASS sequence; terminal evidence never removes an ORF input",
+                   "annotation_supported_full_length": "YES only for TERMINAL_AND_CDS_SPAN_SUPPORTED; otherwise NO"
+               },
                "interpretation": "annotated transcript-end proximity; not cap/poly(A), primer, or FLNC evidence and not an unconditional full-length RNA claim"}
     (args.output_dir / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(summary, ensure_ascii=False))

@@ -1,18 +1,20 @@
 #!/usr/bin/env bash
-# Predict provisional ORFs/domains from read-supported, reference-projected RNA spans.
+# Predict ORFs/domains for every sequence_available fusion RNA isoform.
 #
 # This script deliberately labels its output "observed_span": a sequence that
 # passes raw-read/GRCh38 splice-chain QC is suitable for a sequence-based ORF
 # candidate analysis, but is not necessarily a complete 5'-to-3' transcript.
-# Do not report these predictions as full-length fusion proteins without a
-# separate terminal-completeness assessment.
+# Terminal evidence is an interpretation label only and MUST NOT be used to
+# remove otherwise valid sequence_available isoforms from this ORF input.
+# Do not report these predictions as full-length fusion proteins without the
+# separate annotation_supported_full_length label and appropriate caveats.
 set -euo pipefail
 
 usage() {
   cat <<'EOF'
 Usage:
   03_run_observed_span_orf_domain.sh \
-    --fasta HQ_OBSERVED_SPAN.fa.gz \
+    --fasta ALL_SEQUENCE_AVAILABLE.fa.gz \
     --work-dir OUTPUT_DIRECTORY \
     --pfam Pfam-A.hmm \
     --swissprot uniprot_sprot_human.dmnd \
@@ -53,7 +55,7 @@ done
 
 mkdir -p "$WORK"
 WORK=$(cd "$WORK" && pwd)
-INPUT="$WORK/observed_span_hq_sequences.fa"
+INPUT="$WORK/read_supported_fusion_rna_sequences.fa"
 
 # Materialize a stable uncompressed input inside the output folder.  This also
 # ensures TransDecoder's sidecar directory cannot be created in the caller's CWD.
@@ -98,9 +100,9 @@ hmmscan --cpu "$THREADS" --cut_ga \
   --domtblout final_orfs.pfam.domtblout "$PFAM" "$FINAL_PEP" \
   > final_orfs.pfam.txt
 
-printf '{\n  "interpretation": "provisional ORFs on read-supported reference-projected observed spans; not full-length protein calls",\n  "input_sequences": %s,\n  "final_orfs": %s\n}\n' \
+printf '{\n  "input_policy": "all sequence_available fusion RNA isoforms; terminal evidence is not an input filter",\n  "interpretation": "ORF candidates on read-supported fusion RNA sequences; not unconditional full-length protein calls",\n  "input_sequences": %s,\n  "final_orfs": %s\n}\n' \
   "$(grep -c '^>' "$INPUT")" "$(grep -c '^>' "$FINAL_PEP")" \
   > run_summary.json
 
-echo "Completed observed-span ORF/domain annotation."
+echo "Completed all-sequence-available ORF/domain annotation."
 echo "Final peptide FASTA: $FINAL_PEP"
