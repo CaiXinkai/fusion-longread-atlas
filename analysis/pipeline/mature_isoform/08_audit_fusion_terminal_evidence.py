@@ -10,7 +10,8 @@ of cap capture, poly(A)-tail capture, or complete UTR validation.
 Tier names deliberately avoid the unqualified term ``full length``:
 
 * TERMINAL_AND_CDS_SPAN_SUPPORTED: one read supports both annotated termini
-  and both parental CDS termini.
+  and both parental CDS termini, with each end and CDS boundary assigned to
+  the same annotated transcript on its respective parent.
 * ANNOTATED_BI_TERMINAL_SUPPORTED: one read supports both annotated termini.
 * CDS_COMPLETE_SPAN_ONLY: one read supports both CDS termini but not both
   annotated transcript ends.
@@ -153,6 +154,7 @@ READ_FIELDS = [
     "left_breakpoint", "right_breakpoint", "raw_id", "left_observed_terminal",
     "right_observed_terminal", "left_tss_transcripts", "right_tts_transcripts",
     "left_cds_start_transcripts", "right_cds_stop_transcripts", "terminal_evidence_status",
+    "left_terminal_cds_transcripts", "right_terminal_cds_transcripts",
     "five_prime_terminal_supported", "three_prime_terminal_supported",
     "bi_terminal_supported", "cds_span_supported",
 ]
@@ -240,22 +242,33 @@ def main():
                     r_tts = [t["transcript_id"] for t in right_tx if rterm is not None and abs(rterm - t["tts"]) <= args.terminal_tolerance]
                     l_cds = [t["transcript_id"] for t in left_tx if t["cds_start"] is not None and covers(left_blocks, t["cds_start"])]
                     r_cds = [t["transcript_id"] for t in right_tx if t["cds_stop"] is not None and covers(right_blocks, t["cds_stop"])]
+                    # A left-parent TSS and left-parent CDS start must belong to
+                    # the same GENCODE transcript; likewise on the right.  It is
+                    # not sufficient to satisfy the two tests using different
+                    # isoforms from the same gene.
+                    l_terminal_cds = sorted(set(l_tss).intersection(l_cds))
+                    r_terminal_cds = sorted(set(r_tts).intersection(r_cds))
                     five_prime_terminal = bool(l_tss)
                     three_prime_terminal = bool(r_tts)
                     terminal = five_prime_terminal and three_prime_terminal
                     cds = bool(l_cds and r_cds)
-                    state = ("TERMINAL_AND_CDS_SPAN_SUPPORTED" if terminal and cds else
+                    terminal_and_cds = bool(l_terminal_cds and r_terminal_cds)
+                    state = ("TERMINAL_AND_CDS_SPAN_SUPPORTED" if terminal_and_cds else
                              "ANNOTATED_BI_TERMINAL_SUPPORTED" if terminal else
                              "CDS_COMPLETE_SPAN_ONLY" if cds else
                              "OBSERVED_SPAN_ONLY")
                 if not left_candidates or not right_candidates:
                     five_prime_terminal = three_prime_terminal = terminal = cds = False
+                    terminal_and_cds = False
+                    l_terminal_cds = r_terminal_cds = []
                 read_rows.append({"sample_id": sample, "feature_id": row["feature_id"], "nr_isoform_id": key[1],
                                   "fusion_name": row["fusion_name"], "left_gene": row["left_gene"], "right_gene": row["right_gene"],
                                   "left_breakpoint": row["left_breakpoint"], "right_breakpoint": row["right_breakpoint"], "raw_id": raw_id,
                                   "left_observed_terminal": lterm or "", "right_observed_terminal": rterm or "",
                                   "left_tss_transcripts": ";".join(l_tss), "right_tts_transcripts": ";".join(r_tts),
                                   "left_cds_start_transcripts": ";".join(l_cds), "right_cds_stop_transcripts": ";".join(r_cds),
+                                  "left_terminal_cds_transcripts": ";".join(l_terminal_cds),
+                                  "right_terminal_cds_transcripts": ";".join(r_terminal_cds),
                                   "terminal_evidence_status": state,
                                   "five_prime_terminal_supported": int(five_prime_terminal),
                                   "three_prime_terminal_supported": int(three_prime_terminal),
@@ -266,13 +279,14 @@ def main():
                 counts_by_iso[(sample, row["feature_id"])]["__3P"] += int(three_prime_terminal)
                 counts_by_iso[(sample, row["feature_id"])]["__BI"] += int(terminal)
                 counts_by_iso[(sample, row["feature_id"])]["__CDS"] += int(cds)
+                counts_by_iso[(sample, row["feature_id"])]["__BI_CDS_SAME_TX"] += int(terminal_and_cds)
 
     isoform_rows = []
     for row in passed:
         counts = counts_by_iso[(row["sample_id"], row["feature_id"])]
         both_terminal = counts["__BI"]
         cds_span = counts["__CDS"]
-        if counts["TERMINAL_AND_CDS_SPAN_SUPPORTED"]:
+        if counts["__BI_CDS_SAME_TX"]:
             tier = "TERMINAL_AND_CDS_SPAN_SUPPORTED"
         elif both_terminal:
             tier = "ANNOTATED_BI_TERMINAL_SUPPORTED"
@@ -287,7 +301,7 @@ def main():
                              "direct_5p_terminal_reads": counts["__5P"],
                              "direct_3p_terminal_reads": counts["__3P"],
                              "direct_bi_terminal_reads": both_terminal, "direct_cds_span_reads": cds_span,
-                             "direct_terminal_and_cds_reads": counts["TERMINAL_AND_CDS_SPAN_SUPPORTED"], "terminal_evidence_tier": tier})
+                             "direct_terminal_and_cds_reads": counts["__BI_CDS_SAME_TX"], "terminal_evidence_tier": tier})
 
     write_tsv(args.output_dir / "read_level_terminal_evidence.tsv", read_rows, READ_FIELDS)
     write_tsv(args.output_dir / "isoform_level_terminal_evidence.tsv", isoform_rows, ISOFORM_FIELDS)
