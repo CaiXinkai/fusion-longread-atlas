@@ -169,8 +169,8 @@ def main():
     parser.add_argument("--run-dir", type=Path, required=True)
     parser.add_argument("--gtf", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
-    parser.add_argument("--terminal-tolerance", type=int, default=100,
-                        help="Maximum distance to an annotated TSS/TTS (default: 100 bp)")
+    parser.add_argument("--terminal-tolerance", type=int, default=50,
+                        help="Maximum distance to an annotated TSS/TTS; 50 bp is the strict operational default (default: 50 bp)")
     parser.add_argument("--junction-anchor-tolerance", type=int, default=100,
                         help="Maximum distance used to recover the already V4-passing partner alignment (default: 100 bp)")
     args = parser.parse_args()
@@ -295,7 +295,8 @@ def main():
                "read_terminal_evidence": dict(Counter(row["terminal_evidence_status"] for row in read_rows)),
                "isoform_terminal_evidence": dict(Counter(row["terminal_evidence_tier"] for row in isoform_rows)),
                "terminal_tolerance_bp": args.terminal_tolerance,
-               "interpretation": "annotated transcript-end proximity; not cap/poly(A) evidence and not an unconditional full-length RNA claim"}
+               "terminal_evidence_definition": "same clean fusion-junction-spanning raw read reaches a GENCODE v44 left-parent TSS and/or right-parent TTS within the stated tolerance",
+               "interpretation": "annotated transcript-end proximity; not cap/poly(A), primer, or FLNC evidence and not an unconditional full-length RNA claim"}
     (args.output_dir / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(summary, ensure_ascii=False))
 
