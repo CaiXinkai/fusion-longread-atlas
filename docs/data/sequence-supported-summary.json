@@ -1,0 +1,9 @@
+{
+  "sequenceSupportedCalls": 16158,
+  "genePairs": 10829,
+  "breakpoints": 13672,
+  "reconstructedIsoforms": 14392,
+  "samples": 149,
+  "cellLines": 59,
+  "cancerTypes": 16
+}

@@ -14,14 +14,16 @@
   <main id="top">
     <div class="home-hero">
     <section class="intro" aria-labelledby="page-title">
-      <div><p class="eyebrow" data-i18n="homeEyebrow">STANDARDIZED FUSION EVIDENCE</p><h1 id="page-title" data-i18n-html="homeTitle">From gene pairs to complete isoforms,<br><span>trace every layer of long-read evidence.</span></h1><p class="lede" data-i18n="homeLead">Explore high-confidence cancer cell-line fusions, their breakpoints and full-length isoforms. Normal-tissue labels come from an external GTEx recurrent-fusion reference, not locally called normal samples.</p><a class="primary-link" href="explorer.html" data-i18n="startExplore">Explore fusions →</a></div>
+      <div><p class="eyebrow" data-i18n="homeEyebrow">STANDARDIZED FUSION EVIDENCE</p><h1 id="page-title" data-i18n-html="homeTitle">From gene pairs to reconstructed fusion RNA,<br><span>trace every layer of long-read evidence.</span></h1><p class="lede" data-i18n="homeLead">Explore cancer cell-line fusion gene pairs with read-supported reconstructed RNA sequences.</p><a class="primary-link" href="explorer.html" data-i18n="startExplore">Explore fusions →</a></div>
       <div class="run-card"><span data-i18n="releaseLabel">Published database release</span><strong data-i18n="releaseTitle">Pan-Cancer Fusion RNA Isoform Atlas</strong><div><span class="status-dot"></span><span data-i18n="releaseStatus">Curated high-confidence long-read fusion evidence</span></div></div>
     </section>
     <section class="metrics" aria-label="Database overview">
-      <article><span data-i18n="cancers">Cancer types</span><strong id="cancerTypeCount">—</strong><small data-i18n="cancerTypes">disease groups</small></article><article><span data-i18n="cellLines">Cancer cell lines</span><strong id="cellLineCount">—</strong><small data-i18n="uniqueCellLines">unique cell lines</small></article><article><span data-i18n="genePair">Gene pairs</span><strong id="pairCount">—</strong><small data-i18n="directional">direction preserved</small></article><article><span data-i18n="breakpoints">Breakpoints</span><strong id="breakpointCount">—</strong><small data-i18n="clustered">clustered at ±5 bp</small></article><article><span data-i18n="sampleLevelHcCalls">Sample-level HC calls</span><strong id="isoformCallCount">—</strong><small data-i18n="sampleLevelHcCallsNote">observations across samples</small></article>
+      <article><span data-i18n="cancers">Cancer types</span><strong id="cancerTypeCount">—</strong><small data-i18n="cancerTypes">disease groups</small></article><article><span data-i18n="cellLines">Cancer cell lines</span><strong id="cellLineCount">—</strong><small data-i18n="uniqueCellLines">unique cell lines</small></article><article><span data-i18n="sequenceSupportedPairs">Gene pairs with RNA sequences</span><strong id="pairCount">—</strong><small data-i18n="directional">direction preserved</small></article><article><span data-i18n="sequenceSupportedBreakpoints">Breakpoints with RNA sequences</span><strong id="breakpointCount">—</strong><small data-i18n="clustered">clustered at ±5 bp</small></article><article><span data-i18n="sequenceSupportedCalls">Sequence-supported calls</span><strong id="isoformCallCount">—</strong><small data-i18n="sequenceSupportedCallsNote">sample-level reconstructed RNA</small></article>
     </section>
     </div>
+    <p class="footnote" data-i18n="sequenceSupportedScope">Counts above describe the sequence-supported catalogue, not all upstream fusion calls.</p>
     <section class="tissue-section" aria-labelledby="tissue-title">
+      <p class="footnote" data-i18n="tissueScope">Tissue landscape summarizes the broader fusion-call dataset; counts above refer only to sequence-supported records.</p>
       <div class="section-heading"><div><p class="eyebrow" data-i18n="tissueEyebrow">TISSUE LANDSCAPE</p><h2 id="tissue-title" data-i18n="tissueTitle">Explore cancer models by tissue</h2></div><p data-i18n="tissueHint">Hover or focus an organ to inspect cell lines and fusion counts.</p></div>
       <div class="anatomy-layout"><div class="anatomy-stage" id="anatomyStage" aria-label="Interactive tissue diagram"></div><aside class="organ-panel" id="organPanel" aria-live="polite"><p class="eyebrow" id="organCode">OVERVIEW</p><h3 id="organName">Cancer cell-line atlas</h3><p id="organSummary" class="muted">Select an organ to inspect its models.</p><div id="organCellLines" class="organ-lines"></div></aside></div>
     </section>
@@ -36,6 +38,6 @@
       <p class="footnote" data-i18n="normalCaveat">Normal-tissue evidence is an external annotation from Singh et al. 2020 GTEx recurrent fusions. Absence from that reference does not prove cancer specificity.</p>
     </section>
   </main>
-  <div id="toast" class="toast" role="status" aria-live="polite"></div><script src="app.js?v=20261123-navigation-v1" defer></script>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div><script src="app.js?v=20261130-sequence-supported-pairs" defer></script>
 </body></html>
 
