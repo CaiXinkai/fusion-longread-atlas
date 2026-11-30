@@ -766,13 +766,25 @@ class Neo4jRAGRetriever:
         }
         catalogue_query = """
         MATCH (e:Entity {entity_type:'fusion'})
-        OPTIONAL MATCH (a:Article)-[:MENTIONS]->(e)
-        OPTIONAL MATCH (:Article)-[:ASSERTS]->(c:Claim)-[:ABOUT]->(e)
-        WITH e, collect(DISTINCT a.canonical_id) AS article_ids,
-          collect(DISTINCT a.title) AS article_titles,
-          [item IN collect(DISTINCT c) WHERE item IS NOT NULL AND coalesce(item.graph_layer, '') <> 'AUDIT_ONLY'] AS claims
+        WHERE ($text_query = '' OR toLower(coalesce(e.label, '')) CONTAINS $text_query OR toLower(coalesce(e.normalized_id, '')) CONTAINS $text_query)
+        // Keep the two fan-outs in independent subqueries.  Combining these
+        // OPTIONAL MATCH clauses creates one row for every article/claim pair
+        // for a fusion before DISTINCT can collapse it.  Large literature
+        // catalogues therefore stall even when the caller requests one item.
+        CALL {
+          WITH e
+          OPTIONAL MATCH (a:Article)-[:MENTIONS]->(e)
+          RETURN collect(DISTINCT a.canonical_id) AS article_ids,
+            collect(DISTINCT a.title) AS article_titles
+        }
+        CALL {
+          WITH e
+          OPTIONAL MATCH (:Article)-[:ASSERTS]->(c:Claim)-[:ABOUT]->(e)
+          WHERE coalesce(c.graph_layer, '') <> 'AUDIT_ONLY'
+          RETURN [item IN collect(DISTINCT c) WHERE item IS NOT NULL] AS claims
+        }
         WITH e, article_ids, article_titles, claims,
-          [item IN claims WHERE item.cancer_type IS NOT NULL | item.cancer_type] +
+          [item IN claims WHERE properties(item).cancer_type IS NOT NULL | properties(item).cancer_type] +
           [item IN claims WHERE item.predicate = 'DETECTED_IN' AND item.object_text IS NOT NULL | item.object_text] AS cancer_values,
           [item IN claims WHERE item.predicate = 'ASSOCIATED_WITH_PATHWAY' AND item.object_text IS NOT NULL | item.object_text] AS pathway_values,
           [item IN claims WHERE item.predicate = 'ASSOCIATED_WITH_DRUG_RESPONSE' AND item.object_text IS NOT NULL | item.object_text] AS drug_values
@@ -783,7 +795,6 @@ class Neo4jRAGRetriever:
             CASE WHEN trim(toString(item))='' OR item IN values THEN values ELSE values + item END) AS pathways,
           reduce(values=[], item IN drug_values |
             CASE WHEN trim(toString(item))='' OR item IN values THEN values ELSE values + item END) AS drugs
-        WHERE ($text_query = '' OR toLower(coalesce(e.label, '')) CONTAINS $text_query OR toLower(coalesce(e.normalized_id, '')) CONTAINS $text_query)
         RETURN e.entity_id AS entity_id, e.label AS fusion_name, e.normalized_id AS normalized_id,
           size(article_ids) AS article_count, size(claims) AS evidence_count,
           article_ids AS article_ids,

@@ -117,6 +117,11 @@ class Neo4jRAGUnitTests(unittest.TestCase):
         self.assertEqual(result["fusions"][0]["gene_pair_id"], "EML4|ALK")
         self.assertEqual(calls[0][1]["text_query"], "eml4")
         self.assertNotIn("query", calls[0][1])
+        self.assertIn("CALL {", calls[0][0])
+        self.assertNotIn(
+            "OPTIONAL MATCH (a:Article)-[:MENTIONS]->(e)\n        OPTIONAL MATCH (:Article)-[:ASSERTS]",
+            calls[0][0],
+        )
 
     def test_historic_claim_text_contexts_are_literal_and_bounded(self):
         contexts = Neo4jRAGRetriever._source_text_contexts([
