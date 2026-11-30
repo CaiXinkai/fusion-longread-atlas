@@ -19,6 +19,10 @@ params.claim_extractor     = 'rules'
 params.neurosymbolic_provider = 'deepseek'
 params.neurosymbolic_max_passages_per_article = 3
 params.neurosymbolic_discovery_max_passages_per_article = 3
+// Figure-caption collection is optional because it adds a separate OA/JATS
+// evidence stream.  Keep the routine literature update lightweight by
+// default; enable explicitly with --collect_case_images true.
+params.collect_case_images = false
 
 // External Python files are not otherwise part of a Nextflow task hash.  Put
 // a content hash in each task command so `-resume` never reuses an output
@@ -161,6 +165,18 @@ process EXTRACT_CASE_IMAGE_EVIDENCE {
     python '${projectDir}/bin/extract_case_image_evidence.py' \\
       --articles '${articles}' --manifest '${manifest}' --documents '${documents}' \\
       --entities '${entities}' --mentions '${mentions}' --output case_image_evidence.jsonl
+    """
+}
+
+process INITIALIZE_EMPTY_CASE_IMAGE_EVIDENCE {
+    publishDir params.outdir, mode: 'copy', overwrite: true
+
+    output:
+    path 'case_image_evidence.jsonl', emit: case_images
+
+    script:
+    """
+    : > case_image_evidence.jsonl
     """
 }
 
@@ -339,6 +355,7 @@ process EXPORT_NEO4J_RAG {
 workflow {
     def neo4jEnabled = params.neo4j_export instanceof Boolean ? params.neo4j_export : params.neo4j_export.toString().toBoolean()
     def claimExtractor = params.claim_extractor.toString()
+    def collectCaseImages = params.collect_case_images instanceof Boolean ? params.collect_case_images : params.collect_case_images.toString().toBoolean()
     if (!(claimExtractor in ['rules', 'neurosymbolic'])) {
         throw new IllegalArgumentException("--claim_extractor must be 'rules' or 'neurosymbolic'")
     }
@@ -374,13 +391,20 @@ workflow {
         VALIDATE_NEURAL_CLAIMS(EXTRACT_CLAIMS.out.claims)
         claimsForBuild = VALIDATE_NEURAL_CLAIMS.out.claims
     }
-    EXTRACT_CASE_IMAGE_EVIDENCE(
-        DISCOVER_LITERATURE.out.articles,
-        ACQUIRE_OPEN_FULLTEXT.out.manifest,
-        ACQUIRE_OPEN_FULLTEXT.out.documents,
-        entitiesForClaims,
-        mentionsForClaims
-    )
+    def caseImages
+    if (collectCaseImages) {
+        EXTRACT_CASE_IMAGE_EVIDENCE(
+            DISCOVER_LITERATURE.out.articles,
+            ACQUIRE_OPEN_FULLTEXT.out.manifest,
+            ACQUIRE_OPEN_FULLTEXT.out.documents,
+            entitiesForClaims,
+            mentionsForClaims
+        )
+        caseImages = EXTRACT_CASE_IMAGE_EVIDENCE.out.case_images
+    } else {
+        INITIALIZE_EMPTY_CASE_IMAGE_EVIDENCE()
+        caseImages = INITIALIZE_EMPTY_CASE_IMAGE_EVIDENCE.out.case_images
+    }
     BUILD_KNOWLEDGE_BASE(
         DISCOVER_LITERATURE.out.articles,
         DISCOVER_LITERATURE.out.events,
@@ -391,7 +415,7 @@ workflow {
         mentionsForClaims,
         EXTRACT_KNOWLEDGE.out.relations,
         claimsForBuild,
-        EXTRACT_CASE_IMAGE_EVIDENCE.out.case_images
+        caseImages
     )
     VALIDATE_KNOWLEDGE_BASE(BUILD_KNOWLEDGE_BASE.out.database)
     if (neo4jEnabled) {
