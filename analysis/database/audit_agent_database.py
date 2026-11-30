@@ -169,6 +169,21 @@ def audit(database: Path) -> dict[str, Any]:
                 "SELECT COUNT(*) FROM isoform i WHERE NOT EXISTS "
                 "(SELECT 1 FROM isoform_sequence s WHERE s.isoform_id=i.isoform_id)",
             ),
+            # V4 deliberately retains high-confidence calls without a
+            # read-supported reconstructed sequence.  Such records are valid
+            # only when their explicit reconstruction-status annotation says
+            # that a sequence is unavailable; an undocumented absence remains
+            # a database error.
+            "isoforms_without_sequence_undocumented": scalar(
+                db,
+                "SELECT COUNT(*) FROM isoform i WHERE NOT EXISTS "
+                "(SELECT 1 FROM isoform_sequence s WHERE s.isoform_id=i.isoform_id) "
+                "AND NOT EXISTS (SELECT 1 FROM entity_annotation a "
+                "WHERE a.source_id='v4_mature_fusion_isoform_reconstruction_2026_11_30' "
+                "AND a.entity_type='isoform' AND a.entity_id=i.isoform_id "
+                "AND a.annotation_type='mature_rna_sequence_status' "
+                "AND a.annotation_value LIKE '%\"sequence_available\":false%')",
+            ),
             "invalid_sample_cohorts": scalar(
                 db,
                 "SELECT COUNT(*) FROM sample WHERE cohort NOT IN ('Cancer','Normal')",
@@ -298,7 +313,7 @@ def audit(database: Path) -> dict[str, Any]:
             "orphan_breakpoints",
             "orphan_isoforms",
             "isoforms_without_normal_state",
-            "isoforms_without_sequence",
+            "isoforms_without_sequence_undocumented",
             "invalid_sample_cohorts",
             "cancer_samples_without_cell_line",
             "cancer_samples_without_cancer_label",
