@@ -50,6 +50,10 @@ systemctl --user restart pc-fria-data-api pc-fria-agent
 sleep 10
 systemctl --user is-active --quiet pc-fria-data-api
 systemctl --user is-active --quiet pc-fria-agent
+set -a
+# shellcheck disable=SC1091
+source "$root/config/private.env"
+set +a
 /home/cxk/fusion-agent-env/bin/python current/agent_backend/check_data_api_ready.py
 trap - ERR
 echo "Deployment complete: $(readlink -f current)"
