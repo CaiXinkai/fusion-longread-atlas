@@ -144,6 +144,37 @@ def load_isoform_functional_annotations(connection):
     return dict(annotations)
 
 
+def load_mature_rna_annotations(connection):
+    """Return the V4 sequence-resource and terminal-evidence labels by isoform."""
+    available = connection.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='entity_annotation'"
+    ).fetchone()
+    if not available:
+        return {}
+    output = {}
+    for row in rows(connection, """
+        SELECT entity_id, annotation_type, annotation_value
+        FROM entity_annotation
+        WHERE source_id='v4_mature_fusion_isoform_reconstruction_2026_11_30'
+          AND entity_type='isoform'
+          AND annotation_type IN ('mature_rna_sequence_status','annotation_supported_full_length')
+        ORDER BY entity_id, annotation_type
+    """):
+        try:
+            value = json.loads(row["annotation_value"])
+        except json.JSONDecodeError:
+            continue
+        target = output.setdefault(row["entity_id"], {})
+        if row["annotation_type"] == "mature_rna_sequence_status":
+            target["sequenceAvailable"] = bool(value.get("sequence_available"))
+            target["sequenceClass"] = value.get("sequence_class")
+            target["selectedSample"] = value.get("selected_sample_id")
+        else:
+            target["annotationSupportedFullLength"] = bool(value.get("annotation_supported_full_length"))
+            target["fullLengthSupportingSamples"] = value.get("supporting_sample_count", 0)
+    return output
+
+
 def load_gene_models(gtf_path, wanted_genes, hgnc_aliases):
     """Select MANE, Ensembl-canonical, or longest transcript and load exons."""
     lookup = {}
@@ -387,6 +418,7 @@ def main():
             }
 
     isoform_functional_annotations = load_isoform_functional_annotations(connection)
+    mature_rna_annotations = load_mature_rna_annotations(connection)
 
     isoforms = defaultdict(list)
     for row in rows(connection, """
@@ -420,6 +452,8 @@ def main():
             row[field] = [x for x in row[field].split(",") if x]
         row["expression"] = isoform_observations.get(row["id"], [])
         row["sequence"] = isoform_sequences.get(row["id"])
+        if row["id"] in mature_rna_annotations:
+            row["matureRnaEvidence"] = mature_rna_annotations[row["id"]]
         if row["id"] in isoform_functional_annotations:
             row["functionalAnnotation"] = isoform_functional_annotations[row["id"]]
         isoforms[breakpoint_id].append(row)
