@@ -114,7 +114,10 @@ def extract_article_figures(article: dict, manifest: dict, document: Path, fusio
             "same_sample_fusion_status": status,
             "source_url": figure_source_url(article, manifest, figure_id),
             "media_locator": graphic_locator(figure),
-            "license": article.get("license"),
+            # Daily PubMed discovery records do not include PMC license
+            # metadata.  The acquisition manifest is the authoritative
+            # source after Europe PMC resolves a licensed OA JATS document.
+            "license": manifest.get("license") or article.get("license"),
             "source_scope": "OPEN_ACCESS_FULL_TEXT",
             "review_status": "AUTO_CANDIDATE",
             "fusion_entity_ids": fusion_ids,
