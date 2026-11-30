@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import csv
 import gzip
+import hashlib
 import json
 import re
 import sqlite3
@@ -599,6 +600,29 @@ def main():
     }
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    if has_reconstruction_evidence:
+        call_rows = rows(connection, """
+            SELECT c.sample_id AS sampleId, c.isoform_id AS isoformId,
+                   b.gene_pair_id AS pairId, g.left_gene AS leftGene,
+                   g.right_gene AS rightGene, c.sample_support_reads AS supportReads,
+                   e.status, COALESCE(e.nr_isoform_id,'') AS nrIsoformId,
+                   COALESCE(e.failure_reason,'') AS failureReason,
+                   COALESCE(e.sequence_class,'') AS sequenceClass,
+                   COALESCE(e.terminal_evidence_tier,'') AS terminalEvidenceTier
+            FROM isoform_sample_call c
+            JOIN isoform i ON i.isoform_id=c.isoform_id
+            JOIN breakpoint b ON b.breakpoint_id=i.breakpoint_id
+            JOIN gene_pair g ON g.gene_pair_id=b.gene_pair_id
+            JOIN isoform_reconstruction_evidence e
+              ON e.run_id=c.run_id AND e.sample_id=c.sample_id AND e.isoform_id=c.isoform_id
+            WHERE c.run_id=? ORDER BY c.sample_support_reads DESC, c.sample_id
+        """, (run_id,))
+        if len(call_rows) != counts["isoformCalls"]:
+            raise ValueError("Explorer call index must cover every sample-level isoform call")
+        for call in call_rows:
+            call["isoformKey"] = hashlib.sha1(call.pop("isoformId").encode()).hexdigest()[:12]
+        (output.parent / "explorer-calls.json").write_text(
+            json.dumps(call_rows, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     detail_dir = output.parent / "details"
     detail_dir.mkdir(parents=True, exist_ok=True)
     expected_names = set()
