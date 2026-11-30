@@ -725,6 +725,32 @@ class Neo4jRAGRetriever:
             merged.append(entry)
         return merged
 
+    @classmethod
+    def _merge_catalogue_summaries(cls, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Merge catalogue counts without materialising article/claim ID lists."""
+        grouped: dict[str, dict[str, Any]] = {}
+        for row in rows:
+            canonical_id = cls._literature_fusion_id(row.get("normalized_id") or row.get("fusion_name"))
+            entry = grouped.setdefault(canonical_id, {
+                "entity_ids": [], "article_count": 0, "evidence_count": 0,
+            })
+            if row.get("entity_id"):
+                entry["entity_ids"].append(str(row["entity_id"]))
+            entry["article_count"] += int(row.get("article_count") or 0)
+            entry["evidence_count"] += int(row.get("evidence_count") or 0)
+
+        summaries: list[dict[str, Any]] = []
+        for canonical_id, entry in grouped.items():
+            summaries.append({
+                "entity_id": "|".join(sorted(set(entry["entity_ids"]))),
+                "fusion_name": canonical_id.replace("|", "--"),
+                "normalized_id": canonical_id,
+                "gene_pair_id": canonical_id,
+                "article_count": entry["article_count"],
+                "evidence_count": entry["evidence_count"],
+            })
+        return summaries
+
     @staticmethod
     def _matches_catalogue_filters(row: dict[str, Any], cancer: str, pathway: str, drug: str) -> bool:
         def normalized(value: str) -> str:
@@ -764,9 +790,11 @@ class Neo4jRAGRetriever:
             "limit": max(1, min(int(limit), 100)),
             "offset": max(0, min(int(offset), 10_000)),
         }
-        catalogue_query = """
+        catalogue_details = """
         MATCH (e:Entity {entity_type:'fusion'})
-        WHERE ($text_query = '' OR toLower(coalesce(e.label, '')) CONTAINS $text_query OR toLower(coalesce(e.normalized_id, '')) CONTAINS $text_query)
+        WHERE ($entity_ids IS NULL OR e.entity_id IN $entity_ids)
+          AND ($text_query = '' OR toLower(coalesce(e.label, '')) CONTAINS $text_query
+            OR toLower(coalesce(e.normalized_id, '')) CONTAINS $text_query)
         // Keep the two fan-outs in independent subqueries.  Combining these
         // OPTIONAL MATCH clauses creates one row for every article/claim pair
         // for a fusion before DISTINCT can collapse it.  Large literature
@@ -811,7 +839,58 @@ class Neo4jRAGRetriever:
         LIMIT 10000
         """
         with self.driver.session(database=self.database, default_access_mode="READ") as session:
-            rows = [record.data() for record in session.run(catalogue_query, **filters)]
+            # Faceted requests must inspect source text to apply their
+            # evidence-grounded filters.  The unfiltered landing page, by
+            # contrast, first obtains counts only, then hydrates just the
+            # requested page.  This keeps the first visible catalogue page
+            # independent of the total number of literature claims.
+            has_context_filters = any(filters[name] for name in ("cancer", "pathway", "drug"))
+            if has_context_filters:
+                rows = [record.data() for record in session.run(
+                    catalogue_details, entity_ids=None, **filters
+                )]
+            else:
+                summary_query = """
+                MATCH (e:Entity {entity_type:'fusion'})
+                WHERE ($text_query = '' OR toLower(coalesce(e.label, '')) CONTAINS $text_query
+                  OR toLower(coalesce(e.normalized_id, '')) CONTAINS $text_query)
+                OPTIONAL MATCH (a:Article)-[:MENTIONS]->(e)
+                WITH e, count(DISTINCT a) AS article_count
+                CALL {
+                  WITH e
+                  OPTIONAL MATCH (:Article)-[:ASSERTS]->(c:Claim)-[:ABOUT]->(e)
+                  WHERE coalesce(c.graph_layer, '') <> 'AUDIT_ONLY'
+                  RETURN count(DISTINCT c) AS evidence_count
+                }
+                RETURN e.entity_id AS entity_id, e.label AS fusion_name, e.normalized_id AS normalized_id,
+                  article_count, evidence_count
+                """
+                summaries = self._merge_catalogue_summaries(
+                    [record.data() for record in session.run(summary_query, **filters)]
+                )
+                summaries.sort(key=lambda row: (
+                    -int(row["article_count"]), -int(row["evidence_count"]), row["fusion_name"],
+                ))
+                total = len(summaries)
+                page_summaries = summaries[filters["offset"]:filters["offset"] + filters["limit"]]
+                entity_ids = [
+                    entity_id
+                    for row in page_summaries
+                    for entity_id in row["entity_id"].split("|")
+                    if entity_id
+                ]
+                detail_rows = [record.data() for record in session.run(
+                    catalogue_details, entity_ids=entity_ids, **filters
+                )] if entity_ids else []
+                detailed_by_pair = {
+                    row["gene_pair_id"]: row for row in self._merge_catalogue_entities(detail_rows)
+                }
+                rows = [detailed_by_pair.get(row["gene_pair_id"], row) for row in page_summaries]
+                return {
+                    "fusions": rows,
+                    "total": total,
+                    "scope": {"limit": filters["limit"], "offset": filters["offset"], "returned": len(rows)},
+                }
         rows = self._merge_catalogue_entities(rows)
         rows = [row for row in rows if self._matches_catalogue_filters(
             row, filters["cancer"], filters["pathway"], filters["drug"]
