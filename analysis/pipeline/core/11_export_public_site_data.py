@@ -315,6 +315,19 @@ def main():
         "AND annotation_type='annotation_supported_full_length' "
         "AND annotation_value LIKE '%\"annotation_supported_full_length\":true%'"
     ).fetchone()[0]
+    has_reconstruction_evidence = bool(connection.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='isoform_reconstruction_evidence'"
+    ).fetchone())
+    if has_reconstruction_evidence:
+        evidence_counts = dict(connection.execute(
+            "SELECT status, COUNT(*) FROM isoform_reconstruction_evidence WHERE run_id=? GROUP BY status",
+            (run_id,)).fetchall())
+        counts["reconstructedSampleCalls"] = evidence_counts.get("PASS", 0)
+        counts["unresolvedSampleCalls"] = evidence_counts.get("FAILED", 0)
+        counts["terminalAndCdsSampleCalls"] = connection.execute(
+            "SELECT COUNT(*) FROM isoform_reconstruction_evidence WHERE run_id=? "
+            "AND terminal_evidence_tier='TERMINAL_AND_CDS_SPAN_SUPPORTED'", (run_id,)
+        ).fetchone()[0]
     counts["pendingSamples"] = connection.execute(
         "SELECT COUNT(*) FROM sample_run_status WHERE run_id=? AND data_status='pending_no_calls'", (run_id,)
     ).fetchone()[0]
@@ -429,6 +442,17 @@ def main():
 
     isoform_functional_annotations = load_isoform_functional_annotations(connection)
     mature_rna_annotations = load_mature_rna_annotations(connection)
+    reconstruction_by_isoform = defaultdict(list)
+    if has_reconstruction_evidence:
+        for evidence in rows(connection, """SELECT isoform_id, sample_id, status,
+                    COALESCE(failure_reason,'') AS failureReason,
+                    COALESCE(sequence_class,'') AS sequenceClass,
+                    COALESCE(terminal_evidence_tier,'') AS terminalEvidenceTier,
+                    COALESCE(clean_support_reads,0) AS cleanSupportReads,
+                    COALESCE(modal_chain_support_reads,0) AS modalChainSupportReads
+                FROM isoform_reconstruction_evidence WHERE run_id=?
+                ORDER BY sample_id""", (run_id,)):
+            reconstruction_by_isoform[evidence.pop("isoform_id")].append(evidence)
 
     isoforms = defaultdict(list)
     for row in rows(connection, """
@@ -462,6 +486,8 @@ def main():
             row[field] = [x for x in row[field].split(",") if x]
         row["expression"] = isoform_observations.get(row["id"], [])
         row["sequence"] = isoform_sequences.get(row["id"])
+        if has_reconstruction_evidence:
+            row["reconstructionBySample"] = reconstruction_by_isoform.get(row["id"], [])
         if row["id"] in mature_rna_annotations:
             row["matureRnaEvidence"] = mature_rna_annotations[row["id"]]
         if row["id"] in isoform_functional_annotations:
