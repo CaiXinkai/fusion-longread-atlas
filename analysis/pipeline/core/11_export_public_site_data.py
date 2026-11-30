@@ -305,6 +305,16 @@ def main():
     ).fetchone()[0] if connection.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='isoform_normal_annotation'"
     ).fetchone() else 0
+    counts["matureSequenceAvailableIsoforms"] = connection.execute(
+        "SELECT COUNT(*) FROM isoform_sequence"
+    ).fetchone()[0]
+    counts["annotationSupportedFullLengthIsoforms"] = connection.execute(
+        "SELECT COUNT(*) FROM entity_annotation "
+        "WHERE source_id='v4_mature_fusion_isoform_reconstruction_2026_11_30' "
+        "AND entity_type='isoform' "
+        "AND annotation_type='annotation_supported_full_length' "
+        "AND annotation_value LIKE '%\"annotation_supported_full_length\":true%'"
+    ).fetchone()[0]
     counts["pendingSamples"] = connection.execute(
         "SELECT COUNT(*) FROM sample_run_status WHERE run_id=? AND data_status='pending_no_calls'", (run_id,)
     ).fetchone()[0]
