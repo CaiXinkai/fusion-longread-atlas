@@ -13,6 +13,7 @@ import csv
 import gzip
 import hashlib
 import json
+import re
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
@@ -44,6 +45,17 @@ def fields(header: str):
     return {key: value for item in header.split("|") if "=" in item for key, value in [item.split("=", 1)]}
 
 
+def fasta_feature_id(header: str) -> str:
+    """Extract the leading feature_id without splitting a fusion's splice chain.
+
+    feature_id is deliberately the first field in the bundle FASTA header.  It
+    may itself contain ``|`` (for example, fusion breakpoint/chain metadata),
+    so the generic pipe-delimited parser is not valid for this field.
+    """
+    match = re.match(r"^feature_id=(.*?)\|sequence_available=", header)
+    return match.group(1) if match else ""
+
+
 def integer(value, default=0):
     try:
         return int(value)
@@ -72,7 +84,7 @@ def main():
     sequences = {}
     for header, sequence in fasta(args.fasta):
         metadata = fields(header)
-        feature_id = metadata.get("feature_id", "")
+        feature_id = fasta_feature_id(header)
         if not feature_id or feature_id not in resource:
             raise ValueError(f"FASTA feature is absent from resource TSV: {feature_id!r}")
         if resource[feature_id]["sequence_available"] != "YES":
@@ -160,7 +172,9 @@ def main():
                    VALUES (?,?,?,?,?,?,?,?)""",
                 annotations,
             )
-            connection.execute("PRAGMA foreign_key_check")
+            violations = connection.execute("PRAGMA foreign_key_check").fetchall()
+            if violations:
+                raise RuntimeError(f"Foreign-key violations after import: {violations[:3]}")
         print(json.dumps({"global_isoforms": len(resource), "sequence_available": len(sequences), "unique_sequences": len(seen), "annotation_supported_full_length": sum(row["annotation_supported_full_length"] == "YES" for row in resource.values())}))
     finally:
         connection.close()
