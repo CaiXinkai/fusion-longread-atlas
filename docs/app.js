@@ -1,4 +1,4 @@
-const DATA_VERSION='20261010-consensus-qc-v4';
+const DATA_VERSION='20261130-sample-isoform-evidence';
 const state={data:null,filtered:[],page:1,pageSize:25,samplePage:1,samplePageSize:12,detailCache:new Map(),lang:localStorage.getItem('fusion-language')||'en'};
 const $=id=>document.getElementById(id);
 const escapeHtml=value=>String(value??'').replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));
