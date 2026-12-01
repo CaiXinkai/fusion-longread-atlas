@@ -1,4 +1,4 @@
-const DATA_VERSION='20261201-sample-reconstructed-structures';
+const DATA_VERSION='20261201-sample-exon-diagram';
 const state={data:null,filtered:[],page:1,pageSize:25,samplePage:1,samplePageSize:12,detailCache:new Map(),lang:localStorage.getItem('fusion-language')||'en'};
 const $=id=>document.getElementById(id);
 const escapeHtml=value=>String(value??'').replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));
@@ -252,6 +252,25 @@ async function initExplorer(){
   document.addEventListener('keydown',e=>{if(e.key==='/'&&document.activeElement.tagName!=='INPUT'){e.preventDefault();$('searchInput').focus()}});
   applyFilters();
 }
+function observedExonDiagram(pair,row){
+  const panel=(items,x,width,color,gene)=>{
+    const gap=items.length>30?2:6;
+    const weights=items.map(block=>Math.max(8,Math.sqrt(block.end-block.start+1)*3));
+    const scale=(width-gap*(items.length-1))/weights.reduce((sum,value)=>sum+value,0);
+    let cursor=x;
+    const boxes=items.map((block,index)=>{
+      const boxWidth=weights[index]*scale,centre=cursor+boxWidth/2;
+      const label=boxWidth>=24?`<text x="${centre.toFixed(1)}" y="150" text-anchor="middle" class="observed-exon-number">${index+1}</text>`:'';
+      const svg=`<rect x="${cursor.toFixed(1)}" y="126" width="${boxWidth.toFixed(1)}" height="34" rx="3" fill="${color}"><title>${escapeHtml(block.chromosome)}:${block.start}-${block.end}:${block.strand}</title></rect>${label}`;
+      cursor+=boxWidth+gap;
+      return svg;
+    });
+    const strand=items[0]?.strand||'?';
+    return `<text x="${x+width/2}" y="48" text-anchor="middle" class="observed-gene-label">${escapeHtml(gene)} (${escapeHtml(strand)})</text><text x="${x+width/2}" y="76" text-anchor="middle" class="observed-side-summary">${items.length} ${state.lang==='zh'?'个外显子区块':'exon blocks'}</text><line x1="${x}" y1="143" x2="${x+width}" y2="143" class="observed-backbone"/>${boxes.join('')}<text x="${x}" y="193" class="observed-end-label">5′</text><text x="${x+width}" y="193" text-anchor="end" class="observed-end-label">3′</text>`;
+  };
+  const left=panel(row.leftBlocks,32,398,'#3157c8',pair.leftGene),right=panel(row.rightBlocks,530,398,'#b13c18',pair.rightGene);
+  return `<div class="observed-diagram-scroll"><svg class="observed-exon-diagram" viewBox="0 0 960 225" role="img" aria-label="${escapeHtml(pair.leftGene)} to ${escapeHtml(pair.rightGene)}: ${row.leftBlocks.length} and ${row.rightBlocks.length} observed genomic exon blocks"><defs><marker id="observed-fusion-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10z" fill="#19a27b"/></marker></defs>${left}${right}<path d="M430 111 C430 82 530 82 530 111" fill="none" stroke="#19a27b" stroke-width="4" marker-end="url(#observed-fusion-arrow)"/><line x1="430" y1="110" x2="430" y2="176" class="observed-breakpoint-line"/><line x1="530" y1="110" x2="530" y2="176" class="observed-breakpoint-line"/><text x="480" y="213" text-anchor="middle" class="observed-junction-label">${escapeHtml(t('projectedJunction'))}</text></svg></div>`;
+}
 function renderSampleDetailPage(pair,records,selectedIndex=0){
   if(!records.length){$('detailContent').innerHTML=`<p class="empty">${t('noSequencePair')}</p>`;return}
   selectedIndex=Math.max(0,Math.min(selectedIndex,records.length-1));
@@ -263,7 +282,7 @@ function renderSampleDetailPage(pair,records,selectedIndex=0){
   $('detailContent').innerHTML=`<div class="detail-stats"><div><span>${t('cellLines')}</span><strong>${fmt(cellLines.size)}</strong></div><div><span>${t('cancerSamples')}</span><strong>${fmt(samples.size)}</strong></div><div><span>${t('sampleRnaSequences')}</span><strong>${fmt(records.length)}</strong></div><div><span>${t('exactSequences')}</span><strong>${fmt(exact.size)}</strong></div></div>
   <section class="detail-block"><h2>${t('sampleSelect')}</h2><div class="sample-sequence-choices">${choices}</div></section>
   <section class="detail-block"><div class="sample-detail-heading"><h2>${escapeHtml(row.sampleId)} · ${escapeHtml(row.nrIsoformId||'—')}</h2><span>${fmt(selectedIndex+1)} / ${fmt(records.length)}</span></div><p>${t('sequenceConfidence')}: <strong>${escapeHtml(confidence)}</strong> · ${escapeHtml(terminalTierLabel(row.terminalEvidenceTier))} · ${fmt(row.modalChainSupportReads)} ${t('reads')}</p><p class="muted">${t('originalCluster')}: ${escapeHtml(row.nrIsoformId||'—')} · ${escapeHtml(row.projectionMethod||'—')}</p>
-  <div class="sample-projected-structure"><h3>${t('sampleStructureTitle')}</h3><p class="muted">${t('sampleStructureNote')}</p>${blockHtml(row.leftBlocks,pair.leftGene)}<div class="observed-fusion-junction"><strong>${t('projectedJunction')}</strong><span class="mono">${escapeHtml(row.projectedLeftBreakpoint)} → ${escapeHtml(row.projectedRightBreakpoint)}</span></div>${blockHtml(row.rightBlocks,pair.rightGene)}</div>
+  <div class="sample-projected-structure"><h3>${t('sampleStructureTitle')}</h3><p class="muted">${t('sampleStructureNote')}</p>${observedExonDiagram(pair,row)}${blockHtml(row.leftBlocks,pair.leftGene)}<div class="observed-fusion-junction"><strong>${t('projectedJunction')}</strong><span class="mono">${escapeHtml(row.projectedLeftBreakpoint)} → ${escapeHtml(row.projectedRightBreakpoint)}</span></div>${blockHtml(row.rightBlocks,pair.rightGene)}</div>
   <section class="sequence-panel"><div class="sequence-panel-head"><div><h3>${t('isoformSequence')}</h3><p>${escapeHtml(row.sampleId)} · ${fmt(row.sequenceLength)} nt · ${fmt(row.junctionOffset)} nt ${escapeHtml(pair.leftGene)} / ${fmt(row.sequenceLength-row.junctionOffset)} nt ${escapeHtml(pair.rightGene)}</p></div><button id="copyIsoformSequence" class="detail-button" type="button">${t('copySequence')}</button></div><div class="sequence-legend"><span class="left-key"></span>${escapeHtml(pair.leftGene)}<span class="break-key"></span>${t('sequenceBreakpoint')}<span class="right-key"></span>${escapeHtml(pair.rightGene)}</div><div class="sequence-text mono" role="textbox" aria-readonly="true"><span class="sequence-left">${escapeHtml(left)}</span><i title="${escapeHtml(t('sequenceBreakpoint'))}"></i><span class="sequence-right">${escapeHtml(right)}</span></div></section></section>`;
   $('detailContent').querySelectorAll('[data-sample-seq-index]').forEach(button=>button.onclick=()=>renderSampleDetailPage(pair,records,Number(button.dataset.sampleSeqIndex)));
   $('copyIsoformSequence').onclick=async()=>{await navigator.clipboard.writeText(row.sequence);toast(t('sequenceCopied'))};
