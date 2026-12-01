@@ -33,11 +33,11 @@
       <div id="dailyLiteratureList" class="daily-literature-grid"></div>
     </section>
     <section id="methods" class="method-section" aria-labelledby="methods-title">
-      <div><p class="eyebrow" data-i18n="dataModelEyebrow">DATA MODEL</p><h2 id="methods-title" data-i18n="traceable">A traceable three-level hierarchy</h2></div>
-      <div class="method-grid"><article><span>01</span><h3 data-i18n="genePair">Gene pair</h3><p data-i18n="genePairMethod">Direction-preserving gene combinations, independent of breakpoint differences.</p></article><article><span>02</span><h3 data-i18n="breakpoint">Breakpoint</h3><p data-i18n="breakpointMethod">Fusion coordinates clustered within the configured tolerance.</p></article><article><span>03</span><h3 data-i18n="isoform">Isoform</h3><p data-i18n="isoformMethod">Splice type and orientation-normalized internal junction chain.</p></article></div>
-      <p class="footnote" data-i18n="normalCaveat">Normal-tissue evidence is an external annotation from Singh et al. 2020 GTEx recurrent fusions. Absence from that reference does not prove cancer specificity.</p>
+      <div><p class="eyebrow" data-i18n="dataModelEyebrow">DATA MODEL</p><h2 id="methods-title" data-i18n="traceable">Gene pairs, sample RNA, and observed exon blocks</h2></div>
+      <div class="method-grid"><article><span>01</span><h3 data-i18n="genePair">Gene pair</h3><p data-i18n="genePairMethod">Direction-preserving gene combinations, independent of breakpoint differences.</p></article><article><span>02</span><h3 data-i18n="sampleRnaSequences">Sample-level RNA sequences</h3><p data-i18n="isoformMethod">Each sample-level RNA sequence is reconstructed from clean fusion-junction-spanning reads; its observed genomic exon blocks are shown separately.</p></article><article><span>03</span><h3 data-i18n="sampleStructureTitle">Observed genomic exon blocks</h3><p data-i18n="sampleStructureNote">Blocks and sequence are from this sample’s read-supported genomic projection.</p></article></div>
+      <p class="footnote" data-i18n="normalCaveat">Normal-sample labels are withheld pending reconciliation of the independent normal reconstruction.</p>
     </section>
   </main>
-  <div id="toast" class="toast" role="status" aria-live="polite"></div><script src="app.js?v=20261130-sequence-supported-pairs" defer></script>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div><script src="app.js?v=20261201-sample-reconstructed-structures" defer></script>
 </body></html>
 
