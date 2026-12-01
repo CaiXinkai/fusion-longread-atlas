@@ -1,0 +1,21 @@
+{
+  "algorithm_revision": "4.0",
+  "samples": 99,
+  "hc_isoform_calls": 3538,
+  "sample_level_sequences": 1092,
+  "best_unique_isoform_sequences": 729,
+  "classes": {
+    "HQ_REFERENCE_PROJECTED": 577,
+    "REFERENCE_PROJECTED_LOW_SUPPORT": 515,
+    "FAILED": 2446
+  },
+  "projection_methods": {
+    "STRICT_ALIGNMENT_END": 756,
+    "REPRODUCIBLE_EXTENDED_ANCHOR_RESCUE": 241,
+    "NO_SEQUENCE": 2446,
+    "INTERNAL_BLOCK_BOUNDARY_RESCUE": 44,
+    "STRICT_ALIGNMENT_END+NONCOMPETING_EXTRA_ALIGNMENT": 47,
+    "REPRODUCIBLE_EXTENDED_ANCHOR_RESCUE+NONCOMPETING_EXTRA_ALIGNMENT": 3,
+    "INTERNAL_BLOCK_BOUNDARY_RESCUE+NONCOMPETING_EXTRA_ALIGNMENT": 1
+  }
+}

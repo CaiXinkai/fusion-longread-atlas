@@ -1,0 +1,11 @@
+{
+  "normal_calls": 3538,
+  "normal_sequence_calls": 1092,
+  "normal_failed_calls": 2446,
+  "normal_structures": 754,
+  "cancer_sequence_calls_checked": 16158,
+  "matched_cancer_gene_pairs": 39,
+  "matched_cancer_structures": 60,
+  "match_definition": "directed gene pair + exact projected breakpoints + exact internal genomic block boundaries; outer RNA termini ignored",
+  "nonmatch_interpretation": "No exact structure match in this normal dataset; not proof of cancer specificity"
+}
