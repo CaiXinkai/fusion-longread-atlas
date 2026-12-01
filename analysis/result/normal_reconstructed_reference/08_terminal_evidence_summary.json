@@ -1,0 +1,26 @@
+{
+  "passed_sample_level_sequences": 1092,
+  "reads_audited": 29177,
+  "sequence_available_yes": 1092,
+  "annotation_supported_full_length_yes": 378,
+  "annotation_supported_full_length_no": 714,
+  "read_terminal_evidence": {
+    "OBSERVED_SPAN_ONLY": 4055,
+    "TERMINAL_AND_CDS_SPAN_SUPPORTED": 21737,
+    "ANNOTATED_BI_TERMINAL_SUPPORTED": 2355,
+    "CDS_COMPLETE_SPAN_ONLY": 1030
+  },
+  "isoform_terminal_evidence": {
+    "OBSERVED_SPAN_ONLY": 424,
+    "TERMINAL_AND_CDS_SPAN_SUPPORTED": 378,
+    "ANNOTATED_BI_TERMINAL_SUPPORTED": 225,
+    "CDS_COMPLETE_SPAN_ONLY": 65
+  },
+  "terminal_tolerance_bp": 50,
+  "terminal_evidence_definition": "same clean fusion-junction-spanning raw read reaches a GENCODE v44 left-parent TSS and/or right-parent TTS within the stated tolerance",
+  "database_fields": {
+    "sequence_available": "YES for every V4 PASS sequence; terminal evidence never removes an ORF input",
+    "annotation_supported_full_length": "YES only for TERMINAL_AND_CDS_SPAN_SUPPORTED; otherwise NO"
+  },
+  "interpretation": "annotated transcript-end proximity; not cap/poly(A), primer, or FLNC evidence and not an unconditional full-length RNA claim"
+}

@@ -1,0 +1,4 @@
+failure_reason	failed_isoform_calls	category	resolution_assessment
+NO_CLEAN_SINGLE_JUNCTION_READ	2341	READ_EVIDENCE_INSUFFICIENT	Inspect read-level rejection reasons; a threshold relaxation alone is not a valid rescue.
+NO_DOMINANT_GENOMIC_EXON_CHAIN	62	MULTI_CHAIN_EVIDENCE	Review modal-chain support; retain only a reproducible dominant chain, never choose a minority chain automatically.
+NO_UNIQUE_NR_MATCH	43	AMBIGUOUS_ASSOCIATION	Resolve only with raw-read membership plus breakpoint/chain evidence; otherwise keep unsequenced.

@@ -1,0 +1,13 @@
+{
+  "all_sample_level_calls": 3538,
+  "passed_sample_level_sequences": 1092,
+  "failed_sample_level_calls": 2446,
+  "read_coding_terminal_status": {
+    "THREE_PRIME_CODING_PARTIAL": 449,
+    "BOTH_CODING_PARTIAL": 3689,
+    "DIRECT_FULL_CODING_CANDIDATE": 22932,
+    "FIVE_PRIME_CODING_PARTIAL": 2107
+  },
+  "isoforms_with_direct_full_coding_read": 462,
+  "full_length_rna_claim": "not made; direct full coding reads establish CDS-span evidence only"
+}

@@ -1,0 +1,7 @@
+{
+  "global_hc_isoforms": 1432,
+  "sequence_available_global_isoforms": 729,
+  "annotation_supported_full_length_global_isoforms": 298,
+  "resource": "/data4/cxk/longread_data/mature_reconstruction/run_20261126_normal_rawread_v4/09_normal_reference_bundle/v4_mature_isoform_resource.tsv.gz",
+  "fasta": "/data4/cxk/longread_data/mature_reconstruction/run_20261126_normal_rawread_v4/09_normal_reference_bundle/v4_best_read_supported_isoforms.fa.gz"
+}

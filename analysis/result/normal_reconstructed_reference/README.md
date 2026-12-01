@@ -17,6 +17,25 @@ Files:
   reconstructed sequences.
 - `06_best_hc_isoform_reference_sequences.fa.gz`: 729 nonredundant
   representative sequences from the reconstruction run.
+- `07_coding_failure_summary.json` and the three companion TSV files:
+  coding-span and failed-reconstruction audit. These do not constitute
+  fusion ORF predictions. Among the 1,092 sequence-supported sample calls,
+  462 have at least one direct parental-CDS-span read. The 2,446 failed calls
+  comprise 2,341 with no qualifying single junction read, 62 without a
+  dominant genomic exon chain, and 43 with ambiguous NR-cluster assignment.
+- `read_level_coding_terminal_audit.tsv.gz`: read-level provenance for the
+  coding-span assessment.
+- `08_isoform_level_terminal_evidence.tsv`,
+  `read_level_terminal_evidence.tsv.gz`, and
+  `08_terminal_evidence_summary.json`: 50 bp same-read terminal audit against
+  GENCODE v44. All 1,092 available sample-level sequences are represented:
+  378 terminal-and-parental-CDS-span supported, 225 annotated-bi-terminal
+  supported, 65 parental-CDS-span only, and 424 observed-span only.
+- `normal_mature_isoform_resource.tsv.gz`,
+  `normal_resource_best_isoforms.fa.gz`, and `09_resource_summary.json`:
+  compact feature-level bundle. It contains 1,432 distinct HC feature IDs,
+  of which 729 have a representative reconstructed sequence and 298 have at
+  least one sample-level terminal-and-parental-CDS-span supporting read.
 
 The website's `normal` tag is a **reconstructed-structure match**, not a
 gene-pair-only match. It requires the same directed gene pair, exact projected
