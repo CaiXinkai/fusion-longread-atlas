@@ -43,11 +43,20 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--normal-audit", type=Path, required=True)
     parser.add_argument("--cancer-details", type=Path, required=True)
+    parser.add_argument("--normal-sample-metadata", type=Path,
+                        help="Statistics JSON with normal sample IDs and tissue labels")
     parser.add_argument("--output-dir", type=Path, required=True)
     args = parser.parse_args()
     args.output_dir.mkdir(parents=True, exist_ok=True)
 
-    normal = defaultdict(lambda: {"samples": set(), "reads": 0, "calls": 0, "classes": Counter()})
+    sample_tissues = {}
+    if args.normal_sample_metadata:
+        metadata = json.loads(args.normal_sample_metadata.read_text(encoding="utf-8"))
+        sample_tissues = {row["id"]: row.get("cellLine", "") for row in metadata["samples"]
+                          if row.get("cohort") == "Normal"}
+
+    normal = defaultdict(lambda: {"samples": set(), "reads": 0, "calls": 0,
+                                  "classes": Counter(), "per_sample": defaultdict(lambda: {"reads": 0, "calls": 0})})
     status = Counter()
     with gzip.open(args.normal_audit, "rt", encoding="utf-8", newline="") as handle:
         for row in csv.DictReader(handle, delimiter="\t"):
@@ -59,9 +68,12 @@ def main() -> None:
                                 blocks_from_audit(row["left_blocks"]), blocks_from_audit(row["right_blocks"]))
             item = normal[(pair, key)]
             item["samples"].add(row["sample_id"])
-            item["reads"] += int(row["modal_chain_support_reads"] or 0)
+            reads = int(row["modal_chain_support_reads"] or 0)
+            item["reads"] += reads
             item["calls"] += 1
             item["classes"][row["sequence_class"]] += 1
+            item["per_sample"][row["sample_id"]]["reads"] += reads
+            item["per_sample"][row["sample_id"]]["calls"] += 1
 
     matches = defaultdict(dict)
     cancer_calls = 0
@@ -77,6 +89,12 @@ def main() -> None:
                 matches[pair][key] = {
                     "normalSamples": sorted(item["samples"]),
                     "normalSampleCount": len(item["samples"]),
+                    "normalSampleDetails": [
+                        {"sampleId": sample, "tissue": sample_tissues.get(sample, ""),
+                         "modalChainSupportReads": item["per_sample"][sample]["reads"],
+                         "reconstructedCalls": item["per_sample"][sample]["calls"]}
+                        for sample in sorted(item["samples"])
+                    ],
                     "normalCalls": item["calls"],
                     "normalModalChainReads": item["reads"],
                     "normalSequenceClasses": dict(item["classes"]),
