@@ -170,7 +170,6 @@
 
   function addMessage(role,text,citations=[],metadata={}){
     const article=document.createElement('article');article.className=`agent-message ${role}`;
-    const badge=document.createElement('span');badge.textContent=role==='user'?copy.you:copy.agent;
     const body=document.createElement('div');
     body.append(renderSafeMarkdown(text));
     const rows=metadataRows(metadata);
@@ -184,7 +183,7 @@
       citations.forEach(citation=>{const link=document.createElement('a');link.href=safeHref(citation.url);link.textContent=`${citation.label} ↗`;links.append(link)});
       body.append(links);
     }
-    article.append(badge,body);$('agentMessages').append(article);$('agentMessages').scrollTop=$('agentMessages').scrollHeight;
+    article.append(body);$('agentMessages').append(article);$('agentMessages').scrollTop=$('agentMessages').scrollHeight;
     return article;
   }
 
@@ -196,12 +195,11 @@
   function startProgress(){
     stopProgress();
     const article=document.createElement('article');article.className='agent-message assistant agent-thinking';article.setAttribute('role','status');article.setAttribute('aria-live','polite');
-    const badge=document.createElement('span');badge.textContent=copy.agent;
     const body=document.createElement('div');
     const progress=document.createElement('div');progress.className='agent-inline-progress';
     const dot=document.createElement('span');dot.className='agent-progress-dot';dot.setAttribute('aria-hidden','true');
     const stage=document.createElement('strong');stage.className='agent-progress-stage';
-    progress.append(dot,stage);body.append(progress);article.append(badge,body);
+    progress.append(dot,stage);body.append(progress);article.append(body);
     $('agentMessages').append(article);progressMessage=article;setProgress(0);
     [1400,3200,6000].forEach((delay,index)=>progressTimers.push(setTimeout(()=>setProgress(index+1),delay)));
   }
@@ -226,9 +224,9 @@
   async function health(){
     try{
       const response=await fetch(`${api}/api/health`,{headers:{Accept:'application/json'}});if(!response.ok)throw new Error(response.status);
-      await response.json();$('agentStatusDot').className='online';
+      await response.json();$('agentStatusEye').classList.add('online');$('agentStatusEye').classList.remove('offline');
       $('agentStatus').textContent=copy.online;$('agentMode').textContent='';$('agentMode').hidden=true;
-    }catch(error){$('agentStatusDot').className='offline';$('agentStatus').textContent=copy.offline;$('agentMode').textContent='';$('agentMode').hidden=true}
+    }catch(error){$('agentStatusEye').classList.add('offline');$('agentStatusEye').classList.remove('online');$('agentStatus').textContent=copy.offline;$('agentMode').textContent='';$('agentMode').hidden=true}
   }
 
   async function submit(event){

@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="description" content="Ask questions about long-read fusion evidence">
   <meta name="fusion-agent-api" content="">
-  <title>Ask Agent · FusionAtlas</title>
-  <link rel="icon" href="fusionatlas-logo.png?v=20261123" type="image/png">
+  <title>Ask Agent · FILE-DB</title>
+  <link rel="icon" href="file-db-logo.png?v=20261202" type="image/png">
   <link rel="stylesheet" href="styles.css">
-  <link rel="stylesheet" href="frontend-overrides.css?v=20261123-navigation-v1">
+  <link rel="stylesheet" href="frontend-overrides.css?v=20261202-file-db">
 </head>
 <body data-page="agent">
   <header class="topbar">
-    <a class="brand" href="index.html"><img class="brand-logo" src="fusionatlas-logo.png?v=20261123" alt="FusionAtlas"><strong>FusionAtlas</strong></a>
+    <a class="brand" href="index.html"><img class="brand-logo" src="file-db-logo.png?v=20261202" alt="FILE-DB"><strong>FILE-DB</strong></a>
     <nav aria-label="Primary navigation">
       <a href="index.html" data-i18n="navHome">Home</a>
       <a href="statistics.html" data-i18n="navStatistics">Statistics</a>
@@ -32,7 +32,7 @@
     </section>
     <section class="agent-shell" aria-label="Fusion Atlas assistant">
       <aside class="agent-sidebar">
-        <div class="agent-status"><span id="agentStatusDot"></span><div><strong id="agentStatus">Connecting…</strong><small id="agentMode"></small></div></div>
+        <div class="agent-status"><div id="agentStatusEye" class="eyt" data-eye-tracker aria-hidden="true"></div><div><strong id="agentStatus">Connecting…</strong><small id="agentMode"></small></div></div>
         <div class="agent-session-actions">
           <button id="agentClear" type="button">Clear</button>
           <button id="agentDownload" type="button" disabled>Download</button>
@@ -63,8 +63,9 @@
     </section>
   </main>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <script src="app.js?v=20261123-navigation-v1" defer></script>
-  <script src="agent.js?v=20261106-agent-tables-v2" defer></script>
+  <script src="app.js?v=20261202-file-db" defer></script>
+  <script src="eye-tracker.js?v=20261202" defer></script>
+  <script src="agent.js?v=20261202-file-db" defer></script>
 </body>
 </html>
 
