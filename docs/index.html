@@ -18,7 +18,7 @@
       <div class="run-card"><span data-i18n="releaseLabel">Published database release</span><strong data-i18n="releaseTitle">Pan-Cancer Fusion RNA Isoform Atlas</strong><div><span class="status-dot"></span><span data-i18n="releaseStatus">Curated high-confidence long-read fusion evidence</span></div></div>
     </section>
     <section class="metrics" aria-label="Database overview">
-      <article><span data-i18n="cancers">Cancer types</span><strong id="cancerTypeCount">—</strong><small data-i18n="cancerTypes">disease groups</small></article><article><span data-i18n="cellLines">Cancer cell lines</span><strong id="cellLineCount">—</strong><small data-i18n="uniqueCellLines">unique cell lines</small></article><article><span data-i18n="sequenceSupportedPairs">Gene pairs with RNA sequences</span><strong id="pairCount">—</strong><small data-i18n="directional">direction preserved</small></article><article><span data-i18n="sequenceSupportedBreakpoints">Breakpoints with RNA sequences</span><strong id="breakpointCount">—</strong><small data-i18n="clustered">clustered at ±5 bp</small></article><article><span data-i18n="sequenceSupportedCalls">Sequence-supported calls</span><strong id="isoformCallCount">—</strong><small data-i18n="sequenceSupportedCallsNote">sample-level reconstructed RNA</small></article><article><span data-i18n="cancerFusionSamples">Cancer samples with detected fusion</span><strong id="cancerFusionSampleCount">—</strong><small data-i18n="fusionSampleScope">fusion-call detection, not sequence support</small></article><article><span data-i18n="normalFusionSamples">Normal samples with detected fusion</span><strong id="normalFusionSampleCount">—</strong><small data-i18n="fusionSampleScope">fusion-call detection, not sequence support</small></article>
+      <article><span data-i18n="cancers">Cancer types</span><strong id="cancerTypeCount">—</strong><small data-i18n="cancerTypes">disease groups</small></article><article><span data-i18n="cellLines">Cancer cell lines</span><strong id="cellLineCount">—</strong><small data-i18n="uniqueCellLines">unique cell lines</small></article><article><span data-i18n="sequenceSupportedPairs">Gene pairs with RNA sequences</span><strong id="pairCount">—</strong><small data-i18n="directional">direction preserved</small></article><article><span data-i18n="sequenceSupportedBreakpoints">Breakpoints with RNA sequences</span><strong id="breakpointCount">—</strong><small data-i18n="clustered">clustered at ±5 bp</small></article><article><span data-i18n="homeIsoformSequences">Distinct isoform sequences</span><strong id="isoformCallCount">—</strong><small data-i18n="homeIsoformSequencesNote">merged across samples</small></article>
     </section>
     </div>
     <p class="footnote" data-i18n="sequenceSupportedScope">Counts above describe the sequence-supported catalogue, not all upstream fusion calls.</p>
@@ -38,6 +38,6 @@
       <p class="footnote" data-i18n="normalCaveat">Normal-sample labels are withheld pending reconciliation of the independent normal reconstruction.</p>
     </section>
   </main>
-  <div id="toast" class="toast" role="status" aria-live="polite"></div><script src="app.js?v=20261202-sequence-expression" defer></script>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div><script src="app.js?v=20261202-home-sequence-scope" defer></script>
 </body></html>
 
