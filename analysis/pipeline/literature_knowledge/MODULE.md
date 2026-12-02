@@ -13,7 +13,7 @@
 
 ## 输出
 
-- 文章、段落、标准化实体、mentions、分层 claims、带图注/许可/原始来源链接的病例病理图候选、验证审计、每日/累计 SQLite 索引。
+- 文章、段落、标准化实体、mentions、分层 claims、验证审计、每日/累计 SQLite 索引。
 - 可追溯 Neo4j 文献子图和 RAG passages；每条证据带 DOI/PMID、段落和证据层。
 
 ## 成立原则与过滤条件

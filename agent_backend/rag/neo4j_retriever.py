@@ -974,19 +974,6 @@ class Neo4jRAGRetriever:
           c.evidence_sentence AS evidence_sentence, c.evidence_paragraph AS evidence_paragraph,
           a.title AS title
         """
-        case_images_query = """
-        MATCH (a:Article)-[:HAS_CASE_IMAGE]->(image:CaseImageEvidence)-[:ABOUT_FUSION]->(e:Entity)
-        WHERE e.entity_id IN $entity_ids
-        RETURN DISTINCT image.image_id AS image_id, image.figure_id AS figure_id,
-          image.figure_label AS figure_label, image.caption AS caption,
-          image.image_modality AS image_modality, image.case_context AS case_context,
-          image.same_sample_fusion_status AS same_sample_fusion_status,
-          image.source_url AS source_url, image.media_locator AS media_locator,
-          image.license AS license, image.review_status AS review_status,
-          a.title AS title, a.doi AS doi, a.pmid AS pmid
-        ORDER BY image.same_sample_fusion_status ASC, a.title ASC, image.figure_label ASC
-        LIMIT 24
-        """
         atlas_query = """
         MATCH (g:GenePair)
         WHERE replace(replace(toUpper(g.gene_pair_id), '--', '|'), '::', '|') = $gene_pair_id
@@ -1020,9 +1007,8 @@ class Neo4jRAGRetriever:
             articles = [record.data() for record in session.run(articles_query, **parameters)]
             article_total_record = session.run(article_total_query, **parameters).single()
             contexts = [record.data() for record in session.run(contexts_query, entity_ids=entity_ids)]
-            case_images = [record.data() for record in session.run(case_images_query, entity_ids=entity_ids)]
             atlas_record = session.run(atlas_query, gene_pair_id=normalized_id).single()
-        for collection in (claims, articles, case_images):
+        for collection in (claims, articles):
             for item in collection:
                 item["doi_url"] = f"https://doi.org/{item['doi']}" if item.get("doi") else None
                 item["pubmed_url"] = f"https://pubmed.ncbi.nlm.nih.gov/{item['pmid']}/" if item.get("pmid") else None
@@ -1042,7 +1028,6 @@ class Neo4jRAGRetriever:
             "fusion": {**entity, "gene_pair_id": normalized_id},
             "claims": claims,
             "articles": articles,
-            "case_images": case_images,
             "atlas": atlas_record.data() if atlas_record is not None else None,
             "summary": {
                 "article_count": int(article_total_record["total"] or 0) if article_total_record else 0,

@@ -3,7 +3,6 @@ from __future__ import annotations
 import sys
 import sqlite3
 import unittest
-import tempfile
 from pathlib import Path
 
 
@@ -12,7 +11,6 @@ sys.path.insert(0, str(BIN))
 from extract_claims import CELL_MODEL, classify, deduplicate_claims  # noqa: E402
 from extract_passages import paragraphs, section_type  # noqa: E402
 from daily_updates import initialize  # noqa: E402
-from extract_case_image_evidence import extract_article_figures  # noqa: E402
 
 
 class LiteratureUnderstandingPipelineTests(unittest.TestCase):
@@ -54,25 +52,6 @@ class LiteratureUnderstandingPipelineTests(unittest.TestCase):
         columns = {row[1] for row in database.execute("PRAGMA table_info(daily_paper)")}
         self.assertIn("title_zh", columns)
         database.close()
-
-    def test_case_image_uses_license_resolved_during_acquisition(self):
-        """PMC licensing added by acquisition must survive image extraction."""
-        xml = """<article><fig id=\"f1\"><label>Figure 1</label><caption>
-        <p>H&amp;E staining of EML4-ALK-positive tumour tissue.</p>
-        </caption></fig></article>"""
-        article = {"article_id": "article:pmid:1", "license": None, "pmcid": None}
-        manifest = {"license": "CC BY 4.0", "pmcid": "PMC123"}
-        fusions = [{"entity_id": "fusion:eml4-alk", "normalized_id": "EML4|ALK"}]
-        with tempfile.TemporaryDirectory() as tmpdir:
-            document = Path(tmpdir) / "article.xml"
-            document.write_text(xml, encoding="utf-8")
-            rows = extract_article_figures(article, manifest, document, fusions)
-        self.assertEqual(len(rows), 1)
-        self.assertEqual(rows[0]["license"], "CC BY 4.0")
-        self.assertEqual(
-            rows[0]["source_url"],
-            "https://pmc.ncbi.nlm.nih.gov/articles/PMC123/#f1",
-        )
 
 
 if __name__ == "__main__":

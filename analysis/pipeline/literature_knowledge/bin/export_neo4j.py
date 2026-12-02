@@ -71,7 +71,7 @@ def merge_article_nodes(session: Any, keeper: str, duplicate: str) -> None:
           keep.publication_date=coalesce(keep.publication_date,dup.publication_date),
           keep.license=coalesce(keep.license,dup.license),keep.record_url=coalesce(keep.record_url,dup.record_url)
     """, keeper=keeper, duplicate=duplicate).consume()
-    for relationship in ("HAS_PASSAGE", "MENTIONS", "REPORTS_RELATION", "ASSERTS", "HAS_CASE_IMAGE"):
+    for relationship in ("HAS_PASSAGE", "MENTIONS", "REPORTS_RELATION", "ASSERTS"):
         session.run(f"""
           MATCH (keep:Article),(dup:Article)-[:{relationship}]->(target)
           WHERE elementId(keep)=$keeper AND elementId(dup)=$duplicate
@@ -158,14 +158,12 @@ def main() -> int:
     mentions = rows(db, "SELECT DISTINCT article_id,entity_id FROM mention")
     relations = rows(db, "SELECT relation_id,article_id,subject_id,predicate,object_id,sentence,extractor,confidence FROM relation")
     claims = rows(db, "SELECT * FROM literature_claim")
-    case_images = rows(db, "SELECT * FROM case_image_evidence")
-    case_image_fusions = rows(db, "SELECT * FROM case_image_fusion")
     release = dict(db.execute("SELECT * FROM knowledge_release ORDER BY created_at DESC LIMIT 1").fetchone())
     db.close()
     article_keys = {row["article_id"]: article_key(row) for row in articles}
     for row in articles:
         row["canonical_id"] = article_keys[row["article_id"]]
-    for collection in (passages, mentions, relations, claims, case_images):
+    for collection in (passages, mentions, relations, claims):
         for row in collection:
             row["article_canonical_id"] = article_keys[row["article_id"]]
     unresolved_claim_entities = attach_claim_entity_ids(claims, entities)
@@ -196,13 +194,16 @@ def main() -> int:
     driver = GraphDatabase.driver(args.neo4j_uri, auth=(args.neo4j_username, args.neo4j_password))
     with driver.session(database=args.neo4j_database) as session:
         migrate_article_identity(session)
+        # Remove graph artifacts created by releases that included the retired
+        # pathology-image feature.  This keeps an in-place deployment clean.
+        session.run("MATCH (image:CaseImageEvidence) DETACH DELETE image").consume()
+        session.run("DROP CONSTRAINT case_image_id IF EXISTS").consume()
         for statement in (
             "CREATE CONSTRAINT article_id IF NOT EXISTS FOR (n:Article) REQUIRE n.article_id IS UNIQUE",
             "CREATE CONSTRAINT article_canonical_id IF NOT EXISTS FOR (n:Article) REQUIRE n.canonical_id IS UNIQUE",
             "CREATE CONSTRAINT passage_id IF NOT EXISTS FOR (n:Passage) REQUIRE n.passage_id IS UNIQUE",
             "CREATE CONSTRAINT entity_id IF NOT EXISTS FOR (n:Entity) REQUIRE n.entity_id IS UNIQUE",
             "CREATE CONSTRAINT claim_id IF NOT EXISTS FOR (n:Claim) REQUIRE n.claim_id IS UNIQUE",
-            "CREATE CONSTRAINT case_image_id IF NOT EXISTS FOR (n:CaseImageEvidence) REQUIRE n.image_id IS UNIQUE",
             "CREATE CONSTRAINT relation_id IF NOT EXISTS FOR (n:ExtractedRelation) REQUIRE n.relation_id IS UNIQUE",
             "CREATE CONSTRAINT release_id IF NOT EXISTS FOR (n:KnowledgeRelease) REQUIRE n.release_id IS UNIQUE",
             "CREATE CONSTRAINT gene_pair_id IF NOT EXISTS FOR (n:GenePair) REQUIRE n.gene_pair_id IS UNIQUE",
@@ -251,16 +252,6 @@ def main() -> int:
           WITH row,c OPTIONAL MATCH (p:Passage {passage_id:row.passage_id})
           FOREACH (_ IN CASE WHEN p IS NULL THEN [] ELSE [1] END | MERGE (c)-[:SUPPORTED_BY]->(p))
         """, claims)
-        execute_batches(session, """
-          UNWIND $rows AS row MATCH (a:Article {canonical_id:row.article_canonical_id})
-          MERGE (image:CaseImageEvidence {image_id:row.image_id}) SET image += row
-          MERGE (a)-[:HAS_CASE_IMAGE]->(image)
-        """, case_images)
-        execute_batches(session, """
-          UNWIND $rows AS row MATCH (image:CaseImageEvidence {image_id:row.image_id}),
-          (fusion:Entity {entity_id:row.fusion_entity_id})
-          MERGE (image)-[:ABOUT_FUSION]->(fusion)
-        """, case_image_fusions)
         session.run("""
           MERGE (r:KnowledgeRelease {release_id:$release_id}) SET r += $properties
         """, release_id=release["release_id"], properties=release).consume()
@@ -312,7 +303,6 @@ def main() -> int:
     report = {"release_id": release["release_id"], "embedding_model": None if args.skip_embeddings else args.embedding_model,
               "embedding_dimensions": dimensions, "counts": {"articles": len(articles), "passages": len(passages),
               "entities": len(entities), "mentions": len(mentions), "relations": len(relations), "claims": len(claims),
-              "case_images": len(case_images),
               "claims_without_entity_match": unresolved_claim_entities,
               **{name: len(values) for name, values in core.items()}},
               "source_fingerprints": {"literature_database": sha256_file(args.database),
