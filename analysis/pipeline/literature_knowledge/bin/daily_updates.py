@@ -5,8 +5,11 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sqlite3
 import sys
+import time
+import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import date, timedelta
@@ -17,6 +20,7 @@ from common import request, stable_id, url_with_query, utc_now, validate_contact
 
 ESEARCH = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi"
 EFETCH = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi"
+CROSSREF_WORKS = "https://api.crossref.org/works/"
 TERMS = '''(cancer[Title/Abstract] OR tumor*[Title/Abstract] OR tumour*[Title/Abstract] OR neoplasm*[Title/Abstract])
 AND
 ("fusion gene*"[Title/Abstract] OR "fusion RNA*"[Title/Abstract] OR "fusion transcript*"[Title/Abstract]
@@ -105,6 +109,56 @@ def publication_date_from_article(article: ET.Element | None) -> tuple[str | Non
     issue_date = article.find("Journal/JournalIssue/PubDate")
     date_value = value(issue_date)
     return (date_value, "pubmed_journal_issue") if date_value else (None, None)
+
+
+def has_full_publication_date(value: str | None) -> bool:
+    """Whether an ISO-like date contains a publication day, not merely a period."""
+    return bool(re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(value or "").strip()))
+
+
+def publication_date_from_crossref_message(message: dict) -> tuple[str | None, str | None]:
+    """Return the most specific publisher-supplied Crossref publication date."""
+    for field in ("published-online", "published", "published-print", "issued"):
+        parts = ((message.get(field) or {}).get("date-parts") or [[]])[0]
+        if len(parts) < 3:
+            continue
+        try:
+            year, month, day = (int(parts[0]), int(parts[1]), int(parts[2]))
+            candidate = date(year, month, day).isoformat()
+        except (TypeError, ValueError):
+            continue
+        return candidate, "crossref_" + field.replace("-", "_")
+    return None, None
+
+
+def crossref_publication_date(doi: str, email: str) -> tuple[str | None, str | None]:
+    """Look up a DOI in Crossref's free public metadata API."""
+    url = CROSSREF_WORKS + urllib.parse.quote(doi.strip(), safe="")
+    body, _ = request(url, email, accept="application/json")
+    return publication_date_from_crossref_message(json.loads(body).get("message") or {})
+
+
+def enrich_incomplete_dates_from_crossref(
+    records: list[dict], email: str, delay_seconds: float = 0.1,
+) -> list[dict]:
+    """Fill incomplete PubMed dates from Crossref without replacing precise dates."""
+    cache: dict[str, tuple[str | None, str | None]] = {}
+    for record in records:
+        if has_full_publication_date(record.get("publication_date")) or not record.get("doi"):
+            continue
+        doi = str(record["doi"]).lower()
+        if doi not in cache:
+            try:
+                cache[doi] = crossref_publication_date(doi, email)
+            except Exception:
+                cache[doi] = (None, None)
+            if delay_seconds > 0:
+                time.sleep(delay_seconds)
+        publication_date, source = cache[doi]
+        if publication_date:
+            record["publication_date"] = publication_date
+            record["publication_date_source"] = source
+    return records
 
 
 def parse_records(body: str) -> list[dict]:
@@ -235,6 +289,7 @@ def main() -> int:
     else:
         pmids = search_pmids(args.query, args.date_from, args.date_to, args.email, args.page_size, args.max_results)
         records = fetch_records(pmids, args.email)
+    records = enrich_incomplete_dates_from_crossref(records, args.email)
     args.database.parent.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(args.database); initialize(db)
     # PubMed history pages can occasionally overlap while the remote result set

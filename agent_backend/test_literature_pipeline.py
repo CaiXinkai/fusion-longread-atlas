@@ -10,7 +10,9 @@ BIN = Path(__file__).resolve().parents[1] / "analysis" / "pipeline" / "literatur
 sys.path.insert(0, str(BIN))
 from extract_claims import CELL_MODEL, classify, deduplicate_claims  # noqa: E402
 from extract_passages import paragraphs, section_type  # noqa: E402
-from daily_updates import initialize, parse_records  # noqa: E402
+from daily_updates import (  # noqa: E402
+    initialize, parse_records, publication_date_from_crossref_message,
+)
 
 
 class LiteratureUnderstandingPipelineTests(unittest.TestCase):
@@ -66,6 +68,14 @@ class LiteratureUnderstandingPipelineTests(unittest.TestCase):
         """)
         self.assertEqual(records[0]["publication_date"], "2024-01-16")
         self.assertEqual(records[0]["publication_date_source"], "pubmed_article_date_electronic")
+
+    def test_crossref_online_date_beats_issue_dates(self):
+        value, source = publication_date_from_crossref_message({
+            "published-online": {"date-parts": [[2024, 1, 16]]},
+            "published-print": {"date-parts": [[2024, 3, 1]]},
+        })
+        self.assertEqual(value, "2024-01-16")
+        self.assertEqual(source, "crossref_published_online")
 
 
 if __name__ == "__main__":

@@ -10,10 +10,16 @@ import argparse
 import json
 import re
 import sqlite3
+import time
 from datetime import date
 from pathlib import Path
 
-from daily_updates import fetch_records, initialize
+from daily_updates import (
+    crossref_publication_date,
+    fetch_records,
+    has_full_publication_date,
+    initialize,
+)
 from common import utc_now, validate_contact_email
 
 
@@ -44,11 +50,18 @@ def main() -> int:
     )
     parser.add_argument("--limit", type=int, default=0, help="0 means no limit")
     parser.add_argument(
+        "--crossref-fallback", action="store_true",
+        help="for incomplete PubMed dates, use the free Crossref DOI publication-date metadata",
+    )
+    parser.add_argument("--crossref-delay-seconds", type=float, default=0.1)
+    parser.add_argument(
         "--report-current-article-dates", action="store_true",
         help="rebuild a Neo4j sync report from already stored ArticleDate values without network access",
     )
     parser.add_argument("--report", type=Path, help="write an audit JSON report")
     args = parser.parse_args()
+    if args.crossref_fallback and args.report_current_article_dates:
+        parser.error("--crossref-fallback and --report-current-article-dates cannot be combined")
     if not args.report_current_article_dates and not args.email:
         parser.error("--email is required unless --report-current-article-dates is used")
     if args.email:
@@ -74,6 +87,50 @@ def main() -> int:
             existing: dict[str, str | None] = {}
             fetched: dict[str, dict] = {}
             skipped = 0
+        elif args.crossref_fallback:
+            rows = db.execute(
+                "SELECT pmid, doi, title, publication_date, publication_date_source FROM daily_paper "
+                "WHERE pmid IS NOT NULL AND relevance_status LIKE '%RELEVANT' ORDER BY pmid"
+            ).fetchall()
+            rows = [row for row in rows if row[1] and (
+                not has_full_publication_date(row[3])
+                or not str(row[4] or "").startswith(("pubmed_article_date_", "crossref_"))
+            )]
+            if args.limit > 0:
+                rows = rows[:args.limit]
+            existing = {pmid: publication_date for pmid, _, _, publication_date, _ in rows}
+            fetched = {}
+            changed = []
+            skipped = 0
+            cache: dict[str, tuple[str | None, str | None]] = {}
+            with db:
+                for pmid, doi, title, old_date, _ in rows:
+                    if not doi:
+                        skipped += 1
+                        continue
+                    if doi not in cache:
+                        try:
+                            cache[doi] = crossref_publication_date(doi, args.email)
+                        except Exception:
+                            cache[doi] = (None, None)
+                        if args.crossref_delay_seconds > 0:
+                            time.sleep(args.crossref_delay_seconds)
+                    new_date, source = cache[doi]
+                    if not new_date:
+                        skipped += 1
+                        continue
+                    if new_date == old_date:
+                        continue
+                    db.execute(
+                        "UPDATE daily_paper SET publication_date=?, publication_date_source=?, retrieved_at=? "
+                        "WHERE pmid=?",
+                        (new_date, source, utc_now(), pmid),
+                    )
+                    changed.append({
+                        "pmid": pmid, "old_publication_date": old_date,
+                        "publication_date": new_date, "publication_date_source": source,
+                        "title": title, "doi": doi,
+                    })
         else:
             rows = db.execute(
                 "SELECT pmid, publication_date FROM daily_paper "

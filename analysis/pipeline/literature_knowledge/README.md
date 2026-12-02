@@ -195,6 +195,18 @@ python analysis/pipeline/literature_knowledge/bin/refresh_daily_publication_date
   --report results/literature-daily/publication-date-refresh-report.json
 ```
 
+若 PubMed 未提供文章级电子出版日期，且期刊卷期日期不完整，可用 DOI 向免费
+Crossref 元数据服务补充其 `published-online` 日期。该步骤会对候选 DOI 逐个发出
+公开查询，通常需要数分钟；不调用模型或付费 API：
+
+```bash
+python analysis/pipeline/literature_knowledge/bin/refresh_daily_publication_dates.py \
+  --database results/literature-daily/daily_updates.sqlite \
+  --email caixinkai2003@163.com \
+  --crossref-fallback \
+  --report results/literature-daily/publication-date-crossref-report.json
+```
+
 **费用提醒：** timer 本身不产生费用。使用本 README 示例中的
 `LITERATURE_SCREEN_PROVIDER=rules` 时不调用付费大模型 API；如改为 `deepseek`，
 则会按该 API 提供方的计费规则产生费用。
