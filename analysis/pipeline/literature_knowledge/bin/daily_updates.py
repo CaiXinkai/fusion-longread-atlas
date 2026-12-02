@@ -34,7 +34,7 @@ def initialize(db: sqlite3.Connection) -> None:
     db.executescript("""
     CREATE TABLE IF NOT EXISTS daily_paper(
       pmid TEXT PRIMARY KEY, doi TEXT, title TEXT NOT NULL, abstract TEXT NOT NULL,
-      journal TEXT, publication_date TEXT, authors TEXT, edat_from TEXT NOT NULL,
+      journal TEXT, publication_date TEXT, publication_date_source TEXT, authors TEXT, edat_from TEXT NOT NULL,
       edat_to TEXT NOT NULL, retrieved_at TEXT NOT NULL, relevance_status TEXT NOT NULL,
       relevance_reason TEXT, summary_en TEXT, summary_zh TEXT, screening_provider TEXT,
       screening_model TEXT, screening_version TEXT NOT NULL, title_zh TEXT
@@ -49,6 +49,8 @@ def initialize(db: sqlite3.Connection) -> None:
     columns = {row[1] for row in db.execute("PRAGMA table_info(daily_paper)")}
     if "title_zh" not in columns:
         db.execute("ALTER TABLE daily_paper ADD COLUMN title_zh TEXT")
+    if "publication_date_source" not in columns:
+        db.execute("ALTER TABLE daily_paper ADD COLUMN publication_date_source TEXT")
 
 
 def search_pmids(query: str, start: str, end: str, email: str, page_size: int, max_results: int) -> list[str]:
@@ -70,6 +72,41 @@ def search_pmids(query: str, start: str, end: str, email: str, page_size: int, m
     return unique if max_results <= 0 else unique[:max_results]
 
 
+def publication_date_from_article(article: ET.Element | None) -> tuple[str | None, str | None]:
+    """Prefer PubMed's article-level electronic publication date.
+
+    JournalIssue/PubDate is often only a month or year and is the source of
+    misleading first-of-month/year display dates.  ArticleDate is tied to the
+    individual article and, when present, preserves its online publication day.
+    """
+    if article is None:
+        return None, None
+
+    def value(node: ET.Element | None) -> str:
+        return "-".join(filter(None, (
+            text(node.find("Year") if node is not None else None),
+            text(node.find("Month") if node is not None else None),
+            text(node.find("Day") if node is not None else None),
+        ))) or text(node.find("MedlineDate") if node is not None else None)
+
+    article_dates = article.findall("ArticleDate")
+    # Electronic date is the publisher's online-publication date.  Retain a
+    # non-electronic ArticleDate as a better fallback than issue-level metadata.
+    ordered = sorted(
+        article_dates,
+        key=lambda node: 0 if node.attrib.get("DateType", "").lower() == "electronic" else 1,
+    )
+    for node in ordered:
+        date_value = value(node)
+        if date_value:
+            kind = node.attrib.get("DateType", "unspecified").strip().lower() or "unspecified"
+            return date_value, f"pubmed_article_date_{kind}"
+
+    issue_date = article.find("Journal/JournalIssue/PubDate")
+    date_value = value(issue_date)
+    return (date_value, "pubmed_journal_issue") if date_value else (None, None)
+
+
 def parse_records(body: str) -> list[dict]:
     records: list[dict] = []
     root = ET.fromstring(body)
@@ -88,16 +125,13 @@ def parse_records(body: str) -> list[dict]:
             name = " ".join(filter(None, (text(author.find("ForeName")), text(author.find("LastName")))))
             if name:
                 authors.append(name)
-        pubdate = item.find(".//Article/Journal/JournalIssue/PubDate")
-        publication_date = "-".join(filter(None, (
-            text(pubdate.find("Year") if pubdate is not None else None),
-            text(pubdate.find("Month") if pubdate is not None else None),
-            text(pubdate.find("Day") if pubdate is not None else None),
-        ))) or text(pubdate.find("MedlineDate") if pubdate is not None else None)
+        publication_date, publication_date_source = publication_date_from_article(article)
         records.append({
             "pmid": pmid, "doi": doi or None, "title": title, "abstract": abstract,
             "journal": text(article.find("Journal/Title") if article is not None else None),
-            "publication_date": publication_date or None, "authors": "; ".join(authors),
+            "publication_date": publication_date or None,
+            "publication_date_source": publication_date_source,
+            "authors": "; ".join(authors),
         })
     return records
 
@@ -222,12 +256,12 @@ def main() -> int:
             decision = heuristic_screen(record); status = "SCREEN_ERROR_FALLBACK_" + ("RELEVANT" if decision["relevant"] else "EXCLUDED")
             decision["reason"] = f"{type(exc).__name__}: {exc}; {decision['reason']}"
         db.execute("""INSERT OR REPLACE INTO daily_paper (
-            pmid,doi,title,abstract,journal,publication_date,authors,edat_from,edat_to,retrieved_at,
+            pmid,doi,title,abstract,journal,publication_date,publication_date_source,authors,edat_from,edat_to,retrieved_at,
             relevance_status,relevance_reason,summary_en,summary_zh,screening_provider,screening_model,
             screening_version,title_zh
-        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", (
+        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", (
             record["pmid"], record["doi"], record["title"], record["abstract"], record["journal"],
-            record["publication_date"], record["authors"], args.date_from, args.date_to, utc_now(), status,
+            record["publication_date"], record["publication_date_source"], record["authors"], args.date_from, args.date_to, utc_now(), status,
             decision["reason"], decision["summary_en"], decision["summary_zh"], decision["provider"],
             decision["model"], "fusion-daily-screen-v1", decision.get("title_zh", ""),
         ))

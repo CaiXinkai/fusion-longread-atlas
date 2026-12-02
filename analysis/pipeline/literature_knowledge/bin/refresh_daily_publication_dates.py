@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""Correct PubMed dates in the persistent daily literature index.
+
+This is deliberately metadata-only: it re-fetches PubMed XML by PMID and does
+not re-screen papers, call an LLM, or re-run the historical workflow.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sqlite3
+from datetime import date
+from pathlib import Path
+
+from daily_updates import fetch_records, initialize
+from common import utc_now, validate_contact_email
+
+
+PARTIAL_DATE = re.compile(r"^\d{4}(?:-(?:\d{1,2}|[A-Za-z]{3}))?$")
+
+
+def needs_refresh(value: str | None, today: date) -> bool:
+    """Identify dates that were likely synthesized from incomplete issue data."""
+    if not value:
+        return True
+    value = value.strip()
+    if PARTIAL_DATE.fullmatch(value):
+        return True
+    try:
+        return date.fromisoformat(value) > today
+    except ValueError:
+        return True
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--database", type=Path, required=True)
+    parser.add_argument("--email", required=True)
+    parser.add_argument("--batch-size", type=int, default=100)
+    parser.add_argument(
+        "--only-incomplete-or-future", action="store_true",
+        help="only repair year/month-only, missing, malformed, or future dates",
+    )
+    parser.add_argument("--limit", type=int, default=0, help="0 means no limit")
+    parser.add_argument("--report", type=Path, help="write an audit JSON report")
+    args = parser.parse_args()
+    validate_contact_email(args.email)
+
+    db = sqlite3.connect(args.database)
+    try:
+        initialize(db)
+        rows = db.execute(
+            "SELECT pmid, publication_date FROM daily_paper "
+            "WHERE pmid IS NOT NULL AND relevance_status LIKE '%RELEVANT' ORDER BY pmid"
+        ).fetchall()
+        if args.only_incomplete_or_future:
+            today = date.today()
+            rows = [row for row in rows if needs_refresh(row[1], today)]
+        if args.limit > 0:
+            rows = rows[:args.limit]
+        existing = {pmid: publication_date for pmid, publication_date in rows}
+        records = fetch_records(list(existing), args.email, args.batch_size) if existing else []
+        fetched = {record["pmid"]: record for record in records}
+        changed: list[dict[str, str | None]] = []
+        skipped = 0
+        with db:
+            for pmid, old_date in existing.items():
+                record = fetched.get(pmid)
+                new_date = record.get("publication_date") if record else None
+                if not new_date:
+                    skipped += 1
+                    continue
+                source = record.get("publication_date_source")
+                if new_date == old_date:
+                    continue
+                db.execute(
+                    "UPDATE daily_paper SET publication_date=?, publication_date_source=?, retrieved_at=? "
+                    "WHERE pmid=?",
+                    (new_date, source, utc_now(), pmid),
+                )
+                changed.append({
+                    "pmid": pmid, "old_publication_date": old_date,
+                    "publication_date": new_date, "publication_date_source": source,
+                    "title": record.get("title"), "doi": record.get("doi"),
+                })
+    finally:
+        db.close()
+
+    report = {
+        "selected": len(existing), "fetched": len(fetched), "updated": len(changed),
+        "unchanged": len(existing) - len(changed) - skipped, "missing_or_undated": skipped,
+        "updates": changed,
+    }
+    if args.report:
+        args.report.parent.mkdir(parents=True, exist_ok=True)
+        args.report.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps({key: value for key, value in report.items() if key != "updates"}, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

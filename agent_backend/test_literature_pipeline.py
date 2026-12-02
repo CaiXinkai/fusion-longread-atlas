@@ -10,7 +10,7 @@ BIN = Path(__file__).resolve().parents[1] / "analysis" / "pipeline" / "literatur
 sys.path.insert(0, str(BIN))
 from extract_claims import CELL_MODEL, classify, deduplicate_claims  # noqa: E402
 from extract_passages import paragraphs, section_type  # noqa: E402
-from daily_updates import initialize  # noqa: E402
+from daily_updates import initialize, parse_records  # noqa: E402
 
 
 class LiteratureUnderstandingPipelineTests(unittest.TestCase):
@@ -51,7 +51,21 @@ class LiteratureUnderstandingPipelineTests(unittest.TestCase):
         initialize(database)
         columns = {row[1] for row in database.execute("PRAGMA table_info(daily_paper)")}
         self.assertIn("title_zh", columns)
+        self.assertIn("publication_date_source", columns)
         database.close()
+
+    def test_pubmed_electronic_article_date_beats_issue_date(self):
+        records = parse_records("""
+        <PubmedArticleSet><PubmedArticle><MedlineCitation><PMID>1</PMID><Article>
+        <ArticleTitle>Example</ArticleTitle><Journal><Title>Journal</Title><JournalIssue><PubDate>
+        <Year>2027</Year></PubDate></JournalIssue></Journal>
+        <ArticleDate DateType="Electronic"><Year>2024</Year><Month>01</Month><Day>16</Day></ArticleDate>
+        </Article></MedlineCitation><PubmedData><ArticleIdList>
+        <ArticleId IdType="doi">10.1000/example</ArticleId>
+        </ArticleIdList></PubmedData></PubmedArticle></PubmedArticleSet>
+        """)
+        self.assertEqual(records[0]["publication_date"], "2024-01-16")
+        self.assertEqual(records[0]["publication_date_source"], "pubmed_article_date_electronic")
 
 
 if __name__ == "__main__":

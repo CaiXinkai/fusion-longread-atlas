@@ -158,6 +158,34 @@ systemctl --user start pc-fria-literature-daily.service
 journalctl --user -u pc-fria-literature-daily.service -f
 ```
 
+### 修正已入库文献的出版日期
+
+PubMed 的期刊卷期日期可能只包含年份或月份；网页层为可排序展示会把缺失的
+月份/日期规范化成 `01-01` 或当月 `01`。采集器会优先使用 PubMed
+`ArticleDate` 的电子出版日期。对于已经入库的旧记录，可运行下面的免费、
+仅元数据回填任务；它不调用 LLM，不重新筛选文献，也不下载病例图像：
+
+```bash
+cd ~/fusion-longread-atlas-src
+python analysis/pipeline/literature_knowledge/bin/refresh_daily_publication_dates.py \
+  --database results/literature-daily/daily_updates.sqlite \
+  --email caixinkai2003@163.com \
+  --only-incomplete-or-future \
+  --report results/literature-daily/publication-date-refresh-report.json
+
+# 同步已存在的知识图谱 Article 节点；该步骤需要本机 Neo4j 密码，
+# 不会发送任何内容给第三方，也不运行模型。
+NEO4J_PASSWORD='本机 Neo4j 密码' \
+python analysis/pipeline/literature_knowledge/bin/apply_publication_date_refresh_to_neo4j.py \
+  --report results/literature-daily/publication-date-refresh-report.json
+
+systemctl --user restart pc-fria-data-api.service
+systemctl --user restart pc-fria-agent.service
+```
+
+回填完成后可检查 `publication-date-refresh-report.json` 中的 `updated` 和
+每条日期变更。该任务只访问 PubMed/NCBI 的公开元数据服务。
+
 **费用提醒：** timer 本身不产生费用。使用本 README 示例中的
 `LITERATURE_SCREEN_PROVIDER=rules` 时不调用付费大模型 API；如改为 `deepseek`，
 则会按该 API 提供方的计费规则产生费用。

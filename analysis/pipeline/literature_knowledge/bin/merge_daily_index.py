@@ -19,14 +19,20 @@ def main() -> int:
     try:
         initialize(target)
         target.execute("ATTACH DATABASE ? AS incoming", (str(args.input.resolve()),))
+        incoming_columns = {
+            row[1] for row in target.execute("PRAGMA incoming.table_info(daily_paper)")
+        }
+        publication_date_source = (
+            "publication_date_source" if "publication_date_source" in incoming_columns else "NULL"
+        )
         with target:
             target.execute("""
                 INSERT OR REPLACE INTO daily_paper (
-                    pmid,doi,title,abstract,journal,publication_date,authors,edat_from,edat_to,retrieved_at,
+                    pmid,doi,title,abstract,journal,publication_date,publication_date_source,authors,edat_from,edat_to,retrieved_at,
                     relevance_status,relevance_reason,summary_en,summary_zh,screening_provider,screening_model,
                     screening_version,title_zh
                 )
-                SELECT pmid,doi,title,abstract,journal,publication_date,authors,edat_from,edat_to,retrieved_at,
+                SELECT pmid,doi,title,abstract,journal,publication_date,""" + publication_date_source + """,authors,edat_from,edat_to,retrieved_at,
                        relevance_status,relevance_reason,summary_en,summary_zh,screening_provider,screening_model,
                        screening_version,title_zh
                 FROM incoming.daily_paper
