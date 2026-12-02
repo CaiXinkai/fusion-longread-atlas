@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="description" content="Ask questions about long-read fusion evidence">
   <meta name="fusion-agent-api" content="">
-  <title>Ask Agent · FILE-DB</title>
+  <title>Ask Agent · FileDB</title>
   <link rel="icon" href="file-db-logo.png?v=20261202" type="image/png">
   <link rel="stylesheet" href="styles.css">
-  <link rel="stylesheet" href="frontend-overrides.css?v=20261202-file-db">
+  <link rel="stylesheet" href="frontend-overrides.css?v=20261202-agent-revision">
 </head>
 <body data-page="agent">
   <header class="topbar">
-    <a class="brand" href="index.html"><img class="brand-logo" src="file-db-logo.png?v=20261202" alt="FILE-DB"><strong>FILE-DB</strong></a>
+    <a class="brand" href="index.html"><img class="brand-logo" src="file-db-logo.png?v=20261202" alt="FileDB"><strong>FileDB</strong></a>
     <nav aria-label="Primary navigation">
       <a href="index.html" data-i18n="navHome">Home</a>
       <a href="statistics.html" data-i18n="navStatistics">Statistics</a>
@@ -28,7 +28,7 @@
     <section class="page-hero agent-hero">
       <p class="eyebrow" id="agentEyebrow">EVIDENCE-GROUNDED ASSISTANT</p>
       <h1 id="agentTitle">Ask the Fusion Atlas</h1>
-      <p id="agentLead">Query gene pairs, breakpoints, isoforms and normal-background evidence in natural language.</p>
+      <p id="agentLead">Use natural language to query the isoform and literature data collected in the database.</p>
     </section>
     <section class="agent-shell" aria-label="Fusion Atlas assistant">
       <aside class="agent-sidebar">
@@ -64,8 +64,8 @@
   </main>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script src="app.js?v=20261202-file-db" defer></script>
-  <script src="eye-tracker.js?v=20261202" defer></script>
-  <script src="agent.js?v=20261202-file-db" defer></script>
+  <script src="eye-tracker.js?v=20261202-global" defer></script>
+  <script src="agent.js?v=20261202-filedb-copy" defer></script>
 </body>
 </html>
 

@@ -49,7 +49,7 @@
     catch { state.total=0; $('literatureRows').innerHTML=''; renderPagination(); $('literatureStatus').textContent=t('unavailable'); }
   }
   document.addEventListener('DOMContentLoaded', () => {
-    document.documentElement.dataset.theme=localStorage.getItem('fusion-theme') || 'dark'; document.title=document.title.replace('Pan-Cancer Fusion RNA Isoform Atlas','FILE-DB'); document.querySelectorAll('.brand strong').forEach((item)=>{item.textContent='FILE-DB';}); document.querySelectorAll('.brand-logo').forEach((item)=>{item.src='file-db-logo.png?v=20261202';}); renderLanguage();
+    document.documentElement.dataset.theme=localStorage.getItem('fusion-theme') || 'dark'; document.title=document.title.replace('Pan-Cancer Fusion RNA Isoform Atlas','FileDB'); document.querySelectorAll('.brand strong').forEach((item)=>{item.textContent='FileDB';}); document.querySelectorAll('.brand-logo').forEach((item)=>{item.src='file-db-logo.png?v=20261202';}); renderLanguage();
     $('themeButton').addEventListener('click',()=>{const next=document.documentElement.dataset.theme==='light'?'dark':'light';document.documentElement.dataset.theme=next;localStorage.setItem('fusion-theme',next);});
     $('langButton').addEventListener('click',()=>{state.lang=state.lang==='en'?'zh':'en';localStorage.setItem('fusion-language',state.lang);renderLanguage();loadList();});
     $('literatureFilters').addEventListener('submit',(event)=>{event.preventDefault();state.page=1;loadList();}); $('literaturePrev').addEventListener('click',()=>{if(state.page>1){state.page--;loadList();}}); $('literatureNext').addEventListener('click',()=>{if(state.page<Math.ceil(state.total/state.pageSize)){state.page++;loadList();}}); loadList();

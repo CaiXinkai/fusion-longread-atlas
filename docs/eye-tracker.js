@@ -1,7 +1,7 @@
 /* EyeTracker — adapted from Bencho's MIT-licensed Eye tracker block.
    Source: https://bencho.dev/blocks/eye-tracker?bounce=0&size=130
 
-   The original component is React-only. FILE-DB is a dependency-free static
+   The original component is React-only. FileDB is a dependency-free static
    site, so this adapter keeps the same spherical-eye geometry and direct DOM
    animation while exposing it as a small JavaScript class. */
 class EyeTracker {
@@ -10,11 +10,13 @@ class EyeTracker {
     this.turn={x:0,y:0,vx:0,vy:0,tx:0,ty:0};this.raf=0;this.last=0;
     this.reduced=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.root.style.setProperty('--eyt-size',`${size}px`);
-    this.root.innerHTML='<svg class="eyt-ball" viewBox="0 0 100 100" role="img" aria-label="Animated eyes following the pointer"><circle class="eyt-body" cx="50" cy="50" r="50"/><g class="eyt-eyes"><rect class="eyt-eye"/><rect class="eyt-eye"/></g></svg>';
+    this.root.innerHTML='<svg class="eyt-ball" viewBox="0 0 100 100" role="img" aria-label="Animated eyes following the pointer"><circle class="eyt-body" cx="50" cy="50" r="50"/><g class="eyt-eyes"><rect class="eyt-eye"/><rect class="eyt-eye"/></g></svg><span class="eyt-say" role="status" aria-live="polite"></span>';
     this.eyes=[...this.root.querySelectorAll('.eyt-eye')];
-    this.aim=this.aim.bind(this);this.rest=this.rest.bind(this);this.tick=this.tick.bind(this);
+    this.say=this.root.querySelector('.eyt-say');this.lastLine=-1;this.sayTimer=0;
+    this.aim=this.aim.bind(this);this.rest=this.rest.bind(this);this.tick=this.tick.bind(this);this.poke=this.poke.bind(this);
     window.addEventListener('pointermove',this.aim,{passive:true});
     document.documentElement.addEventListener('pointerleave',this.rest);
+    this.root.addEventListener('click',this.poke);
     this.raf=requestAnimationFrame(this.tick);
   }
 
@@ -36,14 +38,21 @@ class EyeTracker {
   }
 
   aim(event){
-    const frame=this.root.closest('.agent-sidebar')||this.root;const f=frame.getBoundingClientRect();
-    if(event.clientX<f.left||event.clientX>f.right||event.clientY<f.top||event.clientY>f.bottom)return this.rest();
     const r=this.root.getBoundingClientRect();const dx=event.clientX-(r.left+r.width/2),dy=event.clientY-(r.top+r.height/2);
-    const distance=Math.hypot(dx,dy)||1;const reach=Math.max(60,Math.min(f.width,f.height)*.28);
+    /* Global tracking: reach is based on the viewport, so the face follows the
+       pointer across the entire page rather than only inside the sidebar. */
+    const distance=Math.hypot(dx,dy)||1;const reach=Math.max(120,Math.min(window.innerWidth,window.innerHeight)*.35);
     const far=Math.min(.85,Math.tanh(distance/reach)*(this.follow/100)*1.5);
     this.turn.tx=dx/distance*far;this.turn.ty=dy/distance*far;
   }
   rest(){this.turn.tx=0;this.turn.ty=0}
+  poke(){
+    const zh=(localStorage.getItem('fusion-language')||'en')==='zh';
+    const lines=zh?['请询问我问题吧~','我在这里','有什么可以帮你？','我正在听呢~']:['Ask me a question~','I’m right here','How can I help?','I’m listening~'];
+    const pool=lines.map((_,i)=>i).filter(i=>i!==this.lastLine);const index=pool[Math.floor(Math.random()*pool.length)];
+    this.lastLine=index;this.say.textContent=lines[index];this.say.classList.add('on');
+    clearTimeout(this.sayTimer);this.sayTimer=setTimeout(()=>this.say.classList.remove('on'),5000);
+  }
   tick(now){
     const dt=this.last?Math.min(2.5,(now-this.last)/16.67):1;this.last=now;const t=this.turn;
     if(this.reduced){t.x=t.tx;t.y=t.ty}else{
@@ -53,7 +62,7 @@ class EyeTracker {
     }
     this.draw();this.raf=requestAnimationFrame(this.tick);
   }
-  destroy(){cancelAnimationFrame(this.raf);window.removeEventListener('pointermove',this.aim);document.documentElement.removeEventListener('pointerleave',this.rest)}
+  destroy(){cancelAnimationFrame(this.raf);clearTimeout(this.sayTimer);window.removeEventListener('pointermove',this.aim);document.documentElement.removeEventListener('pointerleave',this.rest);this.root.removeEventListener('click',this.poke)}
 }
 
 window.EyeTracker=EyeTracker;
