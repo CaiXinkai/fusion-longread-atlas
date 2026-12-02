@@ -1,5 +1,7 @@
 # V4 mature fusion-RNA resource
 
+> Historical 21,708-global-HC workflow: its builder/importer are archived under `analysis/pipeline/archive/unused_global_hc_21708/`. The current 16,158-sequence workflow is documented in [CURRENT_RESOURCE.zh.md](CURRENT_RESOURCE.zh.md).
+
 This resource updates the database sequence layer without changing the
 underlying high-confidence (HC) cancer call catalogue.
 
