@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="description" content="Cancer cell-line long-read fusion atlas with gene-pair, breakpoint and isoform evidence">
-  <title>FileDB</title><link rel="icon" href="file-db-logo.png?v=20261202" type="image/png"><link rel="stylesheet" href="styles.css?v=20261118-corpus-metrics-v2"><link rel="stylesheet" href="frontend-overrides.css?v=20261123-navigation-v1">
+  <title>FileDB</title><link rel="icon" href="file-db-logo.png?v=20261202" type="image/png"><link rel="stylesheet" href="styles.css?v=20261118-corpus-metrics-v2"><link rel="stylesheet" href="frontend-overrides.css?v=20261202-hero-3d-v2">
 </head>
 <body data-page="home">
   <header class="topbar">
@@ -13,6 +13,7 @@
   </header>
   <main id="top">
     <div class="home-hero">
+    <div class="hero-molecule-layer" aria-hidden="true"></div><canvas id="heroMoleculeCanvas" class="hero-molecule-canvas" aria-hidden="true"></canvas>
     <section class="intro" aria-labelledby="page-title">
       <div><p class="eyebrow" data-i18n="homeEyebrow">Fusion Isoform and Literature Evidence DataBase</p><h1 id="page-title" data-i18n-html="homeTitle">Explore full-length fusion isoforms resolved by third-generation sequencing in cancer cell lines<br><span>and clinical literature evidence linked to atlas nodes.</span></h1><a class="primary-link" href="explorer.html" data-i18n="startExplore">Explore fusions →</a></div>
       <div class="run-card"><span data-i18n="releaseLabel">Published database release</span><strong data-i18n="releaseTitle">Pan-Cancer Fusion RNA Isoform Atlas</strong><div><span class="status-dot"></span><span data-i18n="releaseStatus">Curated high-confidence long-read fusion evidence</span></div></div>
@@ -36,6 +37,6 @@
       <p class="footnote" data-i18n="normalCaveat">Normal-sample labels are withheld pending reconciliation of the independent normal reconstruction.</p>
     </section>
   </main>
-  <div id="toast" class="toast" role="status" aria-live="polite"></div><script src="app.js?v=20261202-home-copy-v3" defer></script>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div><script src="app.js?v=20261202-home-copy-v3" defer></script><script src="hero-3d.js?v=20261202-v1" defer></script>
 </body></html>
 
