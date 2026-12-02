@@ -26,13 +26,13 @@ body[data-page="home"] main#top > :not(.home-hero) { max-width: 1240px; margin-i
   isolation: isolate;
   overflow: hidden;
   perspective: 1200px;
-  cursor: grab;
+  cursor: default;
   padding: 0 max(24px, calc((100vw - 1240px) / 2));
   background:
     linear-gradient(90deg, rgba(243,248,250,.99) 0%, rgba(243,248,250,.94) 28%, rgba(243,248,250,.58) 43%, rgba(243,248,250,.12) 60%, rgba(243,248,250,0) 73%),
     var(--bg);
 }
-.home-hero.is-dragging{cursor:grabbing}.hero-molecule-canvas{position:absolute;z-index:0;inset:0;width:100%;height:100%;pointer-events:none}.home-hero>.intro,.home-hero>.metrics{position:relative;z-index:2}
+.hero-molecule-canvas{position:absolute;z-index:0;inset:0;width:100%;height:100%;pointer-events:none}.home-hero>.intro,.home-hero>.metrics{position:relative;z-index:2}
 @media(prefers-reduced-motion:reduce){.home-hero{cursor:default}}
 :root:not([data-theme="light"]) .home-hero {
   background:
