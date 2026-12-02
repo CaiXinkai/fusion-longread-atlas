@@ -134,6 +134,41 @@ bash analysis/pipeline/literature_knowledge/deployment/install_user_daily_timer.
 安装或升级后可用 `systemctl --user start pc-fria-literature-daily.service` 手动验证，
 再用 `journalctl --user -u pc-fria-literature-daily.service -f` 观察运行日志。
 
+### 每日更新的检测、启用与日志
+
+`pc-fria-literature-daily.service` 是一次性任务：正常完成后会显示
+`inactive (dead)` 和 `status=0/SUCCESS`。是否会在后续每天自动运行，应以 timer
+的状态而非 service 的运行状态为准：
+
+```bash
+# 检查是否已启用、是否处于等待状态，以及下一次和上一次触发时间。
+systemctl --user status pc-fria-literature-daily.timer --no-pager
+systemctl --user list-timers --all | grep pc-fria-literature-daily
+
+# 查看最近一次任务；status=0/SUCCESS 表示任务完成。
+systemctl --user status pc-fria-literature-daily.service --no-pager
+journalctl --user -u pc-fria-literature-daily.service -n 80 --no-pager
+```
+
+timer 的正确状态为 `Active: active (waiting)`，并显示非空的 `Trigger`/`NEXT`。
+如果状态为 `inactive (dead)` 或 `Trigger: n/a`，重新启用即可：
+
+```bash
+systemctl --user enable --now pc-fria-literature-daily.timer
+systemctl --user status pc-fria-literature-daily.timer --no-pager
+```
+
+需要立即运行一次而不等待下一个日程时：
+
+```bash
+systemctl --user start pc-fria-literature-daily.service
+journalctl --user -u pc-fria-literature-daily.service -f
+```
+
+**费用提醒：** timer 本身不产生费用。使用本 README 示例中的
+`LITERATURE_SCREEN_PROVIDER=rules` 时不调用付费大模型 API；如改为 `deepseek`，
+则会按该 API 提供方的计费规则产生费用。
+
 Agent 服务需设置 `LITERATURE_DAILY_DATABASE` 指向上述长期索引；首页通过只读
 `GET /api/daily-literature` 展示相关记录，并可独立切换中英文摘要。首次建立完整语料
 可把 `--date_from` 设为 `1900-01-01`、`--date_to` 设为当天并保持
