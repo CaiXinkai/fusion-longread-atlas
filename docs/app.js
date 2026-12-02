@@ -80,8 +80,8 @@ Object.assign(I18N.en,{homeLead:'Explore cancer cell-line fusion gene pairs and 
 Object.assign(I18N.zh,{homeLead:'浏览癌细胞系融合基因对，以及每条样本级读段支持的 RNA 序列。正常样本标签将在独立重构结果核对完成后加入。',traceable:'基因对、样本 RNA 与观测外显子区块',isoformMethod:'每条样本级 RNA 序列由合格的跨融合断点读段重构；其观测到的基因组外显子区块单独展示。',normalCaveat:'正常样本标签暂不展示，待独立重构结果核对后加入。'});
 Object.assign(I18N.en,{homeLead:'Explore read-supported reconstructed fusion RNA from cancer cell lines and structural matches in independent long-read normal samples.',normalCaveat:'The normal label requires a matching reconstructed breakpoint and internal splice structure; lack of a match does not establish cancer specificity.'});
 Object.assign(I18N.zh,{homeLead:'浏览癌细胞系中读段支持的重构融合 RNA，以及独立长读长正常样本中的匹配结构。',normalCaveat:'normal 标签要求重构断点及内部剪接结构匹配；未匹配不代表癌症特异。'});
-Object.assign(I18N.en,{homeEyebrow:'Fusion Isoform and Literature Evidence DataBase',homeTitle:'Explore full-length fusion isoforms resolved by <strong>third-generation sequencing</strong> in cancer cell lines, together with clinical literature evidence linked to atlas nodes.'});
-Object.assign(I18N.zh,{homeEyebrow:'Fusion Isoform and Literature Evidence DataBase',homeTitle:'浏览癌细胞系中<strong>三代测序解析</strong>的融合全长异构体，以及与图谱节点关联的临床文献证据。'});
+Object.assign(I18N.en,{homeEyebrow:'Fusion Isoform and Literature Evidence DataBase',homeTitle:'Explore full-length fusion isoforms resolved by third-generation sequencing in cancer cell lines<br><span>and clinical literature evidence linked to atlas nodes.</span>'});
+Object.assign(I18N.zh,{homeEyebrow:'融合异构体与文献证据数据库',homeTitle:'浏览癌细胞系中三代测序解析的融合全长异构体<br><span>以及与图谱节点关联的临床文献证据</span>'});
 
 function applyBrand(){document.title=document.title.replace('Pan-Cancer Fusion RNA Isoform Atlas','FileDB');document.querySelectorAll('.brand strong').forEach(node=>{node.textContent='FileDB'});document.querySelectorAll('.brand-logo').forEach(node=>{node.src='file-db-logo.png?v=20261202'});}
 function applyLanguage(){
