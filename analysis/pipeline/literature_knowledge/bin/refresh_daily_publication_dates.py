@@ -115,7 +115,8 @@ def main() -> int:
     report = {
         "selected": len(changed) if args.report_current_article_dates else len(existing),
         "fetched": len(fetched), "updated": len(changed),
-        "unchanged": len(existing) - len(changed) - skipped, "missing_or_undated": skipped,
+        "unchanged": 0 if args.report_current_article_dates else len(existing) - len(changed) - skipped,
+        "missing_or_undated": skipped,
         "updates": changed,
     }
     if args.report:
