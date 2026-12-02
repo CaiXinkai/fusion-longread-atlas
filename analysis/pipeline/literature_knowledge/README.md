@@ -186,6 +186,15 @@ systemctl --user restart pc-fria-agent.service
 回填完成后可检查 `publication-date-refresh-report.json` 中的 `updated` 和
 每条日期变更。该任务只访问 PubMed/NCBI 的公开元数据服务。
 
+如果报告在 Neo4j 同步前被后续回填运行覆盖，可不访问网络地重建同步报告：
+
+```bash
+python analysis/pipeline/literature_knowledge/bin/refresh_daily_publication_dates.py \
+  --database results/literature-daily/daily_updates.sqlite \
+  --report-current-article-dates \
+  --report results/literature-daily/publication-date-refresh-report.json
+```
+
 **费用提醒：** timer 本身不产生费用。使用本 README 示例中的
 `LITERATURE_SCREEN_PROVIDER=rules` 时不调用付费大模型 API；如改为 `deepseek`，
 则会按该 API 提供方的计费规则产生费用。

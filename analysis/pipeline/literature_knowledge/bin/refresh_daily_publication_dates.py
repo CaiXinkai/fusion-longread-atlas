@@ -36,59 +36,85 @@ def needs_refresh(value: str | None, today: date) -> bool:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--database", type=Path, required=True)
-    parser.add_argument("--email", required=True)
+    parser.add_argument("--email", help="NCBI contact email; required unless rebuilding a report only")
     parser.add_argument("--batch-size", type=int, default=100)
     parser.add_argument(
         "--only-incomplete-or-future", action="store_true",
         help="only repair year/month-only, missing, malformed, or future dates",
     )
     parser.add_argument("--limit", type=int, default=0, help="0 means no limit")
+    parser.add_argument(
+        "--report-current-article-dates", action="store_true",
+        help="rebuild a Neo4j sync report from already stored ArticleDate values without network access",
+    )
     parser.add_argument("--report", type=Path, help="write an audit JSON report")
     args = parser.parse_args()
-    validate_contact_email(args.email)
+    if not args.report_current_article_dates and not args.email:
+        parser.error("--email is required unless --report-current-article-dates is used")
+    if args.email:
+        validate_contact_email(args.email)
 
     db = sqlite3.connect(args.database)
     try:
         initialize(db)
-        rows = db.execute(
-            "SELECT pmid, publication_date FROM daily_paper "
-            "WHERE pmid IS NOT NULL AND relevance_status LIKE '%RELEVANT' ORDER BY pmid"
-        ).fetchall()
-        if args.only_incomplete_or_future:
-            today = date.today()
-            rows = [row for row in rows if needs_refresh(row[1], today)]
-        if args.limit > 0:
-            rows = rows[:args.limit]
-        existing = {pmid: publication_date for pmid, publication_date in rows}
-        records = fetch_records(list(existing), args.email, args.batch_size) if existing else []
-        fetched = {record["pmid"]: record for record in records}
-        changed: list[dict[str, str | None]] = []
-        skipped = 0
-        with db:
-            for pmid, old_date in existing.items():
-                record = fetched.get(pmid)
-                new_date = record.get("publication_date") if record else None
-                if not new_date:
-                    skipped += 1
-                    continue
-                source = record.get("publication_date_source")
-                if new_date == old_date:
-                    continue
-                db.execute(
-                    "UPDATE daily_paper SET publication_date=?, publication_date_source=?, retrieved_at=? "
-                    "WHERE pmid=?",
-                    (new_date, source, utc_now(), pmid),
-                )
-                changed.append({
-                    "pmid": pmid, "old_publication_date": old_date,
-                    "publication_date": new_date, "publication_date_source": source,
-                    "title": record.get("title"), "doi": record.get("doi"),
-                })
+        if args.report_current_article_dates:
+            saved_rows = db.execute("""
+                SELECT pmid, doi, title, publication_date, publication_date_source
+                FROM daily_paper
+                WHERE pmid IS NOT NULL AND relevance_status LIKE '%RELEVANT'
+                  AND publication_date IS NOT NULL
+                  AND publication_date_source LIKE 'pubmed_article_date_%'
+                ORDER BY pmid
+            """).fetchall()
+            changed = [{
+                "pmid": pmid, "old_publication_date": None,
+                "publication_date": publication_date, "publication_date_source": source,
+                "title": title, "doi": doi,
+            } for pmid, doi, title, publication_date, source in saved_rows]
+            existing: dict[str, str | None] = {}
+            fetched: dict[str, dict] = {}
+            skipped = 0
+        else:
+            rows = db.execute(
+                "SELECT pmid, publication_date FROM daily_paper "
+                "WHERE pmid IS NOT NULL AND relevance_status LIKE '%RELEVANT' ORDER BY pmid"
+            ).fetchall()
+            if args.only_incomplete_or_future:
+                today = date.today()
+                rows = [row for row in rows if needs_refresh(row[1], today)]
+            if args.limit > 0:
+                rows = rows[:args.limit]
+            existing = {pmid: publication_date for pmid, publication_date in rows}
+            records = fetch_records(list(existing), args.email, args.batch_size) if existing else []
+            fetched = {record["pmid"]: record for record in records}
+            changed = []
+            skipped = 0
+            with db:
+                for pmid, old_date in existing.items():
+                    record = fetched.get(pmid)
+                    new_date = record.get("publication_date") if record else None
+                    if not new_date:
+                        skipped += 1
+                        continue
+                    source = record.get("publication_date_source")
+                    if new_date == old_date:
+                        continue
+                    db.execute(
+                        "UPDATE daily_paper SET publication_date=?, publication_date_source=?, retrieved_at=? "
+                        "WHERE pmid=?",
+                        (new_date, source, utc_now(), pmid),
+                    )
+                    changed.append({
+                        "pmid": pmid, "old_publication_date": old_date,
+                        "publication_date": new_date, "publication_date_source": source,
+                        "title": record.get("title"), "doi": record.get("doi"),
+                    })
     finally:
         db.close()
 
     report = {
-        "selected": len(existing), "fetched": len(fetched), "updated": len(changed),
+        "selected": len(changed) if args.report_current_article_dates else len(existing),
+        "fetched": len(fetched), "updated": len(changed),
         "unchanged": len(existing) - len(changed) - skipped, "missing_or_undated": skipped,
         "updates": changed,
     }
