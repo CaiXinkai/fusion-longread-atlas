@@ -3,12 +3,12 @@
   const copy={
     en:{
       eyebrow:'EVIDENCE-GROUNDED ASSISTANT',title:'Ask the Fusion Atlas',
-      lead:'Query gene pairs, breakpoints, isoforms and normal-background evidence in natural language.',
+      lead:'Use natural language to query the isoform and literature data collected in the database.',
       examples:'Example questions',scope:'Evidence boundaries',
       scopeText:'High-confidence detection is not pathogenicity. Absence from normal references does not prove cancer specificity.',
       placeholder:'Ask about a fusion, isoform or database method…',send:'Send',
       disclaimer:'Research use only. The assistant does not provide clinical diagnosis or treatment advice.',
-      welcome:'Query and analyze PC-FRIA data, or search for more information about fusion events.',
+      welcome:'Query and analyze FileDB data, or search for more information about fusion events.',
       connecting:'Connecting…',online:'Atlas assistant connected',local:'Local query mode',offline:'Atlas assistant disconnected',
       error:'The Agent could not complete this request safely. Check the service status and retry.',
       clear:'Clear',download:'Download',you:'You',agent:'Atlas Agent',
@@ -19,12 +19,12 @@
     },
     zh:{
       eyebrow:'基于证据的智能助手',title:'询问融合图谱',
-      lead:'使用自然语言查询 gene pair、breakpoint、isoform 和正常背景证据。',
+      lead:'使用自然语言查询数据库收录的异构体数据和文献数据',
       examples:'示例问题',scope:'证据边界',
       scopeText:'高置信检出不等于致病性；正常参考中未检出不能证明癌症特异性。',
       placeholder:'询问融合、异构体或数据库方法…',send:'发送',
       disclaimer:'仅供科研使用；本助手不提供临床诊断或治疗建议。',
-      welcome:'可以进行查询和分析PC-FRIA数据，或搜索更多融合事件相关信息。',
+      welcome:'可以进行查询和分析FileDB数据，或搜索更多融合事件相关信息。',
       connecting:'正在连接…',online:'图谱助手已连接',local:'本地查询模式',offline:'图谱助手未连接',
       error:'Agent 未能安全完成本次请求，请检查服务状态后重试。',
       clear:'清空',download:'下载',you:'你',agent:'图谱助手',
@@ -170,7 +170,6 @@
 
   function addMessage(role,text,citations=[],metadata={}){
     const article=document.createElement('article');article.className=`agent-message ${role}`;
-    const badge=document.createElement('span');badge.textContent=role==='user'?copy.you:copy.agent;
     const body=document.createElement('div');
     body.append(renderSafeMarkdown(text));
     const rows=metadataRows(metadata);
@@ -184,7 +183,7 @@
       citations.forEach(citation=>{const link=document.createElement('a');link.href=safeHref(citation.url);link.textContent=`${citation.label} ↗`;links.append(link)});
       body.append(links);
     }
-    article.append(badge,body);$('agentMessages').append(article);$('agentMessages').scrollTop=$('agentMessages').scrollHeight;
+    article.append(body);$('agentMessages').append(article);$('agentMessages').scrollTop=$('agentMessages').scrollHeight;
     return article;
   }
 
@@ -196,12 +195,11 @@
   function startProgress(){
     stopProgress();
     const article=document.createElement('article');article.className='agent-message assistant agent-thinking';article.setAttribute('role','status');article.setAttribute('aria-live','polite');
-    const badge=document.createElement('span');badge.textContent=copy.agent;
     const body=document.createElement('div');
     const progress=document.createElement('div');progress.className='agent-inline-progress';
     const dot=document.createElement('span');dot.className='agent-progress-dot';dot.setAttribute('aria-hidden','true');
     const stage=document.createElement('strong');stage.className='agent-progress-stage';
-    progress.append(dot,stage);body.append(progress);article.append(badge,body);
+    progress.append(dot,stage);body.append(progress);article.append(body);
     $('agentMessages').append(article);progressMessage=article;setProgress(0);
     [1400,3200,6000].forEach((delay,index)=>progressTimers.push(setTimeout(()=>setProgress(index+1),delay)));
   }
@@ -226,9 +224,9 @@
   async function health(){
     try{
       const response=await fetch(`${api}/api/health`,{headers:{Accept:'application/json'}});if(!response.ok)throw new Error(response.status);
-      await response.json();$('agentStatusDot').className='online';
+      await response.json();$('agentStatusEye').classList.add('online');$('agentStatusEye').classList.remove('offline');
       $('agentStatus').textContent=copy.online;$('agentMode').textContent='';$('agentMode').hidden=true;
-    }catch(error){$('agentStatusDot').className='offline';$('agentStatus').textContent=copy.offline;$('agentMode').textContent='';$('agentMode').hidden=true}
+    }catch(error){$('agentStatusEye').classList.add('offline');$('agentStatusEye').classList.remove('online');$('agentStatus').textContent=copy.offline;$('agentMode').textContent='';$('agentMode').hidden=true}
   }
 
   async function submit(event){
