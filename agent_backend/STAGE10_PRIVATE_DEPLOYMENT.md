@@ -52,7 +52,7 @@ systemctl --user restart pc-fria-agent
 `FUSION_BLAST_MANIFEST` 指向已经通过 `check_blast_release.py` 验证的同一 release。
 
 启用融合 Genome Browser 原型时，配置只读 GRCh38 FASTA。Agent 仅暴露固定的
-`reference.fa` 和 `.fai` 路由，并支持 IGV 所需的 HTTP byte range：
+`reference.fa` 和 `.fai` 路由，并支持 JBrowse 2 所需的 HTTP byte range：
 
 ```bash
 install -m 600 deployment/genome-browser.env.example \

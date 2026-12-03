@@ -13,8 +13,8 @@
   const zhPredicate = {DETECTED_IN:'在…中检出',PREDICTED_IN:'预测检出于',MENTIONED_IN:'文献中提及',ASSOCIATED_WITH_CLINICAL_CONTEXT:'与临床背景相关',ASSOCIATED_WITH_FUNCTION:'与功能相关',ASSOCIATED_WITH_PATHWAY:'与通路相关',ASSOCIATED_WITH_DRUG_RESPONSE:'与药物反应相关',THERAPEUTIC_RELEVANCE_CANDIDATE:'治疗相关候选'};
   const zhEvidenceType = {CLINICAL_ASSOCIATION:'临床关联证据',SAMPLE_DETECTION:'样本检出证据',FUNCTIONAL_ASSAY:'功能实验',MECHANISTIC_EVIDENCE:'机制证据',THERAPEUTIC_RESPONSE:'治疗反应证据',LITERATURE_MENTION:'文献提及',COMPUTATIONAL_PREDICTION:'计算预测'};
   const navText = {
-    en: {'index.html':'Home','statistics.html':'Statistics','explorer.html':'Sequence search','literature.html':'Literature knowledge','expression.html':'Isoform expression','tools.html':'Sequence tools⌄','agent.html':'Ask Agent'},
-    zh: {'index.html':'首页','statistics.html':'统计','explorer.html':'序列检索','literature.html':'文献知识库','expression.html':'异构体表达','tools.html':'序列工具⌄','agent.html':'智能问答'}
+    en: {'index.html':'Home','statistics.html':'Statistics','explorer.html':'Sequence search','literature.html':'Literature knowledge','expression.html':'Isoform expression','genome-browser.html':'Genome browser','tools.html':'Sequence tools⌄','agent.html':'Ask Agent'},
+    zh: {'index.html':'首页','statistics.html':'统计','explorer.html':'序列检索','literature.html':'文献知识库','expression.html':'异构体表达','genome-browser.html':'基因组浏览器','tools.html':'序列工具⌄','agent.html':'智能问答'}
   };
   const t = (key) => text[state.lang][key] || key;
   const localized = (value, kind = 'term') => { const source=String(value || '').trim(); if (state.lang !== 'zh') return source; if (kind === 'predicate') return zhPredicate[source] || source; if (kind === 'evidence') return zhEvidenceType[source] || source; const pathway=source.match(/^(.*) \((activated|inhibited|regulation direction unclear)\)$/i); if(pathway){const base=pathway[1].trim(); const label=zhPathways[base.toLowerCase()] || base.replace(/\bsignaling\s+pathway$/i, '信号通路').replace(/\bpathway$/i, '通路'); return `${label}（${zhDirections[pathway[2].toLowerCase()] || pathway[2]}）`;} const key=source.toLowerCase(); return zhTermsExtended[key] || zhTerms[key] || source; };

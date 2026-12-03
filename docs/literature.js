@@ -7,8 +7,8 @@
     zh: {eyebrow:'文献融合知识库',title:'检索文献中收集的融合证据',lead:'该目录与三代测序 Atlas 独立；每个融合均在单独详情页展示可追溯的文献证据。',boundary:'仅文献证据。癌种、通路和药物标签是有来源的背景元数据，不代表因果结论或治疗获益。',fusion:'融合名称',cancer:'癌种背景',pathway:'通路',drug:'药物 / 治疗背景',search:'检索',loading:'正在加载文献融合目录…',unavailable:'文献知识图谱暂时不可用。',noResults:'当前筛选条件下没有匹配的规范化文献融合。',results:'文献融合',papers:'篇论文',claims:'条证据 Claim',view:'查看文献证据',previous:'上一页',next:'下一页',page:'第',of:'/'}
   };
   const navText = {
-    en: {'index.html':'Home','statistics.html':'Statistics','explorer.html':'Sequence search','literature.html':'Literature knowledge','expression.html':'Isoform expression','tools.html':'Sequence tools⌄','agent.html':'Ask Agent'},
-    zh: {'index.html':'首页','statistics.html':'统计','explorer.html':'序列检索','literature.html':'文献知识库','expression.html':'异构体表达','tools.html':'序列工具⌄','agent.html':'智能问答'}
+    en: {'index.html':'Home','statistics.html':'Statistics','explorer.html':'Sequence search','literature.html':'Literature knowledge','expression.html':'Isoform expression','genome-browser.html':'Genome browser','tools.html':'Sequence tools⌄','agent.html':'Ask Agent'},
+    zh: {'index.html':'首页','statistics.html':'统计','explorer.html':'序列检索','literature.html':'文献知识库','expression.html':'异构体表达','genome-browser.html':'基因组浏览器','tools.html':'序列工具⌄','agent.html':'智能问答'}
   };
   const zhTerms = {
     'lymphoma':'淋巴瘤','leukemia':'白血病','sarcoma':'肉瘤','melanoma':'黑色素瘤','renal cancer':'肾癌','lung cancer':'肺癌','lung adenocarcinoma':'肺腺癌','non-small cell lung cancer':'非小细胞肺癌','colorectal cancer':'结直肠癌','colon cancer':'结肠癌','breast cancer':'乳腺癌','prostate cancer':'前列腺癌','thyroid cancer':'甲状腺癌','cervical cancer':'宫颈癌','head and neck cancer':'头颈部癌','schwannoma':'神经鞘瘤','small intestinal adenocarcinoma':'小肠腺癌','liver cancer':'肝癌','biliary tract cancer':'胆道癌','pancreatic carcinoma':'胰腺癌','cholangiocarcinoma':'胆管癌','chemotherapy':'化疗','radiotherapy':'放疗','crizotinib':'克唑替尼','alectinib':'阿来替尼'

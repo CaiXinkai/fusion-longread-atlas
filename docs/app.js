@@ -36,6 +36,8 @@ Object.assign(I18N.en,{sampleLevelHcCalls:'Sample-level HC calls',sampleLevelHcC
 Object.assign(I18N.zh,{sampleLevelHcCalls:'样本级高可信 Call',sampleLevelHcCallsNote:'跨样本的观测记录',readSupportedSequences:'读段支持的 RNA 序列',readSupportedSequencesNote:'样本级重构结果',unresolvedCalls:'暂无可信 RNA 序列',unresolvedCallsNote:'具体原因见详情',fullLengthCandidates:'末端及 CDS 跨度候选',fullLengthCandidatesNote:'样本级；注释末端 50 bp'});
 Object.assign(I18N.en,{navAgent:'Ask Agent'});
 Object.assign(I18N.zh,{navAgent:'智能问答'});
+Object.assign(I18N.en,{navGenomeBrowser:'Genome browser'});
+Object.assign(I18N.zh,{navGenomeBrowser:'基因组浏览器'});
 Object.assign(I18N.en,{navLiterature:'Literature knowledge'});
 Object.assign(I18N.zh,{navLiterature:'文献知识库'});
 Object.assign(I18N.en,{openLiteratureEvidence:'View literature evidence'});

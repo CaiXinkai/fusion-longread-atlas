@@ -53,7 +53,7 @@ python analysis/pipeline/core/12_build_sequence_blast_db.py \
 
 | 方案 | 优点 | 主要限制 | 当前判断 |
 | --- | --- | --- | --- |
-| JBrowse 2 | 私有/离线部署成熟，轨道与插件生态完整，可扩展线性、弧线和 synteny 视图 | 初始配置和轨道构建较重；跨染色体融合需插件或双区域/弧线专用视图 | 发布轨道齐备后的推荐正式方案 |
+| JBrowse 2 | 私有/离线部署成熟，轨道与插件生态完整，可扩展线性、弧线和 synteny 视图 | 初始配置和轨道构建较重；跨染色体融合需插件或双区域/弧线专用视图 | 当前已采用的正式浏览组件 |
 | IGV.js | 单页嵌入轻、API 简洁、BAM/CRAM/bigWig/GFF 支持成熟 | 融合跨基因座叙事和双区域联动需自定义外层组件 | 最快的只读局部浏览原型 |
 | 自定义局部浏览器 | 与详情页和融合断点表达最贴合，资源最小 | 通用轨道能力、坐标导航、格式兼容和长期维护成本最高 | 仅适合融合专用补充视图，不替代 Genome Browser |
 
@@ -71,7 +71,7 @@ alignment；跨染色体连接、方向和融合 RNA 结构由专用视图表达
 - 导出融合 BEDPE：稳定 gene-pair/breakpoint/isoform ID、两端 chr/start/end/strand、
   sample、support reads、证据等级和来源 release；校验两端均在参考 contig 范围内。
 - 已以 `SRR30947497` 的 HQ `EML4--ALK` 为首个真实样例，发布融合候选 reads 的
-  坐标排序 BAM/BAI、断点 BED、版本化元数据和两个亲本基因座的 IGV.js 联动入口。
+  坐标排序 BAM/BAI、断点元数据和两个亲本基因座的 JBrowse 2 线性视图。
 - Agent 通过固定、只读、支持 byte range 的接口提供与重比对一致的 GRCh38 FASTA/FAI；
   浏览器不依赖外部 genome registry。
 - 当前轨道不是全转录组 coverage；后续样例必须按同一发布契约生成，不得直接暴露原始 SAM。
