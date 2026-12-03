@@ -903,6 +903,53 @@ class Neo4jRAGRetriever:
             "scope": {"limit": filters["limit"], "offset": filters["offset"], "returned": len(rows)},
         }
 
+    def literature_catalogue_metrics(self) -> dict[str, Any]:
+        """Return deduplicated, source-grounded catalogue totals for the homepage."""
+        fusion_query = """
+        MATCH (e:Entity {entity_type:'fusion'})
+        RETURN e.label AS fusion_name, e.normalized_id AS normalized_id
+        """
+        facet_query = """
+        MATCH (:Article)-[:ASSERTS]->(c:Claim)-[:ABOUT]->(:Entity {entity_type:'fusion'})
+        WHERE coalesce(c.graph_layer, '') <> 'AUDIT_ONLY'
+          AND c.predicate IN ['DETECTED_IN','ASSOCIATED_WITH_CLINICAL_CONTEXT',
+            'ASSOCIATED_WITH_DRUG_RESPONSE','ASSOCIATED_WITH_PATHWAY']
+          AND trim(coalesce(c.object_text, '')) <> ''
+        RETURN DISTINCT c.predicate AS predicate, trim(c.object_text) AS value
+        """
+        with self.driver.session(database=self.database, default_access_mode="READ") as session:
+            fusion_rows = [record.data() for record in session.run(fusion_query)]
+            facet_rows = [record.data() for record in session.run(facet_query)]
+
+        fusion_ids = {
+            self._literature_fusion_id(row.get("normalized_id") or row.get("fusion_name"))
+            for row in fusion_rows
+            if row.get("normalized_id") or row.get("fusion_name")
+        }
+
+        cancer_count = len(self._canonical_cancers([
+            row["value"] for row in facet_rows if row.get("predicate") == "DETECTED_IN"
+        ]))
+        pathway_count = len(self._canonical_pathways([
+            row["value"] for row in facet_rows if row.get("predicate") == "ASSOCIATED_WITH_PATHWAY"
+        ]))
+        drug_text = "\n".join(
+            str(row["value"]) for row in facet_rows if row.get("predicate") == "ASSOCIATED_WITH_DRUG_RESPONSE"
+        ).casefold()
+        drug_count = sum(bool(re.search(rf"\b{re.escape(drug)}\b", drug_text)) for drug in _DRUG_TARGETS)
+
+        return {
+            "unique_fusion_gene_pair_count": len(fusion_ids),
+            "unique_cancer_count": cancer_count,
+            "unique_drug_count": drug_count,
+            "unique_pathway_count": pathway_count,
+            "catalogue_updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "catalogue_deduplication": {
+                "fusion_gene_pairs": "canonical direction-preserving fusion identity",
+                "cancers_drugs_pathways": "case-insensitive normalized source-grounded labels",
+            },
+        }
+
     def literature_fusion_profile(
         self,
         gene_pair_id: str,
