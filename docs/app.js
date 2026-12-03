@@ -82,6 +82,8 @@ Object.assign(I18N.en,{homeLead:'Explore read-supported reconstructed fusion RNA
 Object.assign(I18N.zh,{normalCaveat:'normal 标签要求重构断点及内部剪接结构匹配；未匹配不代表癌症特异。'});
 Object.assign(I18N.en,{homeEyebrow:'Fusion Isoform and Literature Evidence DataBase',homeTitle:'Explore full-length fusion isoforms resolved by third-generation sequencing in cancer cell lines<br><span>and clinical literature evidence linked to atlas nodes.</span>'});
 Object.assign(I18N.zh,{homeEyebrow:'融合异构体与文献证据数据库',homeTitle:'浏览癌细胞系中三代测序解析的融合全长异构体<br><span>以及与图谱节点关联的临床文献证据</span>'});
+Object.assign(I18N.en,{literatureMetricsEyebrow:'LITERATURE KNOWLEDGE',literatureMetricsTitle:'Deduplicated literature evidence',literatureMetricsLoading:'Updating from the literature resource…',literatureMetricsUpdated:'Live resource · updated {time}',literatureMetricsUnavailable:'Literature graph metrics are temporarily unavailable',literaturePapers:'Collected papers',literaturePapersNote:'deduplicated by DOI / PMID',literatureFusionPairs:'Fusion gene pairs',literatureFusionPairsNote:'canonical fusion identities',literatureCancers:'Cancer types',literatureCancersNote:'source-grounded cancer labels',literatureDrugs:'Fusion-associated drugs',literatureDrugsNote:'source-grounded drug entities',literaturePathways:'Fusion-related pathways',literaturePathwaysNote:'source-grounded pathway entities'});
+Object.assign(I18N.zh,{literatureMetricsEyebrow:'文献知识库',literatureMetricsTitle:'去冗余文献证据',literatureMetricsLoading:'正在从文献资源更新…',literatureMetricsUpdated:'实时资源 · 更新于 {time}',literatureMetricsUnavailable:'文献图谱统计暂不可用',literaturePapers:'收录文献',literaturePapersNote:'按 DOI／PMID 去重',literatureFusionPairs:'文献融合基因对',literatureFusionPairsNote:'按规范化融合方向去重',literatureCancers:'文献涉及癌种',literatureCancersNote:'基于原文证据的癌种标签',literatureDrugs:'融合相关药物',literatureDrugsNote:'基于原文证据的药物实体',literaturePathways:'融合相关通路',literaturePathwaysNote:'基于原文证据的通路实体'});
 
 function applyBrand(){document.title=document.title.replace('Pan-Cancer Fusion RNA Isoform Atlas','FileDB');document.querySelectorAll('.brand strong').forEach(node=>{node.textContent='FileDB'});document.querySelectorAll('.brand-logo').forEach(node=>{node.src='file-db-logo.png?v=20261202'});}
 function applyLanguage(){
@@ -104,13 +106,21 @@ async function loadDetail(id){if(state.detailCache.has(id))return state.detailCa
 
 function renderOverview(){const counts=state.sequenceSummary;$('cancerTypeCount').textContent=fmt(counts.cancerTypes);$('cellLineCount').textContent=fmt(counts.cellLines);$('pairCount').textContent=fmt(counts.genePairs);$('breakpointCount').textContent=fmt(counts.breakpoints);$('isoformCallCount').textContent=fmt(counts.reconstructedIsoforms)}
 
+function renderLiteratureMetrics(metrics,lastUpdated){
+  const bindings={literaturePaperCount:'unique_paper_count',literatureFusionPairCount:'unique_fusion_gene_pair_count',literatureCancerCount:'unique_cancer_count',literatureDrugCount:'unique_drug_count',literaturePathwayCount:'unique_pathway_count'};
+  Object.entries(bindings).forEach(([id,key])=>{const node=$(id);if(node)node.textContent=Number.isFinite(Number(metrics?.[key]))?fmt(Number(metrics[key])):'—'});
+  const status=$('literatureMetricsStatus');if(!status)return;
+  if(!metrics?.catalogue_metrics_available){status.textContent=t('literatureMetricsUnavailable');return}
+  const stamp=lastUpdated||metrics.catalogue_updated_at;const display=stamp?new Date(stamp).toLocaleString(state.lang==='zh'?'zh-CN':'en-US'):'—';status.textContent=t('literatureMetricsUpdated',{time:display});
+}
+
 let dailyLoading=false,dailyObserver=null;
 function dailyDate(value){if(!value)return '—';const parsed=new Date(/^\d{4}-\d{2}-\d{2}$/.test(value)?`${value}T00:00:00Z`:value);if(Number.isNaN(parsed.valueOf()))return value;return parsed.toLocaleDateString(state.lang==='zh'?'zh-CN':'en-US',{year:'numeric',month:'long',day:'numeric',timeZone:'UTC'})}
 async function loadDailyLiterature(){
   const list=$('dailyLiteratureList'),status=$('dailyLiteratureStatus');if(!list||!status)return;
   if(dailyLoading)return;const current=state.dailyLiterature||{papers:[],total:null,last_updated:null};if(current.total!==null&&current.papers.length>=current.total)return;dailyLoading=true;
-  try{const response=await fetch(`/api/daily-literature?limit=20&offset=${current.papers.length}`,{cache:'no-store'});if(!response.ok)throw new Error(`HTTP ${response.status}`);const page=await response.json();state.dailyLiterature={papers:[...current.papers,...(page.papers||[])],total:page.total||0,unique_paper_count:page.unique_paper_count??current.unique_paper_count,corpus_metrics:page.corpus_metrics??current.corpus_metrics,last_updated:page.last_updated||current.last_updated};renderDailyLiterature()}
-  catch(error){status.textContent=t('dailyEmpty');list.innerHTML='';console.error(error)}
+  try{const response=await fetch(`/api/daily-literature?limit=20&offset=${current.papers.length}`,{cache:'no-store'});if(!response.ok)throw new Error(`HTTP ${response.status}`);const page=await response.json();state.dailyLiterature={papers:[...current.papers,...(page.papers||[])],total:page.total||0,unique_paper_count:page.unique_paper_count??current.unique_paper_count,corpus_metrics:page.corpus_metrics??current.corpus_metrics,last_updated:page.last_updated||current.last_updated};renderLiteratureMetrics(state.dailyLiterature.corpus_metrics,state.dailyLiterature.last_updated);renderDailyLiterature()}
+  catch(error){status.textContent=t('dailyEmpty');list.innerHTML='';renderLiteratureMetrics(null,null);console.error(error)}
   finally{dailyLoading=false}
 }
 function renderPublicationTimeline(metrics){

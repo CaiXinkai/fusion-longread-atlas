@@ -594,6 +594,16 @@ def create_app(
             result = corpus_metrics(daily_database, date_from=start, date_to=end)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+        retriever = application.state.rag_retriever
+        if retriever is not None:
+            try:
+                result.update(retriever.literature_catalogue_metrics())
+                result["catalogue_metrics_available"] = True
+            except Exception as exc:
+                LOGGER.exception("literature_catalogue_metrics_failed error=%s", type(exc).__name__)
+                result["catalogue_metrics_available"] = False
+        else:
+            result["catalogue_metrics_available"] = False
         with repo.connect() as db:
             release = repo.release(db)
         return envelope(
@@ -602,6 +612,7 @@ def create_app(
                 "All totals, date ranges, and annual bars use the same canonical paper-level collection.",
                 "Relevant status is automated screening, not manual curation or experimental evidence.",
                 "Future-dated records and conflicting source-date metadata are reported separately in quality fields.",
+                "Fusion, cancer, drug, and pathway totals use canonical source-grounded literature graph labels and exclude audit-only claims.",
             ],
         )
     @application.get("/api/v1/literature-gene-pairs")
