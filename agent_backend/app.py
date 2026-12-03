@@ -19,6 +19,7 @@ from fusion_tools import FusionTools, extract_fusion_term
 from hermes_runtime import HermesFusionAgent, public_trace
 from local_service_url import validate_loopback_http_url
 from skill_agent import SkillAgent
+from blast_service import router as blast_router
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -104,6 +105,7 @@ app.add_middleware(
     allow_methods=["GET", "POST"],
     allow_headers=["Content-Type"],
 )
+app.include_router(blast_router)
 
 
 class Message(BaseModel):
