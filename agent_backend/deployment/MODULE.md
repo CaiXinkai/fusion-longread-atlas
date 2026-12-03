@@ -9,6 +9,7 @@
 - `install_user_services.sh` 安装用户服务；`rebuild_local_core_snapshot.sh` 和 `rebuild_semantic_cache.sh` 构建 `/dev/shm` 只读缓存。
 - `update_database_snapshot.sh` 使用可回滚步骤切换数据库；`check_private_stack.py` 对 Data API、Agent、缓存与依赖做健康检查。
 - `check_blast_release.py` 在切换前用真实查询验证候选 BLAST release；Agent `/api/health` 返回 BLAST 可执行文件、数据库和 release 状态。
+- `pc-fria-agent-blast.conf` 从独立的 `%h/.config/pc-fria/blast.env` 载入 BLAST 路径和资源限制，避免改写含密钥的主环境文件。
 
 ## 输出
 
