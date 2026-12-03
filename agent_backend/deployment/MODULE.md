@@ -8,6 +8,7 @@
 
 - `install_user_services.sh` 安装用户服务；`rebuild_local_core_snapshot.sh` 和 `rebuild_semantic_cache.sh` 构建 `/dev/shm` 只读缓存。
 - `update_database_snapshot.sh` 使用可回滚步骤切换数据库；`check_private_stack.py` 对 Data API、Agent、缓存与依赖做健康检查。
+- `check_blast_release.py` 在切换前用真实查询验证候选 BLAST release；Agent `/api/health` 返回 BLAST 可执行文件、数据库和 release 状态。
 
 ## 输出
 
@@ -20,3 +21,4 @@
 3. **缓存随版本失效**：核心库换版时必须重建/失效语义缓存，服务健康信息应暴露其数据源。
 4. **凭据隔离**：密钥放私有环境文件，禁止写入仓库或日志。
 5. **不触碰 Pages**：不启用、不修改 GitHub Pages 配置或部署。
+6. **BLAST 版本绑定**：BLAST 数据库和 manifest 必须来自同一发布目录；先验证候选版本，再原子切换 `runtime/blast/current`，禁止原地覆盖在线数据库。

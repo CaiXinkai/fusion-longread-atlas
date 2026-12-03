@@ -19,7 +19,7 @@ from fusion_tools import FusionTools, extract_fusion_term
 from hermes_runtime import HermesFusionAgent, public_trace
 from local_service_url import validate_loopback_http_url
 from skill_agent import SkillAgent
-from blast_service import router as blast_router
+from blast_service import blast_status, router as blast_router
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -534,7 +534,7 @@ def health() -> dict[str, Any]:
         agent = hermes_agent_instance(provider)
         return {"status": "ok", "mode": mode, "skills": len(agent.registry.names()),
                 "runtime": "plan-execute-observe-replan", "data_api": "configured",
-                "model_provider": provider}
+                "model_provider": provider, "blast": blast_status()}
     if mode == "skill_agent":
         agent = skill_agent_instance()
         return {
@@ -543,8 +543,9 @@ def health() -> dict[str, Any]:
             "skills": len(agent.registry.names()),
             "data_api": "configured",
             "nl2sql": "enabled" if agent.nl2sql is not None else "disabled",
+            "blast": blast_status(),
         }
-    return {"status": "ok", "mode": mode, "database": tools.overview()}
+    return {"status": "ok", "mode": mode, "database": tools.overview(), "blast": blast_status()}
 
 
 @app.get("/api/ready")
