@@ -1,0 +1,20 @@
+{
+  "releaseId": "20261203-genome-browser-prototype-v1",
+  "assembly": "GRCh38",
+  "sampleId": "SRR30947497",
+  "fusion": "EML4--ALK",
+  "isoformId": "CTATLRF_EML4_ALK_isoform0001",
+  "sequenceClass": "HQ_REFERENCE_PROJECTED",
+  "projectionMethod": "STRICT_ALIGNMENT_END",
+  "left": {"gene": "EML4", "locus": "chr2:42,244,500-42,265,500", "breakpoint": "chr2:42264731:+"},
+  "right": {"gene": "ALK", "locus": "chr2:29,213,000-29,244,500", "breakpoint": "chr2:29223528:-"},
+  "declaredSupportReads": 105,
+  "mappedSupportReads": 105,
+  "cleanSupportReads": 105,
+  "modalChainSupportReads": 100,
+  "modalChainFraction": 0.952381,
+  "medianAlignmentIdentity": 0.997721,
+  "publishedAlignmentRecords": 685,
+  "publishedFusionReads": 343,
+  "sourceRun": "run_20261126_cancer_rawread_v4"
+}

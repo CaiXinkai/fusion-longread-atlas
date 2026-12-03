@@ -20,6 +20,7 @@ from hermes_runtime import HermesFusionAgent, public_trace
 from local_service_url import validate_loopback_http_url
 from skill_agent import SkillAgent
 from blast_service import blast_status, router as blast_router
+from genome_reference import router as genome_reference_router
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -106,6 +107,7 @@ app.add_middleware(
     allow_headers=["Content-Type"],
 )
 app.include_router(blast_router)
+app.include_router(genome_reference_router)
 
 
 class Message(BaseModel):
