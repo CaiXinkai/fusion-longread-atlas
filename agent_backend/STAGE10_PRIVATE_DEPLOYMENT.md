@@ -51,6 +51,21 @@ systemctl --user restart pc-fria-agent
 编辑 `blast.env`，使 `FUSION_BLASTN`、`FUSION_BLAST_DB` 和
 `FUSION_BLAST_MANIFEST` 指向已经通过 `check_blast_release.py` 验证的同一 release。
 
+启用融合 Genome Browser 原型时，配置只读 GRCh38 FASTA。Agent 仅暴露固定的
+`reference.fa` 和 `.fai` 路由，并支持 IGV 所需的 HTTP byte range：
+
+```bash
+install -m 600 deployment/genome-browser.env.example \
+  "$HOME/.config/pc-fria/genome-browser.env"
+install -m 600 deployment/pc-fria-agent-genome-browser.conf \
+  "$HOME/.config/systemd/user/pc-fria-agent.service.d/zz-genome-browser.conf"
+systemctl --user daemon-reload
+systemctl --user restart pc-fria-agent
+```
+
+将 `FUSION_GENOME_REFERENCE` 改为与重比对 SAM/BAM header 一致的 GRCh38 FASTA；
+同目录必须存在 `<FASTA>.fai`。不要把任意目录作为静态文件根目录暴露。
+
 安装器只使用 `systemctl --user`，不需要 sudo。查看状态和日志：
 
 ```bash

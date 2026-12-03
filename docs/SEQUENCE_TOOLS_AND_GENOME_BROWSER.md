@@ -64,13 +64,17 @@ alignment；跨染色体连接、方向和融合 RNA 结构由专用视图表达
 
 ## 数据契约与分阶段验收
 
-第一阶段（现有数据可准备，但尚不发布原型）：
+第一阶段（轻量原型已发布）：
 
 - 锁定 `assembly=GRCh38` 及参考 FASTA、`.fai`、染色体命名和校验和。
 - 导出带 release ID 的 gene/transcript/exon GFF3 或 BED12；所有坐标明确 0/1-based。
 - 导出融合 BEDPE：稳定 gene-pair/breakpoint/isoform ID、两端 chr/start/end/strand、
   sample、support reads、证据等级和来源 release；校验两端均在参考 contig 范围内。
-- 详情页可生成两个基因座的受控 URL；抽样记录与当前 JSON 断点逐条一致。
+- 已以 `SRR30947497` 的 HQ `EML4--ALK` 为首个真实样例，发布融合候选 reads 的
+  坐标排序 BAM/BAI、断点 BED、版本化元数据和两个亲本基因座的 IGV.js 联动入口。
+- Agent 通过固定、只读、支持 byte range 的接口提供与重比对一致的 GRCh38 FASTA/FAI；
+  浏览器不依赖外部 genome registry。
+- 当前轨道不是全转录组 coverage；后续样例必须按同一发布契约生成，不得直接暴露原始 SAM。
 
 第二阶段（需要上游对齐/轨道产物）：
 
