@@ -44,8 +44,10 @@ python analysis/pipeline/core/12_build_sequence_blast_db.py \
 
 服务器依赖 NCBI BLAST+（`blastn`、`makeblastdb`）。推荐由管理员用服务器既有包
 管理器安装并固定版本，或将官方 BLAST+ 压缩包解压到版本目录并设置
-`FUSION_BLASTN`；安装前后分别记录 `blastn -version`。当前开发机未检测到 BLAST+，
-所以未生成正式库，也没有变更在线服务。
+`FUSION_BLASTN`；安装前后分别记录 `blastn -version`。生产环境已部署 BLAST+ 2.17.0，
+正式库 release 为 `20261203-blast-v2`，包含 21,487 条去重序列；在线 Agent 已通过
+状态检查、真实查询 smoke test 和 HTTP 端到端命中验证。后续发布仍须按上述候选验证、
+原子切换和可回滚流程执行，不能直接覆盖当前 release。
 
 ## Genome Browser 方案比较
 

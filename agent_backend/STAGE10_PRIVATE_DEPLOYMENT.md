@@ -36,6 +36,21 @@ chmod 700 deployment/install_user_services.sh deployment/uninstall_user_services
 deployment/install_user_services.sh deployment/private.env
 ```
 
+启用轻量 BLAST 时，另行安装其非敏感环境文件和 Agent drop-in。drop-in 必须使用
+`zz-blast.conf` 作为目标文件名，以免较早加载的配置被后续 `EnvironmentFile=` 重置覆盖：
+
+```bash
+mkdir -p "$HOME/.config/pc-fria" "$HOME/.config/systemd/user/pc-fria-agent.service.d"
+install -m 600 deployment/blast.env.example "$HOME/.config/pc-fria/blast.env"
+install -m 600 deployment/pc-fria-agent-blast.conf \
+  "$HOME/.config/systemd/user/pc-fria-agent.service.d/zz-blast.conf"
+systemctl --user daemon-reload
+systemctl --user restart pc-fria-agent
+```
+
+编辑 `blast.env`，使 `FUSION_BLASTN`、`FUSION_BLAST_DB` 和
+`FUSION_BLAST_MANIFEST` 指向已经通过 `check_blast_release.py` 验证的同一 release。
+
 安装器只使用 `systemctl --user`，不需要 sudo。查看状态和日志：
 
 ```bash
@@ -61,6 +76,8 @@ set -a; source deployment/private.env; set +a
 ```
 
 两条命令均返回 `0` 才算部署成功。`/api/health` 只表示 Agent 进程存活，`/api/ready` 才表示数据 API 和配置的本地模型均可用。
+此外，`/api/sequence/blast/status` 必须返回 `ready: true`，再用一条已知发布序列调用
+`POST /api/sequence/blast`，确认实际命中和返回的 release ID 均正确。
 
 ## 5. 本机访问
 
