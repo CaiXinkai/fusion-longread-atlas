@@ -25,18 +25,16 @@ body[data-page="home"] main#top > :not(.home-hero) { max-width: 1240px; margin-i
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  perspective: 1200px;
-  cursor: default;
   padding: 0 max(24px, calc((100vw - 1240px) / 2));
   background:
     linear-gradient(90deg, rgba(243,248,250,.99) 0%, rgba(243,248,250,.94) 28%, rgba(243,248,250,.58) 43%, rgba(243,248,250,.12) 60%, rgba(243,248,250,0) 73%),
+    url("assets/fusion-rna-hero-v3.png") center top / auto 720px no-repeat,
     var(--bg);
 }
-.hero-molecule-canvas{position:absolute;z-index:0;inset:0;width:100%;height:100%;pointer-events:none}.home-hero>.intro,.home-hero>.metrics{position:relative;z-index:2}
-@media(prefers-reduced-motion:reduce){.home-hero{cursor:default}}
 :root:not([data-theme="light"]) .home-hero {
   background:
     linear-gradient(90deg, rgba(6,16,26,.98) 0%, rgba(6,16,26,.92) 28%, rgba(6,16,26,.55) 43%, rgba(6,16,26,.12) 60%, rgba(6,16,26,0) 73%),
+    url("assets/fusion-rna-hero-v3.png") center top / auto 720px no-repeat,
     var(--bg);
 }
 .home-hero::after {
@@ -53,7 +51,6 @@ body[data-page="home"] main#top > :not(.home-hero) { max-width: 1240px; margin-i
   mask-image: linear-gradient(to bottom, transparent, #000 42%);
 }
 .home-hero > * { position: relative; z-index: 1; }
-.home-hero > .hero-molecule-canvas{position:absolute;z-index:0;inset:0}
 .home-hero .intro {
   min-height: 455px;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -75,11 +72,13 @@ body[data-page="home"] main#top > :not(.home-hero) { max-width: 1240px; margin-i
   .home-hero {
     background:
       linear-gradient(90deg, rgba(243,248,250,.98) 0%, rgba(243,248,250,.91) 54%, rgba(243,248,250,.38) 100%),
+      url("assets/fusion-rna-hero-v3.png") center top / auto 100% no-repeat,
       var(--bg);
   }
   :root:not([data-theme="light"]) .home-hero {
     background:
       linear-gradient(90deg, rgba(6,16,26,.98) 0%, rgba(6,16,26,.91) 54%, rgba(6,16,26,.38) 100%),
+      url("assets/fusion-rna-hero-v3.png") center top / auto 100% no-repeat,
       var(--bg);
   }
   .home-hero .intro { grid-template-columns: 1fr; min-height: 440px; }
