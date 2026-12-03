@@ -3,11 +3,13 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import re
 import shutil
 import subprocess
 import tempfile
+from functools import lru_cache
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
@@ -22,6 +24,7 @@ BLASTN = os.getenv("FUSION_BLASTN", "blastn")
 MAX_QUERY_LENGTH = int(os.getenv("FUSION_BLAST_MAX_QUERY", "10000"))
 TIMEOUT_SECONDS = float(os.getenv("FUSION_BLAST_TIMEOUT", "15"))
 MAX_OUTPUT_BYTES = int(os.getenv("FUSION_BLAST_MAX_OUTPUT", "2000000"))
+BLAST_THREADS = max(1, min(4, int(os.getenv("FUSION_BLAST_THREADS", "1"))))
 _SEMAPHORE = asyncio.Semaphore(max(1, int(os.getenv("FUSION_BLAST_CONCURRENCY", "2"))))
 _NUCLEOTIDES = re.compile(r"^[ACGTRYSWKMBDHVN]+$")
 _FIELDS = (
@@ -30,6 +33,7 @@ _FIELDS = (
 )
 
 router = APIRouter(prefix="/api/sequence", tags=["sequence"])
+LOGGER = logging.getLogger("fusion_agent.blast")
 
 
 class BlastRequest(BaseModel):
@@ -50,14 +54,30 @@ def normalize_query(value: str) -> str:
     return sequence
 
 
+@lru_cache(maxsize=1)
 def load_manifest() -> dict:
     try:
         manifest = json.loads(BLAST_MANIFEST.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise RuntimeError("The published BLAST database manifest is unavailable.") from exc
-    if manifest.get("database_type") != "nucl" or not manifest.get("release_id"):
+    database_files = manifest.get("database_files")
+    subjects = manifest.get("subjects")
+    if (
+        manifest.get("database_type") != "nucl"
+        or not isinstance(manifest.get("release_id"), str)
+        or not manifest["release_id"].strip()
+        or not isinstance(database_files, list)
+        or not database_files
+        or not all(isinstance(name, str) and Path(name).name == name for name in database_files)
+        or not isinstance(subjects, dict)
+    ):
         raise RuntimeError("The BLAST database manifest is invalid.")
     return manifest
+
+
+def database_ready(manifest: dict) -> bool:
+    """Require every versioned database artifact declared by the builder."""
+    return all((BLAST_DB.parent / name).is_file() for name in manifest["database_files"])
 
 
 def _parse_output(stdout: str, subjects: dict[str, dict]) -> list[dict]:
@@ -70,7 +90,7 @@ def _parse_output(stdout: str, subjects: dict[str, dict]) -> list[dict]:
         meta = subjects.get(sid, {})
         hits.append({
             "subject_id": sid, "fusion": meta.get("fusion"), "pair_id": meta.get("pair_id"),
-            "isoform_id": meta.get("isoform_id"), "sequence_id": meta.get("sequence_id"),
+            "sequence_id": meta.get("sequence_id"),
             "identity": float(pident), "alignment_length": int(length),
             "query_coverage": float(qcov), "evalue": float(evalue), "bit_score": float(bitscore),
             "orientation": "+" if int(ss) <= int(se) else "-",
@@ -87,7 +107,8 @@ def _run_blast(sequence: str, max_hits: int, manifest: dict) -> list[dict]:
     command = [
         BLASTN, "-task", task, "-db", str(BLAST_DB), "-query", "-",
         "-strand", "both", "-max_target_seqs", str(max_hits),
-        "-max_hsps", "1", "-outfmt", f"6 {_FIELDS}",
+        "-max_hsps", "1", "-num_threads", str(BLAST_THREADS),
+        "-outfmt", f"6 {_FIELDS}",
     ]
     try:
         with tempfile.TemporaryDirectory(prefix="fusion-blast-query-") as workdir:
@@ -113,14 +134,13 @@ def blast_status() -> dict:
     except RuntimeError as exc:
         return {"ready": False, "reason": str(exc)}
     executable_ready = Path(BLASTN).is_file() if Path(BLASTN).is_absolute() else shutil.which(BLASTN) is not None
-    database_ready = bool(manifest.get("database_files")) and all(
-            (BLAST_DB.parent / name).is_file() for name in manifest["database_files"]
-        )
+    db_ready = database_ready(manifest)
     return {
-        "ready": executable_ready and database_ready,
-        "executable_ready": executable_ready, "database_ready": database_ready,
+        "ready": executable_ready and db_ready,
+        "executable_ready": executable_ready, "database_ready": db_ready,
         "release_id": manifest["release_id"], "built_at": manifest.get("built_at"),
         "sequence_count": manifest.get("sequence_count"), "max_query_length": MAX_QUERY_LENGTH,
+        "threads_per_query": BLAST_THREADS,
     }
 
 
@@ -137,7 +157,9 @@ async def blast(request: BlastRequest) -> dict:
         try:
             hits = await asyncio.to_thread(_run_blast, sequence, request.max_hits, manifest)
         except TimeoutError as exc:
+            LOGGER.warning("blast_timeout query_length=%d", len(sequence))
             raise HTTPException(status_code=504, detail=str(exc)) from exc
         except RuntimeError as exc:
+            LOGGER.exception("blast_failed query_length=%d", len(sequence))
             raise HTTPException(status_code=503, detail=str(exc)) from exc
     return {"program": "blastn", "release_id": manifest["release_id"], "query_length": len(sequence), "hits": hits}
