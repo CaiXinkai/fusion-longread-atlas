@@ -25,7 +25,6 @@ def coverage(reads: list[dict], side: str, start: int, end: int, bins: int = 180
     width = (end - start + 1) / bins
     values = [0] * bins
     for read in reads:
-        covered_bins: set[int] = set()
         for block_start, block_end in read[side]["blocks"]:
             first = max(0, int((block_start - start) / width))
             last = min(bins - 1, int((block_end - start) / width))
@@ -33,9 +32,7 @@ def coverage(reads: list[dict], side: str, start: int, end: int, bins: int = 180
                 bin_start = start + index * width
                 bin_end = bin_start + width
                 if block_end >= bin_start and block_start <= bin_end:
-                    covered_bins.add(index)
-        for index in covered_bins:
-            values[index] += 1
+                    values[index] += 1
     return values
 
 
