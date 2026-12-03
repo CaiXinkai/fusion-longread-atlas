@@ -18,7 +18,7 @@ BAM/CRAM 或经过发布校验的融合弧线轨道包。序列重建与 ORF 属
 - 搜索对象：单条 20–10,000 nt IUPAC DNA/RNA FASTA，对版本化的已发布代表性
   融合 RNA 核酸序列库执行 `blastn`，检索双链；不提供蛋白搜索。
 - 小于 50 nt 使用 `blastn-short`，其余使用 `megablast`；最多返回 100 个 subject，
-  每个 subject 一个 HSP。默认超时 15 秒、并发 2、标准输出上限 2 MB，均可由部署
+  每个 subject 一个 HSP。默认每次查询 1 个 BLAST 线程、超时 15 秒、并发 2、标准输出上限 2 MB，均可由部署
   环境变量进一步收紧。
 - 输出包含 subject/isoform/sequence/gene-pair 标识、identity、alignment length、
   query coverage、E-value、bit score、方向、两端坐标和局部比对字符串。
@@ -34,10 +34,13 @@ python analysis/pipeline/core/12_build_sequence_blast_db.py \
   --release-id <release>
 ```
 
-脚本生成 BLAST 数据库和 `manifest.json`，记录 UTC 构建时间、release ID、每个源
-分片 SHA-256、subject 到发布标识的映射。它拒绝覆盖既有目录。部署时先在新版本
+脚本按稳定 `sequenceId` 去除重复发布记录，生成 BLAST 数据库和 `manifest.json`，记录 UTC 构建时间、release ID、每个源
+分片 SHA-256、subject 到发布序列及 gene-pair 标识的映射。它拒绝覆盖既有目录。部署时先在新版本
 目录构建并验证，再将 `runtime/blast/current`（或环境变量路径）原子切换到该目录；
 回滚只需切回上一个 release。不得在运行服务使用的目录内原地重建。
+
+候选 release 上线前可用 `agent_backend/deployment/check_blast_release.py` 对真实数据库执行
+非敏感 smoke query；只有 manifest 可加载、BLAST 返回命中且输出 release ID 一致时才允许切换。
 
 服务器依赖 NCBI BLAST+（`blastn`、`makeblastdb`）。推荐由管理员用服务器既有包
 管理器安装并固定版本，或将官方 BLAST+ 压缩包解压到版本目录并设置

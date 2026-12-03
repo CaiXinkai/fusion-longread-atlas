@@ -28,6 +28,7 @@ class BlastServiceTests(unittest.TestCase):
         self.assertFalse(run.call_args.kwargs["shell"])
         self.assertEqual(command[0], blast_service.BLASTN)
         self.assertEqual(command[command.index("-max_target_seqs") + 1], "5")
+        self.assertEqual(command[command.index("-num_threads") + 1], str(blast_service.BLAST_THREADS))
         self.assertEqual(hits[0]["orientation"], "-")
         self.assertEqual(hits[0]["query_coverage"], 80.0)
 
@@ -37,6 +38,17 @@ class BlastServiceTests(unittest.TestCase):
             app.include_router(blast_service.router)
             response = TestClient(app).post("/api/sequence/blast", json={"sequence": "A" * 30})
             self.assertEqual(response.status_code, 503)
+
+    def test_rejects_manifest_paths_outside_database_directory(self):
+        manifest = {
+            "database_type": "nucl", "release_id": "r1",
+            "database_files": ["../outside.ndb"], "subjects": {},
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "manifest.json"
+            path.write_text(json.dumps(manifest), encoding="utf-8")
+            with patch.object(blast_service, "BLAST_MANIFEST", path), self.assertRaises(RuntimeError):
+                blast_service.load_manifest()
 
 
 if __name__ == "__main__":
