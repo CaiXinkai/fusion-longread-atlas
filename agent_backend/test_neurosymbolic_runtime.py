@@ -64,7 +64,7 @@ class NeuralSymbolicRuntimeTests(unittest.TestCase):
             "has_layered_neural_claims": True, "direct_conclusion_permitted": False,
             "context_claim_count": 1, "audit_claim_count": 2, "primary_conflicts": [],
         }, "zh")
-        self.assertIn("神经符号证据约束", answer)
+        self.assertIn("边界与局限", answer)
         self.assertIn("2 条本体不匹配记录", answer)
 
     def test_synthesis_prompt_excludes_audit_claim_and_includes_contract(self):

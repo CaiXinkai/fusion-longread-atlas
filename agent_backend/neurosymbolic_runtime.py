@@ -197,7 +197,7 @@ def constrain_answer(answer: str, contract: dict[str, Any], language: str) -> st
     if not contract.get("has_layered_neural_claims"):
         return answer
     if language == "zh":
-        lines = ["", "---", "", "## 神经符号证据约束"]
+        lines = ["", "---", "", "## 边界与局限"]
         if not contract.get("direct_conclusion_permitted"):
             lines.append("- 当前未返回可支撑直接生物学或临床结论的主证据；以下信息只能作为背景或待核查记录。")
         if contract.get("context_claim_count"):
@@ -209,7 +209,7 @@ def constrain_answer(answer: str, contract: dict[str, Any], language: str) -> st
         if contract.get("primary_conflicts"):
             lines.append("- 主证据中存在肯定与否定的同一关系，系统保留冲突，不将其合并为单一结论。")
         return answer.rstrip() + "\n" + "\n".join(lines)
-    lines = ["", "---", "", "## Neural-symbolic evidence constraints"]
+    lines = ["", "---", "", "## Boundaries and limitations"]
     if not contract.get("direct_conclusion_permitted"):
         lines.append("- No primary evidence was returned for a direct biological or clinical conclusion.")
     if contract.get("context_claim_count"):

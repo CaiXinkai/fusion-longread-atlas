@@ -20,6 +20,7 @@ from typing import Any
 from research_planner import LEGACY_GENE_ALIASES, ResearchPlanner, clarification_for_question, refusal_for_question
 from data_api.semantic_audit import write_runtime_audit_event
 from citation_verification import verify_and_sanitize
+from answer_grounding import verify_answer_grounding
 from neurosymbolic_runtime import (
     constrain_answer,
     evidence_contract,
@@ -86,6 +87,8 @@ Prioritize paragraph-level passages returned by fusion-rag-search, but distingui
 case reports, reviews, background statements and automatically extracted claims. Group repeated passages by
 independent DOI/PMID. Explain what the evidence supports, whether sources agree, and what cannot be inferred.
 Keep Atlas observations separate from literature conclusions. When the question asks which Atlas entities have external evidence, name an entity as evidence-supported only when the normalized fusion/gene-pair identifier is present in both the Atlas observation and returned literature evidence. If there is no such overlap, say that no individual Atlas entity could be linked to the retrieved literature; do not turn a pathway-wide enrichment statement into entity-specific evidence. Preserve DOI/PMID citations found in the evidence.
+Every factual literature conclusion must end with one or more exact references in the form [Claim ID: <returned claim_id>]. Never invent or paraphrase a Claim ID. Statements without a returned Claim ID must be explicitly described as an interpretation or left out.
+Do not assert an intact kinase domain, retained/complete ORF, in-frame product, or absence of frameshift unless the observation contains sequence_validation.status=VERIFIED together with the relevant FASTA, annotation, ORF and domain artifacts. Otherwise say that sequence validation is pending or unavailable.
 Never claim that vector similarity, graph proximity or an automatic review label proves causality or clinical utility.
 Write for a biomedical researcher who has never seen the database schema. Translate every enum, field name and
 internal identifier into ordinary language; never print raw values such as OBSERVATIONAL_TIER_B,
@@ -1191,6 +1194,7 @@ class HermesFusionAgent:
         final_answer = _humanize_answer(final_answer, language)
         neural_contract = evidence_contract(raw_outputs)
         final_answer = constrain_answer(final_answer, neural_contract, language)
+        final_answer, grounding_verification = verify_answer_grounding(final_answer, raw_outputs, language)
         final_answer, citation_verification = verify_and_sanitize(final_answer, raw_outputs)
         if citation_verification["degraded"]:
             events.append(RuntimeEvent(
@@ -1219,6 +1223,7 @@ class HermesFusionAgent:
         )
         evidence_package["control_loop"] = control_loop
         evidence_package["citation_verification"] = citation_verification
+        evidence_package["grounding_verification"] = grounding_verification
         evidence_package["neurosymbolic_evidence"] = neural_contract
         corpus_output = outputs_by_skill.get("literature-corpus-metrics", {})
         corpus_data = corpus_output.get("data", {}) if isinstance(corpus_output, dict) else {}
