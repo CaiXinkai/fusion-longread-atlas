@@ -24,7 +24,8 @@ _CANCER_CONTEXT_PATTERN = re.compile(
     r"(?:lung|breast|colorectal|colon|rectal|ovarian|prostate|gastric|liver|"
     r"pancreatic|thyroid|renal|kidney|bladder|cervical|endometrial|uterine|vulvar|testicular|"
     r"esophageal|oral|nasopharyngeal|oropharyngeal|laryngeal|thymic|melanoma|mesothelioma|"
-    r"glioblastoma|glioma|medulloblastoma|retinoblastoma|leukemia|lymphoma|rhabdomyosarcoma|"
+    r"glioblastoma|glioma|medulloblastoma|retinoblastoma|"
+    r"chronic\s+myelo(?:genous)?\s+leukemia|cml|leukemia|lymphoma|rhabdomyosarcoma|"
     r"osteosarcoma|liposarcoma|leiomyosarcoma|angiosarcoma|fibrosarcoma|"
     r"(?:extra[- ]?(?:skeletal|osseous)\s+)?ewing(?:['’]s)?\s+(?:sarcoma|family(?:\s+(?:of\s+)?tumou?rs?)?|tumou?r)|esft|sarcoma|"
     r"myeloma|neuroblastoma|hepatocellular carcinoma|head and neck|biliary|cholangiocarcinoma|"
@@ -614,6 +615,7 @@ class Neo4jRAGRetriever:
                 ): label = "Ewing sarcoma"
                 elif re.search(r"\bmedulloblastoma\b", lower): label = "medulloblastoma"
                 elif re.search(r"\bretinoblastoma\b", lower): label = "retinoblastoma"
+                elif re.search(r"\b(?:chronic\s+myelo(?:genous)?\s+leukemia|cml)\b", lower): label = "chronic myeloid leukemia"
                 elif re.search(r"\b(leukemia|lymphoma|sarcoma|melanoma|myeloma|neuroblastoma|glioma|glioblastoma)\b", lower): label = re.search(r"\b(leukemia|lymphoma|sarcoma|melanoma|myeloma|neuroblastoma|glioma|glioblastoma)\b", lower).group(1)
                 elif len(text) <= 80: label = text
                 else: continue

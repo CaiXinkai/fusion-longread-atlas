@@ -219,6 +219,20 @@ class Neo4jRAGUnitTests(unittest.TestCase):
             ["rhabdomyosarcoma"],
         )
 
+    def test_cancer_context_recognizes_cml_in_direct_fusion_claim(self):
+        """CML is an explicit disease abbreviation, not a generic co-mention."""
+        records = [{
+            "predicate": "DETECTED_IN",
+            "evidence_sentence": (
+                "Here, we identified a novel RUNX1::SNAI2 fusion gene in a "
+                "patient with BCR::ABL1-positive CML."
+            ),
+        }]
+        self.assertEqual(
+            Neo4jRAGRetriever._positive_cancer_contexts(records, "RUNX1|SNAI2"),
+            ["chronic myeloid leukemia"],
+        )
+
     def test_cancer_context_normalizes_ewing_family_aliases(self):
         legacy_symbol_record = {
             "predicate": "DETECTED_IN",
