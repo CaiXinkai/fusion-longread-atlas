@@ -37,10 +37,11 @@ class ASCIIWake {
       this.points[row * this.cols + col] = { x, y, radius:1.7, alpha:.34, kind:'field' };
     }
     /* Larger beads form a fusion double strand on top of the field. */
-    const left = this.w < 720 ? this.w * .43 : this.w * .40, right = this.w * 1.02;
+    const anchor = this.w < 720 ? this.w * .43 : this.w * .40;
+    const left = anchor - Math.ceil((anchor + 9) / 36) * 36, right = this.w * 1.02;
     const mid = Math.min(this.h * .40, 335), amp = Math.min(86, this.h * .12);
     for (let x=left, i=0; x<=right; x+=9, i++) {
-      const phase=(x-left)*.026, slope=(x-left)*.15;
+      const phase=(x-anchor)*.026, slope=(x-anchor)*.15;
       const a={x,y:mid+slope+Math.sin(phase)*amp}, b={x,y:mid+slope-Math.sin(phase)*amp};
       this.points.push({...a,radius:5.5,alpha:.88,kind:'helix'}, {...b,radius:5.5,alpha:.88,kind:'helix'});
       if (i%4===0) for (let n=1;n<5;n++) { const f=n/5; this.points.push({x:a.x,y:a.y+(b.y-a.y)*f,radius:2.5,alpha:.7,kind:'rung'}); }
