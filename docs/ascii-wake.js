@@ -2,7 +2,9 @@
    The static field is cached once. Only warm cells are redrawn while the
    pointer writes, so a dense full-width grid stays responsive. */
 class ASCIIWake {
-  constructor(canvas) {
+  constructor(canvas, image, artwork) {
+    this.image = image;
+    this.artwork = artwork;
     this.canvas = canvas; this.ctx = canvas.getContext('2d'); this.host = canvas.parentElement;
     this.points = []; this.heat = new Map(); this.rings = [];
     this.pointer = { x:-9999, y:-9999, lx:NaN, ly:NaN, active:false };
@@ -24,42 +26,33 @@ class ASCIIWake {
     this.build(); this.paintStatic(); this.render(performance.now());
   }
 
-  /* A tighter staggered grid makes the field read as halftone instead of
-     isolated particles. Grid coordinates let a stamp touch only nearby cells. */
   build() {
-    this.gap = this.w < 720 ? 12 : 10;
-    this.cols = Math.ceil(this.w / this.gap) + 3; this.rows = Math.ceil(this.h / this.gap) + 3;
-    this.points = new Array(this.cols * this.rows);
-    for (let row=0; row<this.rows; row++) for (let col=0; col<this.cols; col++) {
-      const baseX = (col - 1 + (row & 1) * .5) * this.gap, baseY = (row - 1) * this.gap;
-      const x = baseX + Math.sin(baseX * .018 + baseY * .011) * 5;
-      const y = baseY + Math.sin(baseX * .014 - baseY * .02) * 4;
-      this.points[row * this.cols + col] = { x, y, radius:1.7, alpha:.34, kind:'field' };
-    }
-    /* Larger beads form a fusion double strand on top of the field. */
-    const left = this.w < 720 ? this.w * .43 : this.w * .40, right = this.w * 1.02;
-    const mid = Math.min(this.h * .40, 335), amp = Math.min(86, this.h * .12);
-    for (let x=left, i=0; x<=right; x+=9, i++) {
-      const phase=(x-left)*.026, slope=(x-left)*.15;
-      const a={x,y:mid+slope+Math.sin(phase)*amp}, b={x,y:mid+slope-Math.sin(phase)*amp};
-      this.points.push({...a,radius:5.5,alpha:.88,kind:'helix'}, {...b,radius:5.5,alpha:.88,kind:'helix'});
-      if (i%4===0) for (let n=1;n<5;n++) { const f=n/5; this.points.push({x:a.x,y:a.y+(b.y-a.y)*f,radius:2.5,alpha:.7,kind:'rung'}); }
-    }
-    this.gridPointCount = this.cols * this.rows; this.heat.clear();
+    const [width, height, dots] = this.artwork;
+    this.artHeight = Math.min(this.h, Math.max(this.w * height / width,
+      this.host.querySelector('.intro').offsetHeight));
+    const scaleX = this.w / width;
+    const scaleY = this.artHeight / height;
+    this.buckets = new Map();
+    this.points = dots.map(([x, y, radius, color], index) => {
+      const point = { x: x * scaleX, y: y * scaleY,
+        rx: radius * scaleX, ry: radius * scaleY, color: '#' + color };
+      const key = this.bucket(Math.floor(point.x / 48), Math.floor(point.y / 48));
+      if (!this.buckets.has(key)) this.buckets.set(key, []);
+      this.buckets.get(key).push(index);
+      return point;
+    });
+    this.heat.clear();
   }
 
-  color(x, alpha) {
-    const t=Math.max(0,Math.min(1,x/this.w));
-    const stops=[[80,227,194],[90,170,225],[142,139,222],[255,143,112],[242,207,91]];
-    const scaled=t*(stops.length-1), index=Math.min(stops.length-2,Math.floor(scaled)), mix=scaled-index;
-    const rgb=stops[index].map((value,channel)=>Math.round(value+(stops[index+1][channel]-value)*mix));
-    return `rgba(${rgb.join(',')},${alpha})`;
-  }
+  bucket(col, row) { return col + ',' + row; }
 
   paintStatic() {
-    this.staticCanvas=document.createElement('canvas'); this.staticCanvas.width=this.canvas.width; this.staticCanvas.height=this.canvas.height;
-    const ctx=this.staticCanvas.getContext('2d'); ctx.setTransform(this.ratio,0,0,this.ratio,0,0);
-    for (const point of this.points) { ctx.beginPath(); ctx.fillStyle=this.color(point.x,point.alpha); ctx.arc(point.x,point.y,point.radius,0,Math.PI*2); ctx.fill(); }
+    this.staticCanvas = document.createElement('canvas');
+    this.staticCanvas.width = this.canvas.width;
+    this.staticCanvas.height = this.canvas.height;
+    const ctx = this.staticCanvas.getContext('2d');
+    ctx.setTransform(this.ratio, 0, 0, this.ratio, 0, 0);
+    ctx.drawImage(this.image, 0, 0, this.w, this.artHeight);
   }
 
   where(event) { const rect=this.host.getBoundingClientRect(); return {x:event.clientX-rect.left,y:event.clientY-rect.top}; }
@@ -76,12 +69,14 @@ class ASCIIWake {
   /* Heat selects a denser glyph from the ramp. Cooling walks the ramp back
      down until the cached round dot shows again. */
   stamp(x,y,radius,amount) {
-    const minCol=Math.max(0,Math.floor((x-radius)/this.gap)-2), maxCol=Math.min(this.cols-1,Math.ceil((x+radius)/this.gap)+2);
-    const minRow=Math.max(0,Math.floor((y-radius)/this.gap)-2), maxRow=Math.min(this.rows-1,Math.ceil((y+radius)/this.gap)+2);
-    for (let row=minRow;row<=maxRow;row++) for (let col=minCol;col<=maxCol;col++) {
-      const index=row*this.cols+col, point=this.points[index];
-      const q=((point.x-x)**2+(point.y-y)**2)/(radius*radius);
-      if (q<1) this.heat.set(index,Math.min(1,(this.heat.get(index)||0)+amount*(1-q)**2));
+    for (let row = Math.floor((y-radius)/48); row <= Math.floor((y+radius)/48); row++) {
+      for (let col = Math.floor((x-radius)/48); col <= Math.floor((x+radius)/48); col++) {
+        for (const index of this.buckets.get(this.bucket(col, row)) || []) {
+          const point = this.points[index];
+          const q = ((point.x-x)**2 + (point.y-y)**2) / radius**2;
+          if (q < 1) this.heat.set(index, Math.min(1, (this.heat.get(index)||0) + amount*(1-q)**2));
+        }
+      }
     }
   }
 
@@ -96,16 +91,25 @@ class ASCIIWake {
     }
     this.rings=this.rings.filter(ring=>ring.life>0);
     ctx.textAlign='center'; ctx.textBaseline='middle';
-    ctx.font=`700 ${Math.max(11,this.gap*1.15)}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
+    const glyphs = [];
+    ctx.globalCompositeOperation = 'destination-out';
     const keep=Math.exp(-dt*2.4);
     for (const [index,value] of this.heat) {
       const heat=value*keep;
       if (heat<.035) { this.heat.delete(index); continue; }
       this.heat.set(index,heat);
       const point=this.points[index], glyph=this.ramp[Math.min(this.ramp.length-1,Math.floor(heat*this.ramp.length))];
-      const dx=this.pointer.x-point.x,dy=this.pointer.y-point.y,distance=Math.hypot(dx,dy)||1;
-      const lean=this.pointer.active&&distance<150?(1-distance/150)*4:0;
-      ctx.fillStyle=this.color(point.x,.94); ctx.fillText(glyph,point.x+dx/distance*lean,point.y+dy/distance*lean);
+      glyphs.push([point, glyph]);
+      ctx.beginPath();
+      ctx.ellipse(point.x, point.y, point.rx, point.ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalCompositeOperation = 'source-over';
+    for (const [point, glyph] of glyphs) {
+      const size = Math.max(9, Math.round(Math.min(point.rx, point.ry) * 2.3));
+      ctx.font = '700 ' + size + 'px monospace';
+      ctx.fillStyle = point.color;
+      ctx.fillText(glyph, point.x, point.y);
     }
     if (this.heat.size||this.pointer.active||this.rings.length) this.raf=requestAnimationFrame(time=>this.render(time)); else this.raf=0;
   }
@@ -113,4 +117,15 @@ class ASCIIWake {
 }
 
 const wakeCanvas=document.getElementById('asciiWake');
-if (wakeCanvas) new ASCIIWake(wakeCanvas);
+if (wakeCanvas) {
+  const image = new Image();
+  image.src = 'assets/ascii-reference.png';
+  Promise.all([
+    image.decode(),
+    fetch('ascii-reference.json').then(response => {
+      if (!response.ok) throw new Error('Unable to load ASCII reference points');
+      return response.json();
+    }),
+  ]).then(([, artwork]) => new ASCIIWake(wakeCanvas, image, artwork))
+    .catch(error => console.error(error));
+}
