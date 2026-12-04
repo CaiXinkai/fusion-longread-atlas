@@ -20,6 +20,17 @@ from common import stable_id, utc_now, write_jsonl
 from context_admission import admit, find_candidates, load_terms, ontology_namespace
 
 
+SOURCE_CLAIMS_QUERY = """
+    MATCH (a:Article)-[:ASSERTS]->(c:Claim)-[:ABOUT]->(e:Entity)
+    WHERE toUpper(replace(replace(coalesce(e.normalized_id,e.label), '--', '|'), '::', '|')) = $fusion
+      AND c.evidence_sentence IS NOT NULL
+    RETURN DISTINCT c.claim_id AS claim_id, c.article_id AS article_id, a.canonical_id AS article_canonical_id,
+      e.entity_id AS subject_entity_id, c.subject_type AS subject_type, c.discourse_role AS discourse_role,
+      c.evidence_type AS evidence_type, c.evidence_sentence AS evidence_sentence,
+      c.evidence_paragraph AS evidence_paragraph, c.source_scope AS source_scope, c.context_quality AS context_quality
+"""
+
+
 def fusion_match(sentence: str, fusion_id: str) -> re.Match[str] | None:
     parts = [part.strip() for part in fusion_id.replace("--", "|").replace("::", "|").split("|") if part.strip()]
     if len(parts) != 2:
@@ -90,16 +101,17 @@ def main() -> int:
     terms = load_terms(args.context_ontology)
     driver = GraphDatabase.driver(args.neo4j_uri, auth=(args.neo4j_username, args.neo4j_password))
     with driver.session(database=args.neo4j_database) as session:
-        records = [item.data() for item in session.run("""
-            MATCH (c:Claim)-[:ABOUT]->(e:Entity)<-[:MENTIONS]-(a:Article)
-            WHERE toUpper(replace(replace(coalesce(e.normalized_id,e.label), '--', '|'), '::', '|')) = $fusion
-              AND c.evidence_sentence IS NOT NULL
-            RETURN DISTINCT c.claim_id AS claim_id, c.article_id AS article_id, a.canonical_id AS article_canonical_id,
-              e.entity_id AS subject_entity_id, c.subject_type AS subject_type, c.discourse_role AS discourse_role,
-              c.evidence_type AS evidence_type, c.evidence_sentence AS evidence_sentence,
-              c.evidence_paragraph AS evidence_paragraph, c.source_scope AS source_scope, c.context_quality AS context_quality
-        """, fusion=fusion)]
+        records = [item.data() for item in session.run(SOURCE_CLAIMS_QUERY, fusion=fusion)]
         claims, audit = context_rows(records, fusion, terms)
+        if args.apply:
+            # Replace only claims created by this tool for this exact fusion.
+            # This makes a corrected re-run recover safely from an interrupted
+            # or earlier faulty backfill without touching primary evidence.
+            session.run("""
+                MATCH (c:Claim)
+                WHERE c.extractor_name='context-admission-neo4j-backfill' AND c.subject_id=$fusion
+                DETACH DELETE c
+            """, fusion=fusion).consume()
         if args.apply and claims:
             session.run("""
                 UNWIND $rows AS row

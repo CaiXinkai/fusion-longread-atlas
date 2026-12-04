@@ -9,7 +9,7 @@ from pathlib import Path
 PIPELINE = Path(__file__).resolve().parents[1] / "analysis" / "pipeline" / "literature_knowledge"
 sys.path.insert(0, str(PIPELINE / "bin"))
 from context_admission import admit, find_candidates, load_terms  # noqa: E402
-from backfill_neo4j_context_claims import context_rows  # noqa: E402
+from backfill_neo4j_context_claims import SOURCE_CLAIMS_QUERY, context_rows  # noqa: E402
 
 
 TERMS = load_terms(PIPELINE / "resources" / "context_ontology.tsv")
@@ -69,6 +69,9 @@ class ContextAdmissionTests(unittest.TestCase):
         claims, audit = context_rows(records, "EWSR1|FLI1", TERMS)
         self.assertEqual(claims, [])
         self.assertIn("NEGATED_CONTEXT", {row["reason_code"] for row in audit})
+
+    def test_backfill_query_binds_claim_to_its_asserting_article(self):
+        self.assertIn("(a:Article)-[:ASSERTS]->(c:Claim)-[:ABOUT]->(e:Entity)", SOURCE_CLAIMS_QUERY)
 
 
 if __name__ == "__main__":
