@@ -16,15 +16,28 @@ const labels = {
   spliceClass: ['Splice class', '剪接类型'],
   openFusion: ['Open fusion record →', '打开融合记录 →'],
   scopeTitle: ['Evidence scope', '证据范围'],
-  readingTwo: ['<strong>Alignments:</strong> BAM is currently available for the EML4–ALK example from SRR30947497.', '<strong>比对轨道：</strong>当前提供 SRR30947497 的 EML4–ALK 示例 BAM。'],
-  readingThree: ['<strong>Coverage:</strong> the example BAM contains candidate reads only.', '<strong>覆盖范围：</strong>示例 BAM 仅包含融合候选 reads。']
+  readingTwo: ['<strong>Structure:</strong> reconstructed RNA blocks are shown for the selected sample.', '<strong>重构结构：</strong>展示所选样本的重构 RNA 区块。'],
+  readingThree: ['<strong>Alignments:</strong> where available, BAM tracks contain fusion candidate reads. Counts in the evidence note are specific to the selected isoform.', '<strong>比对轨道：</strong>有 BAM 时展示融合候选 reads。证据说明中的匹配数量对应当前异构体。']
 };
 const t = key => labels[key]?.[zh ? 1 : 0] || (copy[lang] || copy.en)[key] || key;
 const roots={};
 let meta;
 function applyUi(){document.documentElement.lang=lang==='zh'?'zh-CN':'en';document.documentElement.dataset.theme=localStorage.getItem('fusion-theme')||'dark';document.querySelectorAll('[data-i18n]').forEach(node=>{const value=t(node.dataset.i18n);if(value.includes('<strong>'))node.innerHTML=value;else node.textContent=value});$('langButton').textContent=lang==='en'?'中文':'EN';$('langButton').onclick=()=>{localStorage.setItem('fusion-language',lang==='en'?'zh':'en');location.reload()};$('themeButton').onclick=()=>{const next=document.documentElement.dataset.theme==='light'?'dark':'light';document.documentElement.dataset.theme=next;localStorage.setItem('fusion-theme',next)}}
 function assemblyConfig(){return{name:'GRCh38',aliases:['hg38'],sequence:{type:'ReferenceSequenceTrack',trackId:'GRCh38-ReferenceSequenceTrack',adapter:{type:'IndexedFastaAdapter',fastaLocation:{uri:'/api/genome/reference.fa',locationType:'UriLocation'},faiLocation:{uri:'/api/genome/reference.fa.fai',locationType:'UriLocation'}}}}}
-function trackConfig(){return[{type:'AlignmentsTrack',trackId:'fusion-candidate-alignments',name:'SRR30947497 EML4–ALK fusion-candidate long reads',assemblyNames:['GRCh38'],category:['Fusion evidence'],adapter:{type:'BamAdapter',bamLocation:{uri:'data/genome-browser/SRR30947497.EML4-ALK.hg38.bam?v=20261203',locationType:'UriLocation'},index:{indexType:'BAI',location:{uri:'data/genome-browser/SRR30947497.EML4-ALK.hg38.bam.bai?v=20261203',locationType:'UriLocation'}}}}]}
+function trackConfig(item) {
+  const uri = item.batchTrack
+    ? 'data/genome-browser/sample-bams-v2/'+item.batchTrack.file
+    : 'data/genome-browser/SRR30947497.EML4-ALK.hg38.bam';
+  return [{
+    type: 'AlignmentsTrack', trackId: 'fusion-candidate-alignments',
+    name: item.sampleId+' · '+item.fusion.replace('--', '–')+' · candidate reads',
+    assemblyNames: ['GRCh38'], category: ['Fusion evidence'],
+    adapter: {
+      type: 'BamAdapter', bamLocation: {uri, locationType: 'UriLocation'},
+      index: {indexType: 'BAI', location: {uri: uri+'.bai', locationType: 'UriLocation'}}
+    }
+  }];
+}
 
 const hasBam = item => item.bam === true;
 const status = (en, cn) => zh ? cn : en;
@@ -64,9 +77,9 @@ function draw(narrow = false, onlySide) {
       roots[side] = api.createRoot(host);
     }
     const radius = narrow ? 5000 : 15000;
-    const loc = bam && !narrow ? meta[side].locus.replace('-', '..') :
+    const loc = bam && !selected.batchTrack && !narrow ? meta[side].locus.replace('-', '..') :
       part.chr+':'+Math.max(1, part.pos-radius)+'..'+Math.min(length, part.pos+radius);
-    const tracks = bam ? trackConfig() : [];
+    const tracks = bam ? trackConfig(selected) : [];
     const view = {
       loc,
       tracks: bam ? ['fusion-candidate-alignments'] : ['GRCh38-ReferenceSequenceTrack'],
@@ -176,7 +189,7 @@ function select(item, updateUrl = true) {
   if (bam) {
     const source = document.createElement('p');
     source.textContent = status('Published BAM source · ', '已发布 BAM 的来源记录 · ') +
-      meta.sampleId + ' / ' + meta.isoformId;
+      item.sampleId + ' / ' + (item.sourceId || meta.isoformId);
     identity.append(source);
   }
   $('junction').textContent = item.rnaFusionJunction || '—';
@@ -185,9 +198,12 @@ function select(item, updateUrl = true) {
   $('spliceClass').textContent = item.spliceType?.replaceAll('_', ' ') || '—';
   $('fusionDetailLink').href = 'fusion.html?id='+encodeURIComponent(item.pairId);
   $('evidenceBadge').textContent = bam ? status('BAM available', '已有 BAM') : status('Reconstructed structure', '重构结构');
-  const scope = bam ? status(
-    'SRR30947497 track contains EML4–ALK fusion-candidate reads. The BAM is sample-level evidence.',
-    'SRR30947497 轨道包含 EML4–ALK 融合候选 reads，提供样本级比对证据。'
+  const scope = item.batchTrack ? status(
+    'Sample-wide candidate BAM. '+item.batchTrack.reads+' audited reads for this isoform align near both breakpoints.',
+    '该 BAM 汇总本样本各融合的候选 reads。其中 '+item.batchTrack.reads+' 条归属于当前异构体的审计通过 reads 在两侧断点附近均有比对。'
+  ) : bam ? status(
+    'This BAM contains candidate reads from '+item.sampleId+'.',
+    '此 BAM 包含 '+item.sampleId+' 的候选 reads。'
   ) : status('No BAM is published for this selection.', '当前记录暂无已发布的 BAM 轨道。');
   $('scopeText').textContent = scope + ' ' + status(
     'Displayed coordinates and sequence are from '+item.sampleId+'.',
@@ -266,12 +282,23 @@ async function boot() {
   };
   $('browserStatus').textContent = t('loading');
   $('isoformSearch').disabled = true;
-  let fai;
-  [meta, catalog, fai] = await Promise.all([
+  let fai, tracks;
+  [meta, catalog, fai, tracks] = await Promise.all([
     load('data/genome-browser/prototype.json'),
     load('data/genome-browser/isoforms.json?v=2'),
-    load('/api/genome/reference.fa.fai', 'text').catch(() => '')
+    load('/api/genome/reference.fa.fai', 'text').catch(() => ''),
+    load('data/genome-browser/sample-bams-v2/tracks.json').catch(() => ({}))
   ]);
+  for (const item of catalog) {
+    for (const sample of item.samples) {
+      const track = tracks[item.id]?.[sample.sampleId];
+      if (track && /^(?:SRR|ERR|DRR)\d+$/.test(sample.sampleId) && track.file === sample.sampleId+'.bam') {
+        sample.batchTrack = track;
+        sample.bam = true;
+        item.bam = true;
+      }
+    }
+  }
   contigs = new Map(fai.trim().split('\n').map(line => {
     const [name, length] = line.split('\t');
     return [name, Number(length)];
