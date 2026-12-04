@@ -485,6 +485,22 @@ class Neo4jRAGRetriever:
         A paper-level co-mention or an ALK gene-name expansion is not enough to
         establish a cancer context for a fusion entity.
         """
+        # A targeted backfill/new extractor attaches these fields only after
+        # ontology mapping and assertion/scope gates.  When such records exist,
+        # they supersede legacy free-text reconstruction for this fusion.  This
+        # prevents an old, noisier Claim from reintroducing a rejected cancer.
+        typed = [
+            record for record in records
+            if str(record.get("object_type") or "").casefold() == "disease"
+            and record.get("object_id") and record.get("gating_codes")
+            and str(record.get("polarity") or "").upper() not in {"NEGATED", "NEGATIVE"}
+        ]
+        if typed:
+            return cls._distinct_text([
+                str(record.get("cancer_type") or record.get("object_text") or "").strip()
+                for record in typed
+                if str(record.get("cancer_type") or record.get("object_text") or "").strip()
+            ])
         labels: list[str] = []
         for record in records:
             if str(record.get("predicate") or "") not in _POSITIVE_CANCER_PREDICATES:

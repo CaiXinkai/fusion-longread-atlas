@@ -8,6 +8,16 @@ from rag.neo4j_retriever import Neo4jRAGRetriever, OllamaEmbedder
 
 
 class Neo4jRAGUnitTests(unittest.TestCase):
+    def test_typed_context_claims_supersede_legacy_free_text(self):
+        records = [
+            {"predicate": "DETECTED_IN", "polarity": "AFFIRMED",
+             "evidence_sentence": "EWSR1-FLI1 was detected in head and neck cancer."},
+            {"predicate": "DETECTED_IN", "polarity": "AFFIRMED", "object_type": "disease",
+             "object_id": "DOID:3369", "object_text": "Ewing sarcoma", "cancer_type": "Ewing sarcoma",
+             "gating_codes": "SAME_SENTENCE_FUSION_GROUNDED"},
+        ]
+        self.assertEqual(Neo4jRAGRetriever._positive_cancer_contexts(records, "EWSR1|FLI1"), ["Ewing sarcoma"])
+
     def test_embedder_retries_temporary_timeout(self):
         class Response:
             def __enter__(self):
