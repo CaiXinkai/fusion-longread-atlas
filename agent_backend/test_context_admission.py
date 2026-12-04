@@ -1,0 +1,66 @@
+from __future__ import annotations
+
+import sys
+import unittest
+import json
+from pathlib import Path
+
+
+PIPELINE = Path(__file__).resolve().parents[1] / "analysis" / "pipeline" / "literature_knowledge"
+sys.path.insert(0, str(PIPELINE / "bin"))
+from context_admission import admit, find_candidates, load_terms  # noqa: E402
+
+
+TERMS = load_terms(PIPELINE / "resources" / "context_ontology.tsv")
+
+
+def evaluate(sentence: str, fusion: str):
+    match = __import__("re").search(__import__("re").escape(fusion), sentence, __import__("re").I)
+    return admit(sentence, match.start(), match.end(), find_candidates(sentence, TERMS))
+
+
+class ContextAdmissionTests(unittest.TestCase):
+    def test_cml_is_normalized_when_directly_tied_to_fusion(self):
+        accepted, _ = evaluate("Here, we identified RUNX1::SNAI2 in a patient with BCR::ABL1-positive CML.", "RUNX1::SNAI2")
+        self.assertIn(("chronic myeloid leukemia", "DOID:8552"), [(x.term.label, x.term.ontology_id) for x in accepted])
+
+    def test_evidence_span_and_ewing_normalization_are_preserved(self):
+        sentence = "The EWSR1-FLI1 fusion defines Ewing sarcoma."
+        accepted, _ = evaluate(sentence, "EWSR1-FLI1")
+        candidate = next(x for x in accepted if x.term.label == "Ewing sarcoma")
+        self.assertEqual(sentence[candidate.start:candidate.end], "Ewing sarcoma")
+        self.assertEqual(candidate.term.ontology_id, "DOID:3369")
+
+    def test_alk_expansion_does_not_create_lymphoma_context(self):
+        accepted, audit = evaluate("EML4-ALK (Echinoderm Microtubule-associated Protein like 4 Anaplastic Lymphoma Kinase) was detected.", "EML4-ALK")
+        self.assertFalse(any(x.term.label == "lymphoma" for x in accepted))
+        self.assertFalse(any(x.get("label") == "lymphoma" and x["decision"] == "ACCEPT" for x in audit))
+
+    def test_negated_cancer_is_rejected(self):
+        accepted, audit = evaluate("EML4-ALK was not detected in non-small cell lung cancer.", "EML4-ALK")
+        self.assertFalse(accepted)
+        self.assertIn("NEGATED_CONTEXT", {x["reason_code"] for x in audit})
+
+    def test_comorbid_lymphoma_is_rejected_but_lung_adenocarcinoma_kept(self):
+        sentence = "Malignant lymphoma complicated with lung adenocarcinoma harboring EML4-ALK is rare."
+        accepted, audit = evaluate(sentence, "EML4-ALK")
+        self.assertIn("lung adenocarcinoma", {x.term.label for x in accepted})
+        self.assertIn("COMORBID_OR_HISTORY_CONTEXT", {x["reason_code"] for x in audit})
+
+    def test_generic_unmapped_pathway_is_not_a_candidate(self):
+        accepted, _ = evaluate("EML4-ALK activates a repair pathway.", "EML4-ALK")
+        self.assertFalse(accepted)
+
+    def test_versioned_gold_set(self):
+        gold = PIPELINE / "evaluation" / "context_admission_gold.jsonl"
+        for line in gold.read_text(encoding="utf-8").splitlines():
+            row = json.loads(line)
+            accepted, audit = evaluate(row["sentence"], row["fusion"])
+            accepted_ids = {item.term.ontology_id for item in accepted}
+            reasons = {item["reason_code"] for item in audit if item["decision"] == "REJECT"}
+            self.assertTrue(set(row.get("expected_accept", [])).issubset(accepted_ids), row["id"])
+            self.assertTrue(set(row.get("expected_reject_reason", [])).issubset(reasons), row["id"])
+
+
+if __name__ == "__main__":
+    unittest.main()

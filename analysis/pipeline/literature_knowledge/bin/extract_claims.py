@@ -8,10 +8,12 @@ separately versioned classifier promotes it.
 from __future__ import annotations
 
 import argparse
+import json
 import re
 from pathlib import Path
 
 from common import deduplicate_claims, read_jsonl, stable_id, write_jsonl
+from context_admission import admit, find_candidates, load_terms, ontology_namespace
 
 
 NEGATION = re.compile(r"\b(no|not|neither|without|negative for|failed to detect|absence of)\b", re.I)
@@ -75,6 +77,10 @@ def main() -> int:
     parser.add_argument("--mentions", type=Path, required=True)
     parser.add_argument("--passages", type=Path)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--context-ontology", type=Path,
+                        default=Path(__file__).resolve().parents[1] / "resources" / "context_ontology.tsv")
+    parser.add_argument("--context-audit-output", type=Path,
+                        help="Write every accepted/rejected structured-context candidate as JSONL.")
     args = parser.parse_args()
 
     entities = {row["entity_id"]: row for row in read_jsonl(args.entities)}
@@ -82,7 +88,9 @@ def main() -> int:
     passages: dict[str, list[dict]] = {}
     for passage in passage_rows:
         passages.setdefault(passage["article_id"], []).append(passage)
+    terms = load_terms(args.context_ontology)
     claims = []
+    context_audit: list[dict] = []
     for mention in read_jsonl(args.mentions):
         entity = entities.get(mention["entity_id"], {})
         if entity.get("entity_type") not in {"fusion", "fusion_rna"}:
@@ -140,9 +148,62 @@ def main() -> int:
             "review_status": "CANDIDATE",
             "reviewer_comment": "Rule-derived candidate; verify against source before high-risk reuse.",
         })
+        # Context entities require an exact, versioned ontology alias plus a
+        # source span and assertion/scope gates.  They remain CANDIDATE records.
+        surface = str(mention.get("surface_text") or entity.get("label") or "")
+        fusion_match = re.search(re.escape(surface), sentence, re.I) if surface else None
+        if fusion_match is None:
+            normalized = str(entity.get("normalized_id") or "").replace("|", r"\W+")
+            fusion_match = re.search(normalized, sentence, re.I) if normalized else None
+        admitted, audit_rows = admit(
+            sentence, fusion_match.start() if fusion_match else None,
+            fusion_match.end() if fusion_match else None, find_candidates(sentence, terms),
+        )
+        for row in audit_rows:
+            context_audit.append({"article_id": mention["article_id"], "mention_id": mention["mention_id"],
+                                  "fusion_id": entity.get("normalized_id") or entity.get("label"), **row})
+        for candidate in admitted:
+            if candidate.term.entity_type == "disease":
+                context_predicate = "DETECTED_IN" if evidence_type == "SAMPLE_DETECTION" else "ASSOCIATED_WITH_CLINICAL_CONTEXT"
+                cancer_type = candidate.term.label
+            elif candidate.term.entity_type == "pathway":
+                context_predicate, cancer_type = "ASSOCIATED_WITH_PATHWAY", None
+            else:
+                context_predicate, cancer_type = "ASSOCIATED_WITH_DRUG_RESPONSE", None
+            claims.append({
+                "claim_id": stable_id("claim", mention["mention_id"], context_predicate, candidate.term.ontology_id,
+                                      candidate.start, candidate.end),
+                "article_id": mention["article_id"], "subject_type": entity.get("entity_type", "fusion"),
+                "subject_id": entity.get("normalized_id") or entity.get("label") or mention["entity_id"],
+                "predicate": context_predicate, "object_type": candidate.term.entity_type,
+                "object_id": candidate.term.ontology_id, "object_text": candidate.term.label,
+                "polarity": polarity, "certainty": certainty, "discourse_role": role,
+                "evidence_type": evidence_type,
+                "assertion_status": "OBSERVED" if polarity == "AFFIRMED" and certainty == "HIGH" else "INTERPRETIVE",
+                "cancer_type": cancer_type, "cell_line": None, "sample_context": None,
+                "assay_method": METHOD.search(sentence).group(0) if METHOD.search(sentence) else None,
+                "validation_method": None, "passage_id": context.get("passage_id"),
+                "section_name": context.get("section_name") or mention.get("section"),
+                "evidence_sentence": sentence, "evidence_paragraph": context.get("text") or mention.get("paragraph"),
+                "evidence_start": candidate.start, "evidence_end": candidate.end,
+                "normalization_json": json.dumps({"namespace": ontology_namespace(candidate.term.ontology_id),
+                                                   "id": candidate.term.ontology_id, "label": candidate.term.label},
+                                                  ensure_ascii=False, sort_keys=True),
+                "gating_codes": "SAME_SENTENCE_FUSION_GROUNDED", "study_design": None,
+                "model_system": model_system, "comparator": None, "outcome": None,
+                "evidence_strength": "ASSOCIATION_CANDIDATE",
+                "source_scope": context.get("source_scope") or "SENTENCE_ONLY",
+                "context_quality": "PARAGRAPH_LINKED" if context else "SENTENCE_ONLY",
+                "extractor_name": "context-admission-rules", "extractor_version": "1.0.0",
+                "extractor_confidence": candidate.confidence, "review_status": "CANDIDATE",
+                "reviewer_comment": "Ontology-normalized context candidate accepted by offline assertion/scope gates; review before clinical reuse.",
+                "graph_layer": "CONTEXT_EVIDENCE",
+            })
     raw_count = len(claims)
     claims = deduplicate_claims(claims)
     write_jsonl(args.output, claims)
+    if args.context_audit_output:
+        write_jsonl(args.context_audit_output, context_audit)
     print(f"claims={len(claims)} deduplicated={raw_count-len(claims)}")
     return 0
 

@@ -89,7 +89,9 @@ def claim_dedup_key(claim: dict[str, Any]) -> tuple[str, ...]:
     return (
         str(claim.get("article_id") or ""), subject,
         str(claim.get("predicate") or ""), str(claim.get("polarity") or ""),
-        str(claim.get("certainty") or ""), str(claim.get("discourse_role") or ""), sentence,
+        str(claim.get("certainty") or ""), str(claim.get("discourse_role") or ""),
+        str(claim.get("object_type") or ""), str(claim.get("object_id") or ""),
+        str(claim.get("cancer_type") or ""), sentence,
     )
 
 

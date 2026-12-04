@@ -1,0 +1,17 @@
+entity_type	label	ontology_id	aliases
+disease	chronic myeloid leukemia	DOID:8552	CML|chronic myeloid leukemia|chronic myelogenous leukemia
+disease	Ewing sarcoma	DOID:3369	Ewing sarcoma|Ewing's sarcoma|Ewing sarcoma family|ESFT
+disease	rhabdomyosarcoma	DOID:3247	rhabdomyosarcoma|RMS
+disease	alveolar rhabdomyosarcoma	DOID:4051	alveolar rhabdomyosarcoma|ARMS
+disease	non-small cell lung cancer	DOID:3908	non-small cell lung cancer|non-small-cell lung cancer|NSCLC
+disease	lung adenocarcinoma	DOID:3910	lung adenocarcinoma|LUAD
+disease	lung cancer	DOID:1324	lung cancer
+disease	lymphoma	DOID:0060058	lymphoma|malignant lymphoma
+disease	leukemia	DOID:1240	leukemia|leukaemia
+pathway	PI3K/AKT signaling pathway	R-HSA-1257604	PI3K/AKT signaling pathway|PI3K-AKT signaling pathway|PI3K AKT pathway
+pathway	JAK-STAT signaling pathway	R-HSA-8985947	JAK-STAT signaling pathway|JAK/STAT signaling pathway|JAK2-STAT signaling pathway
+pathway	RAS/MAPK signaling pathway	R-HSA-5673001	RAS/MAPK signaling pathway|RAS-MAPK signaling pathway|MAPK signaling pathway
+pathway	RhoA-MKL1-SRF signaling pathway	CUSTOM:RHOA-MKL1-SRF	RhoA-MKL1-SRF signaling pathway|RhoA MKL1 SRF signaling pathway
+drug	crizotinib	CHEMBL:CHEMBL601719	crizotinib
+drug	alectinib	CHEMBL:CHEMBL2140027	alectinib
+drug	ceritinib	CHEMBL:CHEMBL2403108	ceritinib

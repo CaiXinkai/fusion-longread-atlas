@@ -6,6 +6,21 @@
 
 `literature_claim` 在原始 mention 上增加 polarity、certainty、discourse role 和 evidence type。功能实验候选必须同时包含干预和可测结果；只出现“增殖/迁移”等结果词不会被升级为功能实验。规则输出始终是 `CANDIDATE`；只有人工审核接受后才能导出为核心库 `LITERATURE_CLAIM`。
 
+## 上下文实体：离线候选、标准化与硬闸门
+
+癌种、通路和药物不再把任意共现的自由文本直接当作融合属性。默认规则流程完全离线，使用版本化的
+`resources/context_ontology.tsv` 做精确别名匹配，并为每个候选保留原文字符 span、标准 ID、判定码和原句。
+只有同时满足下列条件的候选才会生成 `CONTEXT_EVIDENCE` 的 `CANDIDATE` Claim：
+
+- 与融合在同一原句中，且存在可定位的融合与实体 span；
+- 术语能够映射到受控本体 ID；
+- 不处于否定、推测、基因全称（例如 *anaplastic lymphoma kinase*）或共病/病史语境；
+- 通路必须是已命名的受控术语；药物还必须有明确的治疗/靶向关系词。
+
+所有接受和拒绝的上下文候选都写入 `context_admission_audit.jsonl`。拒绝不等于原文不存在，而是表示它不符合“该融合的结构化背景”准入条件。默认不会下载模型、调用 LLM 或调用任何付费 API。
+
+若今后引入本地微调的 PubMedBERT、BioLinkBERT 或 DeBERTa span 模型，它只能产生**候选 span**；候选仍必须经过同一本体和硬闸门，且不能直接写入事实层。LLM 仅可用于人工审核队列的别名建议或失败样例解释，必须输出 quote 与 JSON schema，不能替代来源证据。
+
 ## 环境与离线验收
 
 需要 Nextflow `>=24.10`、Java 17+、Python 3.10+。PDF 解析任选 GROBID、Poppler `pdftotext` 或 `pypdf`。当前机器的 Java 8 不满足新版 Nextflow 要求，切换到 Java 17/21 后运行：

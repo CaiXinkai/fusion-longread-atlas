@@ -1,0 +1,7 @@
+{"id":"cml_direct","fusion":"RUNX1::SNAI2","sentence":"Here, we identified RUNX1::SNAI2 in a patient with BCR::ABL1-positive CML.","expected_accept":["DOID:8552"]}
+{"id":"ewing_direct","fusion":"EWSR1-FLI1","sentence":"The EWSR1-FLI1 fusion defines Ewing sarcoma.","expected_accept":["DOID:3369"]}
+{"id":"pax3_rhabdomyosarcoma","fusion":"PAX3::FOXO1","sentence":"PAX3::FOXO1 is a signature driver of fusion-positive alveolar rhabdomyosarcoma.","expected_accept":["DOID:4051","DOID:3247"]}
+{"id":"alk_full_name","fusion":"EML4-ALK","sentence":"EML4-ALK (anaplastic lymphoma kinase) was detected.","expected_reject_reason":["GENE_NAME_DISEASE_TOKEN"]}
+{"id":"negative_context","fusion":"EML4-ALK","sentence":"EML4-ALK was not detected in non-small cell lung cancer.","expected_reject_reason":["NEGATED_CONTEXT"]}
+{"id":"comorbidity","fusion":"EML4-ALK","sentence":"Malignant lymphoma complicated with lung adenocarcinoma harboring EML4-ALK is rare.","expected_accept":["DOID:3910"],"expected_reject_reason":["COMORBID_OR_HISTORY_CONTEXT"]}
+{"id":"generic_pathway","fusion":"EML4-ALK","sentence":"EML4-ALK activates a repair pathway.","expected_accept":[]}

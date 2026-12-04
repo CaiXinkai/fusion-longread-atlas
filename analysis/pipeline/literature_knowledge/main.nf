@@ -151,6 +151,7 @@ process EXTRACT_CLAIMS {
     output:
     path 'claims.jsonl', emit: claims
     path 'neurosymbolic_evidence.jsonl', optional: true, emit: neurosymbolic_evidence
+    path 'context_admission_audit.jsonl', optional: true, emit: context_admission_audit
 
     script:
     def extractor = params.claim_extractor.toString()
@@ -159,14 +160,14 @@ process EXTRACT_CLAIMS {
     }
     def implementationHash = extractor == 'neurosymbolic' ? implementationFingerprint([
         'bin/neurosymbolic_extract_claims.py', 'bin/neurosymbolic_evidence.py', 'bin/common.py'
-    ]) : implementationFingerprint(['bin/extract_claims.py', 'bin/common.py'])
+    ]) : implementationFingerprint(['bin/extract_claims.py', 'bin/context_admission.py', 'resources/context_ontology.tsv', 'bin/common.py'])
     def command = extractor == 'neurosymbolic' ? """python '${projectDir}/bin/neurosymbolic_extract_claims.py' \\
       --entities '${entities}' --mentions '${mentions}' --passages '${passages}' \\
       --output claims.jsonl --aggregate-output neurosymbolic_evidence.jsonl \\
       --provider '${params.neurosymbolic_provider}' \\
       --max-passages-per-article ${params.neurosymbolic_max_passages_per_article}""" : """python '${projectDir}/bin/extract_claims.py' \\
       --entities '${entities}' --mentions '${mentions}' --passages '${passages}' \\
-      --output claims.jsonl"""
+      --output claims.jsonl --context-audit-output context_admission_audit.jsonl"""
     """
     # implementation-fingerprint: ${implementationHash}
     ${command}
