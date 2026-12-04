@@ -848,8 +848,9 @@ class Neo4jRAGRetriever:
           cancers[0..12] AS cancers, pathways[0..12] AS pathways, drugs[0..12] AS drugs,
           [item IN claims WHERE item.evidence_sentence IS NOT NULL | item.evidence_sentence][0..80] AS evidence_texts,
           [item IN claims WHERE item.evidence_paragraph IS NOT NULL | item.evidence_paragraph][0..80] AS evidence_paragraphs,
-          [item IN claims | {predicate:item.predicate, object_text:item.object_text,
-            polarity:item.polarity,
+          [item IN claims | {predicate:item.predicate, object_type:item.object_type,
+            object_id:item.object_id, object_text:item.object_text, cancer_type:item.cancer_type,
+            gating_codes:item.gating_codes, polarity:item.polarity,
             evidence_sentence:item.evidence_sentence,
             evidence_paragraph:item.evidence_paragraph}][0..160] AS cancer_contexts,
           article_titles[0..80] AS article_titles

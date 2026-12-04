@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import unittest
 from unittest.mock import patch
+from pathlib import Path
 
 from rag import neo4j_retriever
 from rag.neo4j_retriever import Neo4jRAGRetriever, OllamaEmbedder
@@ -17,6 +18,11 @@ class Neo4jRAGUnitTests(unittest.TestCase):
              "gating_codes": "SAME_SENTENCE_FUSION_GROUNDED"},
         ]
         self.assertEqual(Neo4jRAGRetriever._positive_cancer_contexts(records, "EWSR1|FLI1"), ["Ewing sarcoma"])
+
+    def test_catalogue_query_projects_typed_context_gate_fields(self):
+        source = Path(neo4j_retriever.__file__).read_text(encoding="utf-8")
+        self.assertIn("object_type:item.object_type", source)
+        self.assertIn("gating_codes:item.gating_codes", source)
 
     def test_embedder_retries_temporary_timeout(self):
         class Response:
