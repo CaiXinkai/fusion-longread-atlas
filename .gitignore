@@ -62,3 +62,4 @@ node_modules/
 # The public site data below is deliberately generated and reviewed.
 !docs/data/
 !docs/data/fusion-atlas.json
+docs/data/genome-browser/sample-bams-v*/
