@@ -830,11 +830,16 @@ class Neo4jRAGRetriever:
           RETURN [item IN collect(DISTINCT c) WHERE item IS NOT NULL] AS claims
         }
         WITH e, article_ids, article_titles, claims,
+          [item IN claims
+            WHERE item.object_type = 'disease'
+              AND item.object_id IS NOT NULL
+              AND item.gating_codes IS NOT NULL
+            | item] AS typed_context_claims,
           [item IN claims WHERE properties(item).cancer_type IS NOT NULL | properties(item).cancer_type] +
           [item IN claims WHERE item.predicate = 'DETECTED_IN' AND item.object_text IS NOT NULL | item.object_text] AS cancer_values,
           [item IN claims WHERE item.predicate = 'ASSOCIATED_WITH_PATHWAY' AND item.object_text IS NOT NULL | item.object_text] AS pathway_values,
           [item IN claims WHERE item.predicate = 'ASSOCIATED_WITH_DRUG_RESPONSE' AND item.object_text IS NOT NULL | item.object_text] AS drug_values
-        WITH e, article_ids, article_titles, claims,
+        WITH e, article_ids, article_titles, claims, typed_context_claims,
           reduce(values=[], item IN cancer_values |
             CASE WHEN trim(toString(item))='' OR item IN values THEN values ELSE values + item END) AS cancers,
           reduce(values=[], item IN pathway_values |
@@ -848,11 +853,24 @@ class Neo4jRAGRetriever:
           cancers[0..12] AS cancers, pathways[0..12] AS pathways, drugs[0..12] AS drugs,
           [item IN claims WHERE item.evidence_sentence IS NOT NULL | item.evidence_sentence][0..80] AS evidence_texts,
           [item IN claims WHERE item.evidence_paragraph IS NOT NULL | item.evidence_paragraph][0..80] AS evidence_paragraphs,
-          [item IN claims | {predicate:item.predicate, object_type:item.object_type,
+          // Preserve all audited disease contexts ahead of the bounded legacy
+          // sample.  `collect(DISTINCT c)` has no stable order, so slicing it
+          // first could hide a valid later backfill and reactivate the noisy
+          // free-text fallback in the Python layer.
+          [item IN typed_context_claims | {predicate:item.predicate, object_type:item.object_type,
             object_id:item.object_id, object_text:item.object_text, cancer_type:item.cancer_type,
             gating_codes:item.gating_codes, polarity:item.polarity,
             evidence_sentence:item.evidence_sentence,
-            evidence_paragraph:item.evidence_paragraph}][0..160] AS cancer_contexts,
+            evidence_paragraph:item.evidence_paragraph}] +
+          [item IN claims
+            WHERE NOT (item.object_type = 'disease'
+              AND item.object_id IS NOT NULL
+              AND item.gating_codes IS NOT NULL)
+            | {predicate:item.predicate, object_type:item.object_type,
+              object_id:item.object_id, object_text:item.object_text, cancer_type:item.cancer_type,
+              gating_codes:item.gating_codes, polarity:item.polarity,
+              evidence_sentence:item.evidence_sentence,
+              evidence_paragraph:item.evidence_paragraph}][0..160] AS cancer_contexts,
           article_titles[0..80] AS article_titles
         ORDER BY article_count DESC, evidence_count DESC, fusion_name ASC
         LIMIT 10000

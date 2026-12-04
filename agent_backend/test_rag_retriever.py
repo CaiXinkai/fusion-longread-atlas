@@ -23,6 +23,8 @@ class Neo4jRAGUnitTests(unittest.TestCase):
         source = Path(neo4j_retriever.__file__).read_text(encoding="utf-8")
         self.assertIn("object_type:item.object_type", source)
         self.assertIn("gating_codes:item.gating_codes", source)
+        self.assertIn("typed_context_claims", source)
+        self.assertIn("Preserve all audited disease contexts", source)
 
     def test_embedder_retries_temporary_timeout(self):
         class Response:
