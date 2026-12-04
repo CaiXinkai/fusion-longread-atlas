@@ -25,6 +25,8 @@ class Neo4jRAGUnitTests(unittest.TestCase):
         self.assertIn("gating_codes:item.gating_codes", source)
         self.assertIn("typed_context_claims", source)
         self.assertIn("Preserve all audited disease contexts", source)
+        self.assertIn("c.object_type AS object_type", source)
+        self.assertIn("c.gating_codes AS gating_codes", source)
 
     def test_embedder_retries_temporary_timeout(self):
         class Response:

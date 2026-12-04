@@ -1052,7 +1052,8 @@ class Neo4jRAGRetriever:
         MATCH (a:Article)-[:ASSERTS]->(c:Claim)-[:ABOUT]->(e:Entity)
         WHERE e.entity_id IN $entity_ids
           AND coalesce(c.graph_layer, '') <> 'AUDIT_ONLY'
-        RETURN c.predicate AS predicate, c.object_text AS object_text, c.cancer_type AS cancer_type,
+        RETURN c.predicate AS predicate, c.object_type AS object_type, c.object_id AS object_id,
+          c.object_text AS object_text, c.cancer_type AS cancer_type, c.gating_codes AS gating_codes,
           c.polarity AS polarity,
           c.evidence_sentence AS evidence_sentence, c.evidence_paragraph AS evidence_paragraph,
           a.title AS title
