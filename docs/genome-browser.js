@@ -12,7 +12,7 @@ const labels = {
   selectedIsoform: ['Selected isoform', '当前异构体'],
   junction: ['RNA junction', 'RNA 断点'],
   sequenceLength: ['Sequence length', '序列长度'],
-  supportReads: ['Catalog support reads', '目录记录的支持 reads'],
+  supportReads: ['Representative sample support reads', '代表样本支持 reads'],
   spliceClass: ['Splice class', '剪接类型'],
   openFusion: ['Open fusion record →', '打开融合记录 →'],
   scopeTitle: ['Evidence scope', '证据范围'],
@@ -26,8 +26,7 @@ function applyUi(){document.documentElement.lang=lang==='zh'?'zh-CN':'en';docume
 function assemblyConfig(){return{name:'GRCh38',aliases:['hg38'],sequence:{type:'ReferenceSequenceTrack',trackId:'GRCh38-ReferenceSequenceTrack',adapter:{type:'IndexedFastaAdapter',fastaLocation:{uri:'/api/genome/reference.fa',locationType:'UriLocation'},faiLocation:{uri:'/api/genome/reference.fa.fai',locationType:'UriLocation'}}}}}
 function trackConfig(){return[{type:'AlignmentsTrack',trackId:'fusion-candidate-alignments',name:'SRR30947497 EML4–ALK fusion-candidate long reads',assemblyNames:['GRCh38'],category:['Fusion evidence'],adapter:{type:'BamAdapter',bamLocation:{uri:'data/genome-browser/SRR30947497.EML4-ALK.hg38.bam?v=20261203',locationType:'UriLocation'},index:{indexType:'BAI',location:{uri:'data/genome-browser/SRR30947497.EML4-ALK.hg38.bam.bai?v=20261203',locationType:'UriLocation'}}}}]}
 
-const evidenceId = 'SEQEQ_229ab055fa003ac33e7a';
-const hasBam = item => item.sequenceId === evidenceId;
+const hasBam = item => item.bam === true;
 const status = (en, cn) => zh ? cn : en;
 let selected, catalog, searchIndex, contigs, page = 0;
 const pageSize = 15;
@@ -90,17 +89,19 @@ function select(item, updateUrl = true) {
   $('spliceClass').textContent = item.spliceType?.replaceAll('_', ' ') || '—';
   $('fusionDetailLink').href = 'fusion.html?id='+encodeURIComponent(item.pairId);
   $('evidenceBadge').textContent = bam ? status('BAM available', '已有 BAM') : status('Reference only', '仅参考序列');
-  $('scopeText').textContent = bam ? status(
+  const scope = bam ? status(
     'SRR30947497 track contains EML4–ALK fusion-candidate reads. The BAM is sample-level evidence.',
     'SRR30947497 轨道包含 EML4–ALK 融合候选 reads，提供样本级比对证据。'
   ) : status('No BAM is published for this selection.', '当前记录暂无已发布的 BAM 轨道。');
+  $('scopeText').textContent = scope + ' ' + status(
+    'Displayed coordinates and sequence are from '+item.sampleId+'.',
+    '当前断点和序列信息来自 '+item.sampleId+'。'
+  );
   $('isoformResults').hidden = true;
   if (updateUrl) {
     const url = new URL(location.href);
-    url.searchParams.set('isoform', item.sequenceId || item.id);
-    if (item.sequenceId && catalog.some(other => other !== item && other.sequenceId === item.sequenceId)) {
-      url.searchParams.set('record', item.id);
-    } else url.searchParams.delete('record');
+    url.searchParams.set('isoform', item.id);
+    url.searchParams.delete('record');
     history.replaceState(null, '', url);
     $('fusionName').focus();
   }
@@ -152,7 +153,7 @@ async function boot() {
   let fai;
   [meta, catalog, fai] = await Promise.all([
     load('data/genome-browser/prototype.json'),
-    load('data/sequence-tools/catalog.json'),
+    load('data/genome-browser/isoforms.json?v=1'),
     load('/api/genome/reference.fa.fai', 'text').catch(() => '')
   ]);
   contigs = new Map(fai.trim().split('\n').map(line => {
@@ -162,7 +163,7 @@ async function boot() {
   searchIndex = catalog.map(item => ({
     item,
     label: normalize([item.fusion, item.pairId, item.sequenceId, item.id, item.rnaFusionJunction,
-      item.sampleId, hasBam(item) && meta.isoformId].filter(Boolean).join(' '))
+      ...item.sampleIds, ...item.aliases].filter(Boolean).join(' '))
   }));
   $('browserRelease').textContent = meta.assembly+' · JBrowse 2';
   $('catalogCount').textContent = catalog.length.toLocaleString()+status(' isoforms', ' 个异构体');
