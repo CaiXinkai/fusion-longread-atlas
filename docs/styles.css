@@ -22,3 +22,9 @@
 .isoform-facts{display:grid;grid-template-columns:2fr repeat(3,1fr);gap:12px;margin:14px 0}
 .evidence-badge{padding:5px 10px;border:1px solid var(--line);border-radius:999px}
 @media(max-width:700px){.isoform-browser-workspace{display:block}.isoform-facts{grid-template-columns:1fr 1fr}.selected-isoform-heading{flex-wrap:wrap}}
+.sample-picker[hidden],body[data-page="genome-browser"] main section[hidden]{display:none}
+.sample-picker label{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:10px}
+.sample-picker select{padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink)}
+.reconstruction-track{padding:10px 16px;background:var(--panel);color:var(--ink);border-bottom:1px solid var(--line)}
+.reconstruction-line{position:relative;height:12px;margin:8px 0;background:linear-gradient(var(--muted),var(--muted)) center / 100% 1px no-repeat}
+.reconstruction-line span{position:absolute;top:0;height:100%;min-width:2px;background:var(--teal)}

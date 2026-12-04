@@ -25,11 +25,13 @@ def main():
 
     catalog = []
     for isoform_id, rows in sorted(groups.items()):
-        representative = min(rows, key=lambda row: (
+        by_sample = {}
+        for row in sorted(rows, key=lambda row: (
             not has_bam(row), -(row.get("modalChainSupportReads") or 0),
             row["sampleId"], row["sequenceSha256"],
-        ))
-        row = representative
+        )):
+            by_sample.setdefault(row["sampleId"], row)
+        row = next(iter(by_sample.values()))
         catalog.append({
             "id": isoform_id,
             "sequenceId": "SHA256:" + row["sequenceSha256"],
@@ -43,6 +45,19 @@ def main():
             "sampleIds": sorted({item["sampleId"] for item in rows}),
             "aliases": sorted({item["nrIsoformId"] for item in rows if item.get("nrIsoformId")}),
             "bam": has_bam(row),
+            "samples": [{
+                "sampleId": sample["sampleId"],
+                "sourceId": sample["nrIsoformId"],
+                "sequenceId": "SHA256:" + sample["sequenceSha256"],
+                "rnaFusionJunction": sample["projectedLeftBreakpoint"] + "->" + sample["projectedRightBreakpoint"],
+                "length": sample["sequenceLength"],
+                "supportReads": sample.get("modalChainSupportReads"),
+                "blocks": [
+                    [[block["start"], block["end"]] for block in sample[side]]
+                    for side in ("leftBlocks", "rightBlocks")
+                ],
+                "bam": has_bam(sample),
+            } for sample in sorted(by_sample.values(), key=lambda sample: sample["sampleId"])],
         })
     if not catalog or sum(item["bam"] for item in catalog) != 1:
         raise ValueError("Expected a nonempty catalog with exactly one published BAM match")

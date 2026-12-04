@@ -29,6 +29,7 @@ function trackConfig(){return[{type:'AlignmentsTrack',trackId:'fusion-candidate-
 const hasBam = item => item.bam === true;
 const status = (en, cn) => zh ? cn : en;
 let selected, catalog, searchIndex, contigs, page = 0;
+let cluster, samplePicker, sampleSelect, evidenceSections;
 const pageSize = 15;
 const normalize = value => String(value ?? '').toLowerCase().replace(/[–—|]/g, '--').replace(/,/g, '');
 
@@ -72,9 +73,78 @@ function draw(narrow = false, onlySide) {
       highlight: [part.chr+':'+part.pos+'..'+part.pos]
     };
     roots[side].render(api.React.createElement(api.LinearGenomeView, {
-      key: selected.id+'|'+selected.sequenceId+'|'+loc, assembly: assemblyConfig(), tracks, view,
+      key: selected.id+'|'+selected.sampleId+'|'+loc, assembly: assemblyConfig(), tracks, view,
       height: '460px', disableAddTracks: true
     }));
+  }
+}
+
+function setEvidenceVisible(visible) {
+  for (const section of evidenceSections) section.hidden = !visible;
+  if (!visible) {
+    for (const side of ['left', 'right']) {
+      roots[side]?.unmount();
+      delete roots[side];
+    }
+    selected = null;
+  }
+}
+
+function chooseCluster(item, sampleId = '') {
+  cluster = item;
+  setEvidenceVisible(false);
+  $('isoformResults').hidden = true;
+  $('isoformSearch').value = item.fusion.replace('--', '–');
+  samplePicker.hidden = false;
+  samplePicker.querySelector('strong').textContent = item.fusion.replace('--', '–') +
+    ' · ' + item.samples.length + status(' samples', ' 个样本');
+  sampleSelect.replaceChildren(new Option(status('Select a sample', '请选择样本'), ''));
+  for (const sample of item.samples) {
+    sampleSelect.add(new Option(sample.sampleId + (sample.bam ? ' · BAM' : ''), sample.sampleId));
+  }
+  const url = new URL(location.href);
+  url.searchParams.set('isoform', item.id);
+  url.searchParams.delete('sample');
+  url.searchParams.delete('record');
+  history.replaceState(null, '', url);
+  if (item.samples.some(sample => sample.sampleId === sampleId)) {
+    sampleSelect.value = sampleId;
+    sampleSelect.onchange();
+  } else sampleSelect.focus();
+}
+
+function drawStructure(item) {
+  const parts = partsFor(item);
+  for (const [index, side] of ['left', 'right'].entries()) {
+    const host = $(side+'Browser');
+    let track = host.parentElement.querySelector('.reconstruction-track');
+    if (!track) {
+      track = document.createElement('section');
+      track.className = 'reconstruction-track';
+      host.before(track);
+    }
+    const chromosome = parts[index]?.chr || '';
+    const blocks = item.blocks[index].map(([start, end]) => ({start, end}));
+    const label = document.createElement('strong');
+    label.textContent = status('Reconstructed RNA blocks', '重构 RNA 区块') + ' · ' + blocks.length;
+    track.replaceChildren(label);
+    if (!blocks.length) continue;
+    const ordered = [...blocks].sort((a, b) => a.start-b.start);
+    const start = ordered[0].start;
+    const end = Math.max(...ordered.map(block => block.end));
+    const span = Math.max(1, end-start+1);
+    const line = document.createElement('div');
+    line.className = 'reconstruction-line';
+    for (const block of ordered) {
+      const mark = document.createElement('span');
+      mark.style.left = 100*(block.start-start)/span+'%';
+      mark.style.width = 100*(block.end-block.start+1)/span+'%';
+      mark.title = chromosome+':'+block.start+'–'+block.end;
+      line.append(mark);
+    }
+    const range = document.createElement('small');
+    range.textContent = chromosome+':'+start.toLocaleString()+'–'+end.toLocaleString();
+    track.append(line, range);
   }
 }
 
@@ -99,6 +169,10 @@ function select(item, updateUrl = true) {
   const members = document.createElement('p');
   members.textContent = status('Member samples · ', '成员样本 · ') + item.sampleIds.join(', ');
   identity.replaceChildren(summary, databaseId, members);
+  const sampleRecord = document.createElement('p');
+  sampleRecord.textContent = status('Selected sample record · ', '所选样本记录 · ') +
+    item.sampleId + (item.sourceId ? ' / ' + item.sourceId : '');
+  identity.append(sampleRecord);
   if (bam) {
     const source = document.createElement('p');
     source.textContent = status('Published BAM source · ', '已发布 BAM 的来源记录 · ') +
@@ -110,7 +184,7 @@ function select(item, updateUrl = true) {
   $('supportReads').textContent = item.supportReads?.toLocaleString() ?? '—';
   $('spliceClass').textContent = item.spliceType?.replaceAll('_', ' ') || '—';
   $('fusionDetailLink').href = 'fusion.html?id='+encodeURIComponent(item.pairId);
-  $('evidenceBadge').textContent = bam ? status('BAM available', '已有 BAM') : status('Reference only', '仅参考序列');
+  $('evidenceBadge').textContent = bam ? status('BAM available', '已有 BAM') : status('Reconstructed structure', '重构结构');
   const scope = bam ? status(
     'SRR30947497 track contains EML4–ALK fusion-candidate reads. The BAM is sample-level evidence.',
     'SRR30947497 轨道包含 EML4–ALK 融合候选 reads，提供样本级比对证据。'
@@ -123,10 +197,13 @@ function select(item, updateUrl = true) {
   if (updateUrl) {
     const url = new URL(location.href);
     url.searchParams.set('isoform', item.id);
+    url.searchParams.set('sample', item.sampleId);
     url.searchParams.delete('record');
     history.replaceState(null, '', url);
     $('fusionName').focus();
   }
+  setEvidenceVisible(true);
+  drawStructure(item);
   draw();
 }
 
@@ -149,7 +226,7 @@ function showResults() {
     const detail = document.createElement('small');
     detail.textContent = [item.sequenceId, item.rnaFusionJunction, item.sampleId, hasBam(item) && 'BAM'].filter(Boolean).join(' · ');
     button.append(name, detail);
-    button.onclick = () => select(item);
+    button.onclick = () => chooseCluster(item);
     results.append(button);
   }
   for (const [step, label] of [[-1, status('Previous', '上一页')], [1, status('Next', '下一页')]]) {
@@ -170,12 +247,29 @@ async function load(url, format = 'json') {
 
 async function boot() {
   applyUi();
+  evidenceSections = [...document.querySelectorAll('.selected-isoform,.browser-notice,.locus-grid,.browser-method')];
+  setEvidenceVisible(false);
+  samplePicker = document.createElement('section');
+  samplePicker.className = 'selected-isoform sample-picker';
+  samplePicker.hidden = true;
+  const label = document.createElement('label');
+  label.textContent = status('Choose a member sample', '选择成员样本');
+  const name = document.createElement('strong');
+  sampleSelect = document.createElement('select');
+  label.append(sampleSelect);
+  samplePicker.append(name, label);
+  evidenceSections[0].before(samplePicker);
+  sampleSelect.onchange = () => {
+    const sample = cluster.samples.find(item => item.sampleId === sampleSelect.value);
+    if (sample) select({...cluster, ...sample});
+    else chooseCluster(cluster);
+  };
   $('browserStatus').textContent = t('loading');
   $('isoformSearch').disabled = true;
   let fai;
   [meta, catalog, fai] = await Promise.all([
     load('data/genome-browser/prototype.json'),
-    load('data/genome-browser/isoforms.json?v=1'),
+    load('data/genome-browser/isoforms.json?v=2'),
     load('/api/genome/reference.fa.fai', 'text').catch(() => '')
   ]);
   contigs = new Map(fai.trim().split('\n').map(line => {
@@ -211,7 +305,7 @@ async function boot() {
   const id = params.get('isoform');
   const record = params.get('record');
   const initial = catalog.find(item => (item.sequenceId === id || item.id === id) && (!record || item.id === record));
-  select(initial || catalog.find(hasBam) || catalog[0], false);
+  if (initial) chooseCluster(initial, params.get('sample'));
   $('browserStatus').textContent = id && !initial ? status('Isoform link not found in this release.', '当前发布中未找到链接指定的异构体。') : '';
 }
 boot().catch(error => { $('browserStatus').textContent = t('failed')+error.message; });
