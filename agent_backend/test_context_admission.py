@@ -43,6 +43,15 @@ class ContextAdmissionTests(unittest.TestCase):
         self.assertFalse(accepted)
         self.assertIn("GENE_NAME_DISEASE_TOKEN", {item["reason_code"] for item in audit})
 
+    def test_ewsr1_fli1_gene_full_name_without_virus_does_not_create_leukemia_context(self):
+        sentence = (
+            "Peripheral-type PNET featuring Ewing sarcoma breakpoint region 1-Friend leukemia "
+            "integration 1 (EWSR1-FLI1) fusion transcript was confirmed by sequencing."
+        )
+        accepted, audit = evaluate(sentence, "EWSR1-FLI1")
+        self.assertFalse(any(item.term.label == "leukemia" for item in accepted))
+        self.assertIn("GENE_NAME_DISEASE_TOKEN", {item["reason_code"] for item in audit})
+
     def test_negated_cancer_is_rejected(self):
         accepted, audit = evaluate("EML4-ALK was not detected in non-small cell lung cancer.", "EML4-ALK")
         self.assertFalse(accepted)

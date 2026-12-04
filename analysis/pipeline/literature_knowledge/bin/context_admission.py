@@ -19,7 +19,7 @@ COMORBID = re.compile(r"\b(complicated with|history of|previous(?:ly)? diagnosed
 # The word lymphoma in the expanded ALK name is a gene-name token, not a tumour context.
 GENE_NAME_DISEASE = re.compile(
     r"\b(?:anaplastic lymphoma kinase|ALK\s*\(\s*anaplastic lymphoma kinase\s*\)|"
-    r"Ewing sarcoma breakpoint region\s*1|Friend leukemia virus integration\s*1)\b", re.I
+    r"Ewing sarcoma breakpoint region\s*1|Friend leukemia (?:virus )?integration\s*1)\b", re.I
 )
 MISDIAGNOSIS = re.compile(r"\b(?:misdiagnos(?:ed|is)|differential diagnos(?:is|es)|mimic(?:s|ked)?)\b", re.I)
 
