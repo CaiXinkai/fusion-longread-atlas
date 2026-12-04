@@ -32,8 +32,6 @@ body[data-page="home"] main#top > :not(.home-hero) { max-width: 1240px; margin-i
   background: var(--bg);
 }
 .ascii-wake { position:absolute; z-index:0; inset:0; width:100%; height:100%; display:block; cursor:default; }
-:root[data-theme="light"] .ascii-wake { mix-blend-mode: multiply; }
-:root:not([data-theme="light"]) .ascii-wake { filter: invert(1) hue-rotate(180deg); mix-blend-mode: screen; }
 .home-hero::before { content:""; position:absolute; z-index:1; inset:0; pointer-events:none; background:linear-gradient(90deg,color-mix(in srgb,var(--bg) 58%,transparent) 0%,color-mix(in srgb,var(--bg) 48%,transparent) 30%,color-mix(in srgb,var(--bg) 20%,transparent) 50%,transparent 70%); }
 .home-hero::after {
   content: "";
