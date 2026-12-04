@@ -83,6 +83,28 @@ function select(item, updateUrl = true) {
   const bam = hasBam(item);
   $('fusionName').textContent = item.fusion.replace('--', '–');
   $('sequenceId').textContent = item.sequenceId || item.id;
+  let identity = $('clusterIdentity');
+  if (!identity) {
+    identity = document.createElement('details');
+    identity.id = 'clusterIdentity';
+    document.querySelector('.selected-isoform').append(identity);
+  }
+  const summary = document.createElement('summary');
+  summary.textContent = status('Database isoform ID and sample membership', '数据库异构体 ID 与成员样本');
+  const databaseId = document.createElement('p');
+  const key = document.createElement('code');
+  key.textContent = item.id;
+  key.style.overflowWrap = 'anywhere';
+  databaseId.append(status('Database isoform ID · ', '数据库异构体 ID · '), key);
+  const members = document.createElement('p');
+  members.textContent = status('Member samples · ', '成员样本 · ') + item.sampleIds.join(', ');
+  identity.replaceChildren(summary, databaseId, members);
+  if (bam) {
+    const source = document.createElement('p');
+    source.textContent = status('Published BAM source · ', '已发布 BAM 的来源记录 · ') +
+      meta.sampleId + ' / ' + meta.isoformId;
+    identity.append(source);
+  }
   $('junction').textContent = item.rnaFusionJunction || '—';
   $('sequenceLength').textContent = item.length == null ? '—' : item.length.toLocaleString()+' nt';
   $('supportReads').textContent = item.supportReads?.toLocaleString() ?? '—';
