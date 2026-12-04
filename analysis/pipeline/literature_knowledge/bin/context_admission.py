@@ -17,7 +17,11 @@ NEGATED = re.compile(r"\b(no|not|without|negative for|failed to detect|absence o
 UNCERTAIN = re.compile(r"\b(may|might|could|possibly|suggests?|potential(?:ly)?|putative|candidate)\b", re.I)
 COMORBID = re.compile(r"\b(complicated with|history of|previous(?:ly)? diagnosed|co-?existing|comorbid)\b", re.I)
 # The word lymphoma in the expanded ALK name is a gene-name token, not a tumour context.
-GENE_NAME_DISEASE = re.compile(r"\b(?:anaplastic lymphoma kinase|ALK\s*\(\s*anaplastic lymphoma kinase\s*\))\b", re.I)
+GENE_NAME_DISEASE = re.compile(
+    r"\b(?:anaplastic lymphoma kinase|ALK\s*\(\s*anaplastic lymphoma kinase\s*\)|"
+    r"Ewing sarcoma breakpoint region\s*1|Friend leukemia virus integration\s*1)\b", re.I
+)
+MISDIAGNOSIS = re.compile(r"\b(?:misdiagnos(?:ed|is)|differential diagnos(?:is|es)|mimic(?:s|ked)?)\b", re.I)
 
 
 @dataclass(frozen=True)
@@ -102,6 +106,8 @@ def admit(sentence: str, fusion_start: int | None, fusion_end: int | None,
                 for m in scoped
             ):
                 reason = "COMORBID_OR_HISTORY_CONTEXT"
+            elif MISDIAGNOSIS.search(window):
+                reason = "MISDIAGNOSIS_OR_DIFFERENTIAL_CONTEXT"
         elif candidate.term.entity_type == "drug" and not re.search(r"\b(inhibit(?:ed|or|ion)?|target(?:ed|ing)?|treat(?:ed|ment)?|response|sensitive|resistan)\b", window, re.I):
             reason = "NO_THERAPEUTIC_RELATION"
         if reason:

@@ -37,6 +37,12 @@ class ContextAdmissionTests(unittest.TestCase):
         self.assertFalse(any(x.term.label == "lymphoma" for x in accepted))
         self.assertFalse(any(x.get("label") == "lymphoma" and x["decision"] == "ACCEPT" for x in audit))
 
+    def test_ewsr1_fli1_gene_full_names_do_not_create_disease_contexts(self):
+        sentence = "The Ewing sarcoma breakpoint region 1 and Friend leukemia virus integration 1 genes form EWSR1-FLI1."
+        accepted, audit = evaluate(sentence, "EWSR1-FLI1")
+        self.assertFalse(accepted)
+        self.assertIn("GENE_NAME_DISEASE_TOKEN", {item["reason_code"] for item in audit})
+
     def test_negated_cancer_is_rejected(self):
         accepted, audit = evaluate("EML4-ALK was not detected in non-small cell lung cancer.", "EML4-ALK")
         self.assertFalse(accepted)
@@ -51,6 +57,11 @@ class ContextAdmissionTests(unittest.TestCase):
     def test_generic_unmapped_pathway_is_not_a_candidate(self):
         accepted, _ = evaluate("EML4-ALK activates a repair pathway.", "EML4-ALK")
         self.assertFalse(accepted)
+
+    def test_misdiagnosed_tumour_is_rejected(self):
+        accepted, audit = evaluate("Initially misdiagnosed as rhabdomyosarcoma, EWSR1-FLI1 was confirmed.", "EWSR1-FLI1")
+        self.assertFalse(accepted)
+        self.assertIn("MISDIAGNOSIS_OR_DIFFERENTIAL_CONTEXT", {item["reason_code"] for item in audit})
 
     def test_versioned_gold_set(self):
         gold = PIPELINE / "evaluation" / "context_admission_gold.jsonl"
