@@ -9,6 +9,7 @@ from pathlib import Path
 PIPELINE = Path(__file__).resolve().parents[1] / "analysis" / "pipeline" / "literature_knowledge"
 sys.path.insert(0, str(PIPELINE / "bin"))
 from context_admission import admit, find_candidates, load_terms  # noqa: E402
+from backfill_neo4j_context_claims import context_rows  # noqa: E402
 
 
 TERMS = load_terms(PIPELINE / "resources" / "context_ontology.tsv")
@@ -60,6 +61,14 @@ class ContextAdmissionTests(unittest.TestCase):
             reasons = {item["reason_code"] for item in audit if item["decision"] == "REJECT"}
             self.assertTrue(set(row.get("expected_accept", [])).issubset(accepted_ids), row["id"])
             self.assertTrue(set(row.get("expected_reject_reason", [])).issubset(reasons), row["id"])
+
+    def test_targeted_backfill_keeps_audit_and_rejects_negative_context(self):
+        records = [{"claim_id": "claim:source", "article_id": "a", "article_canonical_id": "pmid:1",
+                    "subject_entity_id": "fusion:ewsr1-fli1", "evidence_type": "SAMPLE_DETECTION",
+                    "evidence_sentence": "EWSR1-FLI1 was not detected in lung cancer."}]
+        claims, audit = context_rows(records, "EWSR1|FLI1", TERMS)
+        self.assertEqual(claims, [])
+        self.assertIn("NEGATED_CONTEXT", {row["reason_code"] for row in audit})
 
 
 if __name__ == "__main__":
