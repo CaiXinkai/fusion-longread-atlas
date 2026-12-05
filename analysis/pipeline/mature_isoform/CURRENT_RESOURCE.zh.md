@@ -31,7 +31,8 @@ python analysis/pipeline/mature_isoform/13_export_reconstructed_expression.py `
 - 序列检索：`docs/explorer.html`，仅展示至少一条可重构序列的基因对。
 - 表达热图：`docs/expression.html` 和 `docs/data/reconstructed-expression.json`；与详情页使用同一断点/内部剪接链聚类键。
 - 基因组浏览器：`docs/genome-browser.html`，从重构目录的实际条目数计算异构体总数，并按成员样本加载证据。
-- 旧数据消费者：引物页仍加载 `docs/data/sequence-tools/catalog.json`；BLAST 构建器默认读取同目录的序列分片；Agent SQLite 基线为旧全局 HC 数据。三处迁移分别需要验证样本序列、BLAST 索引和数据库关系。
+- 引物工具与 BLAST：共用 14,392 个聚类及其代表样本序列。旧 `docs/data/sequence-tools/` 文件保留供历史追溯。
+- Agent SQLite：历史数据契约基于全局 HC 数据，SQLite 的切换还需核验证据关系与 API。
 - 文献知识库：仅当同方向基因对在文献资源中有论文且在当前序列目录中也存在时，详情页提供相互链接。文献证据与长读长序列证据仍各自保留，不据此推断同一异构体有文献支持。
 - 首页样本数：154 癌样本、99 正常样本，来自 `docs/data/statistics.json` 的融合检出队列；16,158 仍是癌样本级有序列记录数。
 
