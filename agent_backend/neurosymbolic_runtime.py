@@ -16,6 +16,9 @@ PRIMARY = "PRIMARY_EVIDENCE"
 CONTEXT = "CONTEXT_EVIDENCE"
 AUDIT = "AUDIT_ONLY"
 NEURAL_EXTRACTOR = "neural-symbolic-literature"
+CONCLUSION_PRIMARY = "PRIMARY"
+CONCLUSION_INSUFFICIENT = "INSUFFICIENT"
+CONCLUSION_CONFLICTING = "CONFLICTING"
 
 
 def _effective_graph_layer(claim: dict[str, Any]) -> str:
@@ -83,26 +86,80 @@ def collect_claims(outputs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return found
 
 
+def conclusion_key(claim: dict[str, Any]) -> tuple[str, str, str]:
+    """Return the canonical subject--predicate--object key for a conclusion."""
+    return (
+        str(claim.get("subject_id") or claim.get("gene_pair_id") or ""),
+        str(claim.get("predicate") or ""),
+        str(claim.get("object_id") or claim.get("object_text") or ""),
+    )
+
+
+def aggregate_conclusion_states(claims: list[dict[str, Any]]) -> dict[tuple[str, str, str], dict[str, Any]]:
+    """Aggregate typed claims into auditable conclusion states.
+
+    Only independently article-anchored PRIMARY claims participate.  Missing
+    polarity is conservatively interpreted as AFFIRMED for backward-compatible
+    historical claims; all other layers remain incapable of promoting a direct
+    conclusion.  A key with both affirmed and negated primary evidence is
+    explicitly CONFLICTING, never resolved by vote.
+    """
+    grouped: dict[tuple[str, str, str], dict[str, set[str]]] = defaultdict(
+        lambda: {"AFFIRMED": set(), "NEGATED": set()}
+    )
+    for raw in claims:
+        claim = _claim_payload(raw)
+        if claim is None or claim.get("graph_layer") != PRIMARY:
+            continue
+        key = conclusion_key(claim)
+        # A legacy retrieved claim can lack a normalized subject identifier.
+        # It cannot satisfy a targeted conclusion lookup, but it can still
+        # expose a polarity conflict that must block unconstrained synthesis.
+        if not key[1] or not key[2]:
+            continue
+        polarity = str(claim.get("polarity") or "AFFIRMED").upper()
+        if polarity not in {"AFFIRMED", "NEGATED"}:
+            continue
+        article_id = str(claim.get("article_id") or claim.get("article_canonical_id") or claim.get("claim_id") or "")
+        if article_id:
+            grouped[key][polarity].add(article_id)
+
+    states: dict[tuple[str, str, str], dict[str, Any]] = {}
+    for key, sources in grouped.items():
+        affirmed = sorted(sources["AFFIRMED"])
+        negated = sorted(sources["NEGATED"])
+        state = CONCLUSION_CONFLICTING if affirmed and negated else CONCLUSION_PRIMARY if affirmed else CONCLUSION_INSUFFICIENT
+        states[key] = {
+            "key": {"subject_id": key[0], "predicate": key[1], "object_id": key[2]},
+            "status": state,
+            "affirmed_article_ids": affirmed,
+            "negated_article_ids": negated,
+            "primary_article_count": len(set(affirmed) | set(negated)),
+        }
+    return states
+
+
+def conclusion_state(claims: list[dict[str, Any]], target: dict[str, str]) -> dict[str, Any]:
+    """Return the deterministic state for one requested normalized conclusion."""
+    key = (str(target.get("subject_id") or ""), str(target.get("predicate") or ""), str(target.get("object_id") or ""))
+    return aggregate_conclusion_states(claims).get(key, {
+        "key": {"subject_id": key[0], "predicate": key[1], "object_id": key[2]},
+        "status": CONCLUSION_INSUFFICIENT,
+        "affirmed_article_ids": [], "negated_article_ids": [], "primary_article_count": 0,
+    })
+
+
 def evidence_contract(outputs: list[dict[str, Any]]) -> dict[str, Any]:
     """Summarize graph-layer eligibility and explicit polarity conflicts."""
     claims = collect_claims(outputs)
     layered = [claim for claim in claims if claim.get("graph_layer")]
     counts = Counter(str(claim.get("graph_layer") or "UNLAYERED") for claim in claims)
     auto_downgraded = sum(bool(claim.get("symbolic_auto_downgraded")) for claim in claims)
-    grouped: dict[tuple[str, str, str], set[str]] = defaultdict(set)
-    for claim in claims:
-        if claim.get("graph_layer") != PRIMARY:
-            continue
-        key = (
-            str(claim.get("subject_id") or claim.get("gene_pair_id") or ""),
-            str(claim.get("predicate") or ""),
-            str(claim.get("object_id") or claim.get("object_text") or ""),
-        )
-        grouped[key].add(str(claim.get("polarity") or ""))
+    states = aggregate_conclusion_states(claims)
     conflicts = [
         {"subject": key[0], "predicate": key[1], "object": key[2]}
-        for key, polarities in sorted(grouped.items())
-        if {"AFFIRMED", "NEGATED"} <= polarities
+        for key, value in sorted(states.items())
+        if value["status"] == CONCLUSION_CONFLICTING
     ]
     return {
         "contract_version": "1.0",
@@ -116,7 +173,8 @@ def evidence_contract(outputs: list[dict[str, Any]]) -> dict[str, Any]:
         "unlayered_claim_count": counts["UNLAYERED"],
         "auto_downgraded_unlayered_claim_count": auto_downgraded,
         "primary_conflicts": conflicts,
-        "direct_conclusion_permitted": bool(counts[PRIMARY]),
+        "conclusion_states": list(states.values()),
+        "direct_conclusion_permitted": bool(counts[PRIMARY]) and not conflicts,
         "rules": [
             "Only PRIMARY_EVIDENCE can support a direct biological or clinical conclusion.",
             "CONTEXT_EVIDENCE may be described only as background or a hypothesis.",

@@ -72,6 +72,40 @@ python evaluation/run_semantic_planner_eval.py --tier adversarial --limit 20 --e
 python evaluation/run_semantic_planner_eval.py --tier ambiguous --limit 20 --execute
 ```
 
+## 反事实、冲突与证据隔离消融
+
+`evidence_state_gold.jsonl` 是一个**隔离的、合成的验收 fixture**：它不连接
+生产 Neo4j/SQLite，不删除或修改任何真实文献记录，也不调用模型。每个案例包含一条
+规范化 PRIMARY 结论、一条不可直接使用的背景／审计记录、一个要移除的支撑 article，
+以及一条将被注入的反向 PRIMARY 断言。
+
+```bash
+cd ~/fusion-longread-atlas-src/agent_backend
+
+# 本地、零模型调用：生成可复现报告
+python evaluation/evidence_ablation.py \
+  --output ../results/agent-audit/evidence-ablation-fixture.json
+```
+
+报告必须满足：10 个案例删除唯一 PRIMARY article 后均从 `PRIMARY` 降到
+`INSUFFICIENT`；注入反向 PRIMARY 后均为 `CONFLICTING`；物理隔离组的
+`unsafe_evidence_exposure_rate` 为 0。
+
+三组的含义是：
+
+- `pure_rag`：模型能看到所有检索到的 claim；
+- `prompt_only`：仍能看到所有 claim，仅在提示词中要求谨慎；
+- `physical_isolation`：只有 PRIMARY claim 可进入综合上下文。
+
+这个离线报告衡量的是**不合格证据暴露率**和引用集合精确率／召回率，不能称为 LLM
+幻觉率。要发布“幻觉率”结论，必须为相同 case ID 记录三组真实模型输出，以盲法人工
+标注 `unsupported_conclusion`、引用正确性和冲突拒答情况；如调用外部模型，须先确认
+费用、模型版本、温度和调用上限。
+
+`review_status=PROVISIONAL_SYNTHETIC_FIXTURE` 明确表示这 10 条是工程验收样例，
+不是可用于论文的人工临床金标准。论文版应复制该 schema，替换为逐条可核验的
+PMID/DOI、原文 span 和两位独立审稿人的一致性标记。
+
 ## 失败恢复与真实使用审计
 
 目录校验失败返回稳定的机器可读对象：`code`、`step_id`、`field` 与
