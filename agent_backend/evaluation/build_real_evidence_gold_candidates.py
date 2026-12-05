@@ -34,7 +34,7 @@ TARGETS: tuple[dict[str, Any], ...] = (
     {"key": "SS18SSX1", "fusion": "SS18|SSX1", "fusion_aliases": (r"SS18[-:|/]?SSX1",), "disease": "synovial sarcoma", "disease_aliases": (r"synovial sarcoma",)},
     {"key": "FGFR3TACC3", "fusion": "FGFR3|TACC3", "fusion_aliases": (r"FGFR3[-:|/]?TACC3",), "disease": "glioblastoma", "disease_aliases": (r"glioblastoma",)},
     {"key": "ASPSCR1TFE3", "fusion": "ASPSCR1|TFE3", "fusion_aliases": (r"ASPSCR1[-:|/]?TFE3", r"ASPL[-:|/]?TFE3"), "disease": "alveolar soft part sarcoma", "disease_aliases": (r"alveolar soft part sarcoma", r"\bASPS\b")},
-    {"key": "FUSDDIT3", "fusion": "FUS|DDIT3", "fusion_aliases": (r"FUS[-:|/]?DDIT3",), "disease": "myxoid liposarcoma", "disease_aliases": (r"myxoid liposarcoma",)},
+    {"key": "PMLRARA", "fusion": "PML|RARA", "fusion_aliases": (r"PML[-:|/]?(?:RARA|RARalpha)",), "disease": "acute promyelocytic leukemia", "disease_aliases": (r"acute promyelocytic leu[ck]emia", r"\bAPL\b")},
     {"key": "COL1A1PDGFB", "fusion": "COL1A1|PDGFB", "fusion_aliases": (r"COL1A1[-:|/]?PDGFB",), "disease": "dermatofibrosarcoma protuberans", "disease_aliases": (r"dermatofibrosarcoma protuberans", r"\bDFSP\b")},
     {"key": "MYBNFIB", "fusion": "MYB|NFIB", "fusion_aliases": (r"MYB[-:|/]?NFIB",), "disease": "adenoid cystic carcinoma", "disease_aliases": (r"adenoid cystic carcinoma",)},
 )
