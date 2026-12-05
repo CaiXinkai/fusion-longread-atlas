@@ -88,6 +88,10 @@ def main() -> int:
     ap.add_argument("--audit-output", type=Path, required=True)
     ap.add_argument("--report", type=Path, required=True)
     ap.add_argument("--context-ontology", type=Path, default=BIN.parent / "resources" / "context_ontology.tsv")
+    ap.add_argument(
+        "--entity-types", default="disease,pathway,drug",
+        help="Comma-separated context entity types to backfill (default: disease,pathway,drug).",
+    )
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--neo4j-uri", default=os.getenv("NEO4J_URI", "bolt://127.0.0.1:7687"))
     ap.add_argument("--neo4j-username", default=os.getenv("NEO4J_USERNAME", "neo4j"))
@@ -98,7 +102,14 @@ def main() -> int:
         raise SystemExit("NEO4J_PASSWORD is required (use the data API service environment; do not put it in shell history).")
     from neo4j import GraphDatabase
     fusion = args.fusion.replace("--", "|").replace("::", "|").upper()
-    terms = load_terms(args.context_ontology)
+    allowed_entity_types = {value.strip().casefold() for value in args.entity_types.split(",") if value.strip()}
+    valid_entity_types = {"disease", "pathway", "drug"}
+    unknown_entity_types = allowed_entity_types.difference(valid_entity_types)
+    if not allowed_entity_types or unknown_entity_types:
+        raise SystemExit(
+            "--entity-types must contain one or more of: disease,pathway,drug"
+        )
+    terms = [term for term in load_terms(args.context_ontology) if term.entity_type in allowed_entity_types]
     driver = GraphDatabase.driver(args.neo4j_uri, auth=(args.neo4j_username, args.neo4j_password))
     with driver.session(database=args.neo4j_database) as session:
         records = [item.data() for item in session.run(SOURCE_CLAIMS_QUERY, fusion=fusion)]
@@ -124,7 +135,7 @@ def main() -> int:
     driver.close()
     write_jsonl(args.audit_output, audit)
     report = {"generated_at": utc_now(), "fusion": fusion, "mode": "apply" if args.apply else "dry_run",
-              "source_claims": len(records), "context_claims": len(claims),
+              "entity_types": sorted(allowed_entity_types), "source_claims": len(records), "context_claims": len(claims),
               "accepted": sum(row["decision"] == "ACCEPT" for row in audit),
               "rejected": sum(row["decision"] == "REJECT" for row in audit), "audit": str(args.audit_output)}
     args.report.parent.mkdir(parents=True, exist_ok=True)
