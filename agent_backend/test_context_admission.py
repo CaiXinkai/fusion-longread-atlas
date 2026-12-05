@@ -63,6 +63,22 @@ class ContextAdmissionTests(unittest.TestCase):
         self.assertIn("lung adenocarcinoma", {x.term.label for x in accepted})
         self.assertIn("COMORBID_OR_HISTORY_CONTEXT", {x["reason_code"] for x in audit})
 
+    def test_reference_to_leukemia_analysis_is_not_an_eml4_alk_cancer_context(self):
+        sentence = (
+            "Detection of EML4-ALK and other ALK fusion genes in lung cancer: "
+            "a lesson from the leukemia fusion gene analysis."
+        )
+        accepted, audit = evaluate(sentence, "EML4-ALK")
+        self.assertIn("lung cancer", {item.term.label for item in accepted})
+        self.assertNotIn("leukemia", {item.term.label for item in accepted})
+        self.assertIn("REFERENCE_OR_COMPARISON_CONTEXT", {item["reason_code"] for item in audit})
+
+    def test_arms_method_is_not_alveolar_rhabdomyosarcoma(self):
+        sentence = "ARMS showed 27 cases with EML4-ALK fusion gene mutation."
+        accepted, audit = evaluate(sentence, "EML4-ALK")
+        self.assertFalse(any(item.term.label == "alveolar rhabdomyosarcoma" for item in accepted))
+        self.assertIn("AMBIGUOUS_DISEASE_ABBREVIATION", {item["reason_code"] for item in audit})
+
     def test_generic_unmapped_pathway_is_not_a_candidate(self):
         accepted, _ = evaluate("EML4-ALK activates a repair pathway.", "EML4-ALK")
         self.assertFalse(accepted)

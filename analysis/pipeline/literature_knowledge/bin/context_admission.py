@@ -22,6 +22,47 @@ GENE_NAME_DISEASE = re.compile(
     r"Ewing sarcoma breakpoint region\s*1|Friend leukemia (?:virus )?integration\s*1)\b", re.I
 )
 MISDIAGNOSIS = re.compile(r"\b(?:misdiagnos(?:ed|is)|differential diagnos(?:is|es)|mimic(?:s|ked)?)\b", re.I)
+# A disease may occur in the same sentence as a fusion while functioning only
+# as a comparator, historical reference or method analogy. Such mentions do
+# not establish a fusion--disease relation.
+REFERENCE_CONTEXT = re.compile(
+    r"\b(?:lesson\s+from|based\s+on|compared\s+with|comparison\s+(?:with|of)|"
+    r"analog(?:y|ous)|review\s+of|model(?:led)?\s+(?:after|on))\b", re.I
+)
+AMBIGUOUS_SHORT_DISEASE_ALIASES = {"RMS", "ARMS", "LUAD"}
+
+
+def _same_clause(sentence: str, left: int, right: int) -> bool:
+    """Require two spans to remain within one independent clause."""
+    start, end = sorted((left, right))
+    # Keep gene fusion separators (``::``) inside a clause; a lone colon is a
+    # discourse boundary that commonly introduces a comparison or example.
+    return not bool(re.search(r"(?<!:):(?!:)|[;.!?]", sentence[start:end]))
+
+
+def _reference_between(sentence: str, candidate: "Candidate", fusion_start: int, fusion_end: int) -> bool:
+    start = min(candidate.start, fusion_start)
+    end = max(candidate.end, fusion_end)
+    return bool(REFERENCE_CONTEXT.search(sentence[start:end]))
+
+
+def _direct_disease_relation(sentence: str, candidate: "Candidate", fusion_start: int, fusion_end: int) -> bool:
+    """Accept only a local linguistic link between a disease and fusion span."""
+    if not _same_clause(sentence, candidate.start, fusion_start):
+        return False
+    if candidate.start >= fusion_end:
+        between = sentence[fusion_end:candidate.start]
+        return bool(re.search(
+            r"\b(?:in|among|within|of|for|from|positive\s+(?:in|for)?|"
+            r"detected\s+in|identified\s+in|found\s+in|associated\s+with|"
+            r"defines?|characteri[sz]es?|drives?)\b", between, re.I
+        ))
+    between = sentence[candidate.end:fusion_start]
+    return bool(re.search(
+        r"\b(?:with|harbou?ring|carrying|containing|expressing|positive\s+for|"
+        r"characteri[sz]ed\s+by|defined\s+by|driven\s+by|associated\s+with|"
+        r"in\s+which|whose)\b", between, re.I
+    ))
 
 
 @dataclass(frozen=True)
@@ -100,7 +141,11 @@ def admit(sentence: str, fusion_start: int | None, fusion_end: int | None,
             # must reject lymphoma but retain the fusion-bearing lung tumour;
             # a history phrase before a disease is likewise not a fusion context.
             scoped = list(COMORBID.finditer(sentence))
-            if any(
+            if candidate.surface.upper() in AMBIGUOUS_SHORT_DISEASE_ALIASES:
+                reason = "AMBIGUOUS_DISEASE_ABBREVIATION"
+            elif _reference_between(sentence, candidate, fusion_start, fusion_end):
+                reason = "REFERENCE_OR_COMPARISON_CONTEXT"
+            elif any(
                 (m.start() >= candidate.end and "complicated" in m.group(0).casefold())
                 or (m.end() <= candidate.start and not "complicated" in m.group(0).casefold())
                 for m in scoped
@@ -108,6 +153,8 @@ def admit(sentence: str, fusion_start: int | None, fusion_end: int | None,
                 reason = "COMORBID_OR_HISTORY_CONTEXT"
             elif MISDIAGNOSIS.search(window):
                 reason = "MISDIAGNOSIS_OR_DIFFERENTIAL_CONTEXT"
+            elif not _direct_disease_relation(sentence, candidate, fusion_start, fusion_end):
+                reason = "NO_DIRECT_FUSION_DISEASE_RELATION"
         elif candidate.term.entity_type == "drug" and not re.search(r"\b(inhibit(?:ed|or|ion)?|target(?:ed|ing)?|treat(?:ed|ment)?|response|sensitive|resistan)\b", window, re.I):
             reason = "NO_THERAPEUTIC_RELATION"
         if reason:
