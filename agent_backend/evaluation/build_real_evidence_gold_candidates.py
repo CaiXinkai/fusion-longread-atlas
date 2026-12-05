@@ -28,15 +28,15 @@ REVIEW_STATUS = "MACHINE_PREANNOTATED_REQUIRES_HUMAN_SIGNOFF"
 # a disease or fusion is a controlled configuration change, not fuzzy matching.
 TARGETS: tuple[dict[str, Any], ...] = (
     {"key": "EML4ALK", "fusion": "EML4|ALK", "fusion_aliases": (r"EML4[-:|/]?ALK",), "disease": "non-small cell lung cancer", "disease_aliases": (r"non[- ]small[- ]cell lung cancer", r"\bNSCLC\b")},
-    {"key": "PAX3FOXO1", "fusion": "PAX3|FOXO1", "fusion_aliases": (r"PAX3[-:|/]?FOXO1",), "disease": "alveolar rhabdomyosarcoma", "disease_aliases": (r"alveolar rhabdomyosarcoma", r"\bARMS\b")},
-    {"key": "BCRABL1", "fusion": "BCR|ABL1", "fusion_aliases": (r"BCR[-:|/]?ABL1",), "disease": "chronic myeloid leukemia", "disease_aliases": (r"chronic myeloid leu[ck]emia", r"\bCML\b")},
     {"key": "TMPRSS2ERG", "fusion": "TMPRSS2|ERG", "fusion_aliases": (r"TMPRSS2[-:|/]?ERG",), "disease": "prostate cancer", "disease_aliases": (r"prostate cancer",)},
     {"key": "CRTC1MAML2", "fusion": "CRTC1|MAML2", "fusion_aliases": (r"CRTC1[-:|/]?MAML2",), "disease": "mucoepidermoid carcinoma", "disease_aliases": (r"mucoepidermoid carcinoma",)},
     {"key": "ETV6NTRK3", "fusion": "ETV6|NTRK3", "fusion_aliases": (r"ETV6[-:|/]?NTRK3",), "disease": "secretory carcinoma", "disease_aliases": (r"secretory carcinoma",)},
-    {"key": "KIAA1549BRAF", "fusion": "KIAA1549|BRAF", "fusion_aliases": (r"KIAA1549[-:|/]?BRAF",), "disease": "pilocytic astrocytoma", "disease_aliases": (r"pilocytic astrocytoma",)},
     {"key": "SS18SSX1", "fusion": "SS18|SSX1", "fusion_aliases": (r"SS18[-:|/]?SSX1",), "disease": "synovial sarcoma", "disease_aliases": (r"synovial sarcoma",)},
     {"key": "FGFR3TACC3", "fusion": "FGFR3|TACC3", "fusion_aliases": (r"FGFR3[-:|/]?TACC3",), "disease": "glioblastoma", "disease_aliases": (r"glioblastoma",)},
     {"key": "ASPSCR1TFE3", "fusion": "ASPSCR1|TFE3", "fusion_aliases": (r"ASPSCR1[-:|/]?TFE3", r"ASPL[-:|/]?TFE3"), "disease": "alveolar soft part sarcoma", "disease_aliases": (r"alveolar soft part sarcoma", r"\bASPS\b")},
+    {"key": "FUSDDIT3", "fusion": "FUS|DDIT3", "fusion_aliases": (r"FUS[-:|/]?DDIT3",), "disease": "myxoid liposarcoma", "disease_aliases": (r"myxoid liposarcoma",)},
+    {"key": "COL1A1PDGFB", "fusion": "COL1A1|PDGFB", "fusion_aliases": (r"COL1A1[-:|/]?PDGFB",), "disease": "dermatofibrosarcoma protuberans", "disease_aliases": (r"dermatofibrosarcoma protuberans", r"\bDFSP\b")},
+    {"key": "MYBNFIB", "fusion": "MYB|NFIB", "fusion_aliases": (r"MYB[-:|/]?NFIB",), "disease": "adenoid cystic carcinoma", "disease_aliases": (r"adenoid cystic carcinoma",)},
 )
 
 NEGATION = re.compile(r"\b(?:no|not|negative|absence|absent|excluded|without)\b", re.I)
