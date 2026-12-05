@@ -58,6 +58,12 @@ def _direct_disease_relation(sentence: str, candidate: "Candidate", fusion_start
             r"defines?|characteri[sz]es?|drives?)\b", between, re.I
         ))
     between = sentence[candidate.end:fusion_start]
+    # In a coordination such as "ALK-positive lymphoma and lung cancer with
+    # EML4-ALK", the postposed relation belongs to the final conjunct (lung
+    # cancer), not to lymphoma.  Never propagate a fusion relation across a
+    # coordinating boundary; this deliberately favors precision over recall.
+    if re.search(r"\b(?:and|or)\b", between, re.I):
+        return False
     return bool(re.search(
         r"\b(?:with|harbou?ring|carrying|containing|expressing|positive\s+for|"
         r"characteri[sz]ed\s+by|defined\s+by|driven\s+by|associated\s+with|"

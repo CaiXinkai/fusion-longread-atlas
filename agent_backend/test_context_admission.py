@@ -79,6 +79,17 @@ class ContextAdmissionTests(unittest.TestCase):
         self.assertFalse(any(item.term.label == "alveolar rhabdomyosarcoma" for item in accepted))
         self.assertIn("AMBIGUOUS_DISEASE_ABBREVIATION", {item["reason_code"] for item in audit})
 
+    def test_coordinate_disease_list_does_not_propagate_relation_to_earlier_conjunct(self):
+        sentence = (
+            "The fusion proteins from the ALK gene have been identified in "
+            "oncohaematology malignancies including ALK positive anaplastic "
+            "lymphoma large cell and non small cells lung cancer with EML4-ALK fusion gene."
+        )
+        accepted, audit = evaluate(sentence, "EML4-ALK")
+        self.assertIn("lung cancer", {item.term.label for item in accepted})
+        self.assertNotIn("lymphoma", {item.term.label for item in accepted})
+        self.assertIn("NO_DIRECT_FUSION_DISEASE_RELATION", {item["reason_code"] for item in audit})
+
     def test_generic_unmapped_pathway_is_not_a_candidate(self):
         accepted, _ = evaluate("EML4-ALK activates a repair pathway.", "EML4-ALK")
         self.assertFalse(accepted)
