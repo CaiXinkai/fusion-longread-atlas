@@ -32,7 +32,7 @@ python analysis/pipeline/mature_isoform/13_export_reconstructed_expression.py `
 - 表达热图：`docs/expression.html` 与基因组浏览器共用 14,392 个 `isoformId`；详情页链接使用当前代表记录的 `isoformId`。
 - 基因组浏览器：`docs/genome-browser.html`，从重构目录的实际条目数计算异构体总数，并按成员样本加载证据。
 - 引物工具与 BLAST：共用 14,392 个聚类及其代表样本序列。旧 `docs/data/sequence-tools/` 文件保留供历史追溯。
-- Agent SQLite：历史数据契约基于全局 HC 数据，SQLite 的切换还需核验证据关系与 API。
+- Agent SQLite：线上 `reconstructed-14392-v1` 保留对应的 14,392 个异构体和 16,158 个成员组合。发布库与本地 SQLite、语义缓存使用独立版本路径。历史证据保留其来源，过滤后的异构体目录不改变上游样本和鉴定统计。
 - 文献知识库：仅当同方向基因对在文献资源中有论文且在当前序列目录中也存在时，详情页提供相互链接。文献证据与长读长序列证据仍各自保留，不据此推断同一异构体有文献支持。
 - 首页样本数：154 癌样本、99 正常样本，来自 `docs/data/statistics.json` 的融合检出队列；16,158 仍是癌样本级有序列记录数。
 

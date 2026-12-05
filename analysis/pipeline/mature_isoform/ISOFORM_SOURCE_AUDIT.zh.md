@@ -9,6 +9,6 @@
 | 异构体表达 | `13_export_reconstructed_expression.py` → `data/reconstructed-expression.json` | 按 14,392 个 `isoformId` 重新聚合，保留 FFPM 定义与缺失分母规则。 |
 | 引物工具 | `docs/tools.js` → 重构聚类目录及样本重构分片 | 按聚类 ID、代表样本、序列 SHA256 联合定位输入，使用该样本的 junction offset。 |
 | 核酸 BLAST | `12_build_sequence_blast_db.py`、`agent_backend/blast_service.py` | 发布版 `reconstructed-14392-v1` 每个聚类收录一条代表序列，保留聚类 ID、样本 ID 与序列 ID。 |
-| Agent SQLite 数据契约 | `analysis/database/AGENT_DATA_CONTRACT.md` | 文档标明历史快照。实际部署数据库仍需单独检查，再验证外键、证据、查询视图与 API。 |
+| Agent SQLite 数据契约 | `analysis/database/AGENT_DATA_CONTRACT.md` | 数据契约注明历史快照。运行库已切换到 `reconstructed-14392-v1`，保留查询视图、代表序列和适用的关联证据。 |
 
 工作树整理以远端主线为准。含未提交文件、独有提交或忽略文件的目录原地保留。主页版本差异、文献导入顺序、Agent 语义规划器，以及 ORF 注释和审计的不同实现，在核实输入输出和调用方后再合并。
