@@ -10,10 +10,16 @@
     en: {'index.html':'Home','statistics.html':'Statistics','explorer.html':'Sequence search','literature.html':'Literature knowledge','expression.html':'Isoform expression','genome-browser.html':'Genome browser','tools.html':'Sequence tools⌄','agent.html':'Ask Agent'},
     zh: {'index.html':'首页','statistics.html':'统计','explorer.html':'序列检索','literature.html':'文献知识库','expression.html':'异构体表达','genome-browser.html':'基因组浏览器','tools.html':'序列工具⌄','agent.html':'智能问答'}
   };
+  // Curated display names only: original paper text is deliberately never
+  // machine-translated, whereas normalized context labels can be localized.
   const zhTerms = {
-    'lymphoma':'淋巴瘤','leukemia':'白血病','sarcoma':'肉瘤','melanoma':'黑色素瘤','renal cancer':'肾癌','lung cancer':'肺癌','lung adenocarcinoma':'肺腺癌','non-small cell lung cancer':'非小细胞肺癌','colorectal cancer':'结直肠癌','colon cancer':'结肠癌','breast cancer':'乳腺癌','prostate cancer':'前列腺癌','thyroid cancer':'甲状腺癌','cervical cancer':'宫颈癌','head and neck cancer':'头颈部癌','schwannoma':'神经鞘瘤','small intestinal adenocarcinoma':'小肠腺癌','liver cancer':'肝癌','biliary tract cancer':'胆道癌','pancreatic carcinoma':'胰腺癌','cholangiocarcinoma':'胆管癌','chemotherapy':'化疗','radiotherapy':'放疗','crizotinib':'克唑替尼','alectinib':'阿来替尼'
+    'chronic myeloid leukemia':'慢性髓系白血病','leukemia':'白血病','lymphoma':'淋巴瘤',
+    'ewing sarcoma':'尤文肉瘤','rhabdomyosarcoma':'横纹肌肉瘤','alveolar rhabdomyosarcoma':'腺泡状横纹肌肉瘤','sarcoma':'肉瘤','melanoma':'黑色素瘤',
+    'lung cancer':'肺癌','lung adenocarcinoma':'肺腺癌','non-small cell lung cancer':'非小细胞肺癌','colorectal cancer':'结直肠癌','colon cancer':'结肠癌','breast cancer':'乳腺癌','prostate cancer':'前列腺癌','thyroid cancer':'甲状腺癌','cervical cancer':'宫颈癌','head and neck cancer':'头颈部癌','renal cancer':'肾癌','gastric cancer':'胃癌','gastric':'胃部肿瘤','cervical pnet':'宫颈原始神经外胚层肿瘤',
+    'schwannoma':'神经鞘瘤','small intestinal adenocarcinoma':'小肠腺癌','liver cancer':'肝癌','biliary tract cancer':'胆道癌','pancreatic carcinoma':'胰腺癌','cholangiocarcinoma':'胆管癌',
+    'chemotherapy':'化疗','radiotherapy':'放疗','crizotinib':'克唑替尼','alectinib':'阿来替尼','ceritinib':'色瑞替尼','brigatinib':'布加替尼','lorlatinib':'劳拉替尼','imatinib':'伊马替尼','nilotinib':'尼洛替尼','dasatinib':'达沙替尼','osimertinib':'奥希替尼','gefitinib':'吉非替尼','erlotinib':'厄洛替尼','pembrolizumab':'帕博利珠单抗'
   };
-  const zhPathways = {'ras/mapk signaling pathway':'RAS/MAPK 信号通路','mapk pathway':'MAPK 通路','jak-stat signaling pathway':'JAK-STAT 信号通路','wnt/β-catenin pathway':'Wnt/β-连环蛋白通路','alk signaling pathway':'ALK 信号通路','met signaling pathway':'MET 信号通路','pi3k/akt signaling pathway':'PI3K/AKT 信号通路','egfr signaling pathway':'EGFR 信号通路'};
+  const zhPathways = {'ras/mapk signaling pathway':'RAS/MAPK 信号通路','mapk pathway':'MAPK 通路','jak-stat signaling pathway':'JAK-STAT 信号通路','wnt/β-catenin pathway':'Wnt/β-连环蛋白通路','alk signaling pathway':'ALK 信号通路','met signaling pathway':'MET 信号通路','pi3k/akt signaling pathway':'PI3K/AKT 信号通路','egfr signaling pathway':'EGFR 信号通路','rhoa-mkl1-srf signaling pathway':'RhoA-MKL1-SRF 信号通路'};
   const zhDirections = {activated:'激活',inhibited:'抑制','regulation direction unclear':'调控方向不明'};
   const t = (key) => text[state.lang][key] || key;
   function localized(value, kind = 'term') {
@@ -37,6 +43,11 @@
     document.querySelectorAll('.topbar nav > a, .topbar nav .nav-tools > a').forEach((link) => { const label=navText[state.lang][link.getAttribute('href')]; if(label) link.textContent=label; });
     $('literatureEyebrow').textContent=t('eyebrow'); $('literatureTitle').textContent=t('title'); $('literatureLead').textContent=t('lead'); $('literatureBoundary').textContent=t('boundary');
     $('labelFusion').textContent=t('fusion'); $('labelCancer').textContent=t('cancer'); $('labelPathway').textContent=t('pathway'); $('labelDrug').textContent=t('drug'); $('literatureSearchButton').textContent=t('search'); $('literatureResultsTitle').textContent=t('results'); $('literaturePrev').textContent=t('previous'); $('literatureNext').textContent=t('next');
+    $('literatureQuery').placeholder=state.lang==='zh'?'例如 EML4--ALK':'e.g. EML4--ALK';
+    $('literatureCancer').placeholder=state.lang==='zh'?'例如 肺癌':'e.g. lung';
+    $('literaturePathway').placeholder=state.lang==='zh'?'例如 ALK 信号通路':'e.g. ALK signaling';
+    $('literatureDrug').placeholder=state.lang==='zh'?'例如 克唑替尼':'e.g. crizotinib';
+    document.title=state.lang==='zh'?'文献知识库 · FileDB':'Literature knowledge · FileDB';
   }
   function renderPagination() { const pages=Math.max(1,Math.ceil(state.total/state.pageSize)); $('literatureResultCount').textContent=`${state.total} ${t('results').toLowerCase()}`; $('literaturePage').textContent=`${t('page')} ${state.page} ${t('of')} ${pages}`; $('literaturePrev').disabled=state.page<=1; $('literatureNext').disabled=state.page>=pages; }
   function renderRows(rows) {
