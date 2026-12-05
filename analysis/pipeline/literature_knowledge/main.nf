@@ -85,6 +85,26 @@ process ACQUIRE_OPEN_FULLTEXT {
     """
 }
 
+process VERIFY_DAILY_ARTICLE_IDENTITY {
+    publishDir params.outdir, mode: 'copy', overwrite: true
+
+    input:
+    path articles
+
+    output:
+    path 'verified_articles.jsonl', emit: articles
+    path 'article_identity_audit.jsonl', emit: audit
+
+    script:
+    def implementationHash = implementationFingerprint(['bin/verify_article_identity.py'])
+    """
+    # implementation-fingerprint: ${implementationHash}
+    python '${projectDir}/bin/verify_article_identity.py' \\
+      --articles '${articles}' --email '${params.email}' \\
+      --output verified_articles.jsonl --audit-output article_identity_audit.jsonl
+    """
+}
+
 process PARSE_DOCUMENTS {
     publishDir params.outdir, mode: 'copy', overwrite: true
 
@@ -319,9 +339,15 @@ workflow {
         throw new IllegalArgumentException("--claim_extractor must be 'rules' or 'neurosymbolic'")
     }
     DISCOVER_LITERATURE()
-    ACQUIRE_OPEN_FULLTEXT(DISCOVER_LITERATURE.out.articles)
+    def dailyMode = params.daily instanceof Boolean ? params.daily : params.daily.toString().toBoolean()
+    def articlesForPipeline = DISCOVER_LITERATURE.out.articles
+    if (dailyMode) {
+        VERIFY_DAILY_ARTICLE_IDENTITY(DISCOVER_LITERATURE.out.articles)
+        articlesForPipeline = VERIFY_DAILY_ARTICLE_IDENTITY.out.articles
+    }
+    ACQUIRE_OPEN_FULLTEXT(articlesForPipeline)
     PARSE_DOCUMENTS(
-        DISCOVER_LITERATURE.out.articles,
+        articlesForPipeline,
         ACQUIRE_OPEN_FULLTEXT.out.manifest,
         ACQUIRE_OPEN_FULLTEXT.out.documents
     )
@@ -351,7 +377,7 @@ workflow {
         claimsForBuild = VALIDATE_NEURAL_CLAIMS.out.claims
     }
     BUILD_KNOWLEDGE_BASE(
-        DISCOVER_LITERATURE.out.articles,
+        articlesForPipeline,
         DISCOVER_LITERATURE.out.events,
         ACQUIRE_OPEN_FULLTEXT.out.manifest,
         PARSE_DOCUMENTS.out.parsed,
