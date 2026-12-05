@@ -106,6 +106,29 @@ python evaluation/evidence_ablation.py \
 不是可用于论文的人工临床金标准。论文版应复制该 schema，替换为逐条可核验的
 PMID/DOI、原文 span 和两位独立审稿人的一致性标记。
 
+### 真实文献候选包（机器初标，不是人工金标准）
+
+`build_real_evidence_gold_candidates.py` 仅从 Neo4j 的 `PRIMARY_EVIDENCE` **只读**
+抽取候选。它要求同一证据句同时包含融合别名和预设疾病别名，并要求该精确结论只有
+一篇支撑文献，才适合做“撤去唯一支撑文献”的反事实测试。输出始终标记为
+`MACHINE_PREANNOTATED_REQUIRES_HUMAN_SIGNOFF`，会保留 PMID、DOI、标题、Claim ID、
+原句及机器风险标记；脚本不会写入生产图谱，也不会调用模型。
+
+```bash
+# 在服务器上使用运行中 data API 的同一 Neo4j 连接配置；不要把密码写进历史记录。
+cd ~/fusion-longread-atlas-src
+mkdir -p results/agent-audit
+# 按部署文档从 data API 进程环境读入 NEO4J_* 后执行：
+/home/cxk/fusion-agent-env/bin/python \
+  agent_backend/evaluation/build_real_evidence_gold_candidates.py \
+  --output results/agent-audit/real-evidence-candidates.jsonl \
+  --review-output results/agent-audit/real-evidence-candidates-review.md
+```
+
+只有两位独立复核者逐例确认“融合、疾病、关系同句直接成立且不是否定／比较／模型外推”后，
+才可把该行的 `review_status` 升级为人工金标准并用于论文级指标。未签核候选可用于
+开发期的流程测试，但不能声称为人工标注测试集。
+
 ## 失败恢复与真实使用审计
 
 目录校验失败返回稳定的机器可读对象：`code`、`step_id`、`field` 与
