@@ -24,6 +24,10 @@ class PubmedIdentityTests(unittest.TestCase):
         record = verify_candidate(self.candidate(doi=None), lambda _: {"pmid": "123", "doi": None, "title": "Fusion detection in lung cancer"})
         self.assertEqual(record["status"], "IDENTITY_CONFIRMED")
 
+    def test_punctuation_and_case_do_not_make_identical_titles_mismatch(self):
+        record = verify_candidate(self.candidate(), lambda _: {"pmid": "123", "doi": "10.old/example", "title": "Fusion detection: in lung cancer."})
+        self.assertEqual(record["status"], "IDENTITY_CONFIRMED")
+
 
 if __name__ == "__main__":
     unittest.main()

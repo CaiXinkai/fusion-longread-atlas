@@ -47,7 +47,11 @@ def fetch_pubmed_metadata(pmid: str, email: str, timeout: int = 30) -> dict[str,
     article = root.find(".//PubmedArticle")
     if article is None:
         raise ValueError(f"PMID {pmid} was not returned by PubMed")
-    title = "".join(article.findtext(".//ArticleTitle", default="").split())
+    # ArticleTitle frequently contains italic/sup/sub XML child nodes.  Using
+    # ``findtext`` silently drops their tails and truncates otherwise identical
+    # titles, so collect all text fragments before normalising whitespace.
+    title_node = article.find(".//ArticleTitle")
+    title = " ".join("".join(title_node.itertext()).split()) if title_node is not None else ""
     doi = None
     for node in article.findall(".//ArticleId"):
         if str(node.attrib.get("IdType", "")).lower() == "doi":
