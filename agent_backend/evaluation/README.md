@@ -129,6 +129,20 @@ mkdir -p results/agent-audit
 才可把该行的 `review_status` 升级为人工金标准并用于论文级指标。未签核候选可用于
 开发期的流程测试，但不能声称为人工标注测试集。
 
+候选进入复核前还必须通过 PMID、标题和 DOI 的身份一致性闸门。该脚本调用免费的
+PubMed E-utilities，不调用 LLM；仅当 PMID 标题与图谱标题一致时，才会把 PubMed DOI
+作为可自动修正的 DOI。标题不一致、未检索到 PMID 或网络失败一律不自动写回。
+
+```bash
+python agent_backend/evaluation/verify_pubmed_identity.py \
+  --candidates results/agent-audit/real-evidence-candidates-20261206.jsonl \
+  --email your-email@example.org \
+  --report results/agent-audit/real-evidence-candidates-identity.json
+```
+
+先检查报告；确认后才显式加入 `--apply-neo4j`，它只修正已通过标题核验的 `Article.doi`，
+不触及 Claim、融合—疾病关系或其他生产图谱属性。
+
 ## 失败恢复与真实使用审计
 
 目录校验失败返回稳定的机器可读对象：`code`、`step_id`、`field` 与
