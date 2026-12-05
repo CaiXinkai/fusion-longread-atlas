@@ -1,6 +1,6 @@
 # Fusion Atlas Agent 数据契约
 
-状态：第二阶段数据库基线  
+状态：历史第二阶段 SQLite 基线（21,708 全局 HC 条目）<br>
 日期：2026-10-29  
 适用数据库：SQLite schema 1.4.0；未来 PostgreSQL 只读语义层
 
@@ -32,7 +32,7 @@
 | isoform sequence coverage | 21,708 / 21,708 |
 | normal-state coverage | 21,708 / 21,708 |
 
-具体数字属于当前快照，运行时应由数据库报告或 API 返回，不应硬编码进 Agent 回答。
+上述数字只适用于此 SQLite 快照。当前基因组浏览器目录包含 14,392 个按 `isoformId` 归组的重构异构体，详见 [当前重构资源](../pipeline/mature_isoform/CURRENT_RESOURCE.zh.md)。运行时应由相应数据库或目录返回实际数量，并标明来源和统计口径。
 
 ## 2. 核心实体与稳定标识
 
