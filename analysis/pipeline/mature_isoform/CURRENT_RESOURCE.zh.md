@@ -29,7 +29,7 @@ python analysis/pipeline/mature_isoform/13_export_reconstructed_expression.py `
 ## 网站关联
 
 - 序列检索：`docs/explorer.html`，仅展示至少一条可重构序列的基因对。
-- 表达热图：`docs/expression.html` 和 `docs/data/reconstructed-expression.json`；与详情页使用同一断点/内部剪接链聚类键。
+- 表达热图：`docs/expression.html` 与基因组浏览器共用 14,392 个 `isoformId`；详情页链接使用当前代表记录的 `isoformId`。
 - 基因组浏览器：`docs/genome-browser.html`，从重构目录的实际条目数计算异构体总数，并按成员样本加载证据。
 - 引物工具与 BLAST：共用 14,392 个聚类及其代表样本序列。旧 `docs/data/sequence-tools/` 文件保留供历史追溯。
 - Agent SQLite：历史数据契约基于全局 HC 数据，SQLite 的切换还需核验证据关系与 API。

@@ -34,11 +34,14 @@ def export(details_dir: Path, statistics_path: Path, output: Path):
             for row in records:
                 if row["sampleId"] not in samples:
                     raise ValueError(f"Missing cancer-sample metadata: {row['sampleId']}")
-                groups[pair_id][structure_key(row)].append(row)
+                if row.get("sequence"):
+                    groups[pair_id][row["isoformId"]].append(row)
+                else:
+                    continue
                 source_rows += 1
     if source_rows != 16158:
         raise ValueError(f"Expected 16158 sequence-supported calls; found {source_rows}")
-    result = {"definition": "modal-chain supporting reads per million mapped reads", "sourceCalls": source_rows,
+    result = {"definition": "modal-chain supporting reads per million mapped reads", "groupBy": "isoformId", "sourceCalls": source_rows,
               "sampleDenominatorSource": str(statistics_path).replace('\\', '/'), "pairs": {}}
     for pair_id, structures in sorted(groups.items()):
         exported = []
