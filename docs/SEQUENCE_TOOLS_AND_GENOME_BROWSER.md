@@ -29,7 +29,8 @@ BAM/CRAM 或经过发布校验的融合弧线轨道包。序列重建与 ORF 属
 
 ```bash
 python analysis/pipeline/core/12_build_sequence_blast_db.py \
-  --source docs/data/sequence-tools \
+  --source docs/data/sample-reconstructed-details \
+  --catalog docs/data/genome-browser/isoforms.json \
   --output /data4/cxk/PC-FRIA_database/releases/<release>/blast \
   --release-id <release>
 ```

@@ -90,6 +90,7 @@ def _parse_output(stdout: str, subjects: dict[str, dict]) -> list[dict]:
         meta = subjects.get(sid, {})
         hits.append({
             "subject_id": sid, "fusion": meta.get("fusion"), "pair_id": meta.get("pair_id"),
+            "sample_id": meta.get("sample_id"),
             "sequence_id": meta.get("sequence_id"),
             "identity": float(pident), "alignment_length": int(length),
             "query_coverage": float(qcov), "evalue": float(evalue), "bit_score": float(bitscore),
