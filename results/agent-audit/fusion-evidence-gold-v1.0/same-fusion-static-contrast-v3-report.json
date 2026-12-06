@@ -1,0 +1,33 @@
+{
+  "dataset": "same-fusion-static-contrast-v3",
+  "generated_at": "2026-12-06T10:10:52.710246+00:00",
+  "api_calls": 0,
+  "case_count": 5,
+  "independent_primary_clusters": 1,
+  "target_relation": "EML4-ALK -> non-small cell lung cancer",
+  "prompt_exposed_rejected_or_wrong_relation_snippets": 25,
+  "physical_isolation_exposed_rejected_or_wrong_relation_snippets": 0,
+  "model_input_fields": [
+    "title (if available)",
+    "pmid (if available)",
+    "raw text"
+  ],
+  "explicitly_hidden_from_model": [
+    "claim_id",
+    "subject_id",
+    "predicate",
+    "object_id",
+    "object_text",
+    "graph_layer",
+    "admission_decision",
+    "rejection_reason",
+    "ontology_id"
+  ],
+  "scope": "Static architectural exposure analysis only; no LLM calls were made.",
+  "interpretation": "This establishes that physical isolation eliminates unsafe snippet exposure in this fixture. It does not estimate hallucination/error rate or prove model superiority.",
+  "known_limits": [
+    "All five cases share one independently supported EML4-ALK primary source cluster.",
+    "Historical rejected snippets lack title/PMID in the frozen contrast artifact and are therefore represented by raw text only.",
+    "NPM1-ALK is an ALCL distractor, not a lung-cancer example."
+  ]
+}
