@@ -175,10 +175,15 @@ def main() -> int:
             if len(primary_articles) != 10:
                 raise RuntimeError("Primary articles are not independent.")
             cases: list[dict[str, Any]] = []
+            used_distractor_articles: set[str] = set()
             for primary in primaries:
                 query = primary["source"]["evidence_sentence"]
                 rows = retrieve(session, query, embed(args.embedding_url, args.embedding_model, query, 120), args.fetch_limit)
-                distractors = select_distractors(rows, primary["target"]["subject_id"], primary_articles)
+                distractors = select_distractors(
+                    rows, primary["target"]["subject_id"],
+                    primary_articles | used_distractor_articles,
+                )
+                used_distractor_articles.update(str(row["article_id"]) for row in distractors)
                 cases.append({
                     "case_id": "natural-rag-" + primary["id"].removeprefix("real-"),
                     "review_status": REVIEW_STATUS,
