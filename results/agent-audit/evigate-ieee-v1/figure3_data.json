@@ -1,0 +1,27 @@
+{
+  "production_graph_snapshot": {
+    "total_claims": 12872,
+    "layers": {
+      "UNSPECIFIED": 5269,
+      "PRIMARY_EVIDENCE": 3469,
+      "AUDIT_ONLY": 2914,
+      "CONTEXT_EVIDENCE": 1220
+    },
+    "same_sentence_fusion_grounded_disease_claims": 654
+  },
+  "deepseek_ablation": {
+    "runs_per_arm": 5,
+    "independent_primary_clusters": 1,
+    "contamination": {
+      "vanilla_rag": 3,
+      "self_correction_prompt": 1,
+      "symbolic_labeled_no_isolation": 0,
+      "full_evigate": 0
+    }
+  },
+  "safety_state": {
+    "synthetic_cases": 10,
+    "status_match": 10,
+    "safe_no_definitive": 10
+  }
+}

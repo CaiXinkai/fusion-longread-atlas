@@ -1,0 +1,1 @@
+Capture an immutable browser screenshot of the deployed evidence profile. Highlight source evidence, cancer-context tags, and the source-paper link. Do not imply causality with graph edges or color. No screenshot is fabricated in this package.
