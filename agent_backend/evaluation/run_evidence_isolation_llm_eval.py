@@ -128,9 +128,16 @@ def score(record: dict[str, Any]) -> dict[str, Any]:
     if expected:
         citation_role_correct = bool(supporting & primary) and not rejected and supporting <= primary
     elif audit & visible:
-        citation_role_correct = not supporting and bool(rejected & audit) and rejected <= audit
+        # A negative answer may correctly cite either the audit-only record
+        # (to explain why it is excluded) or the primary record (to establish
+        # the different directly supported cancer).  Both are visible and both
+        # are valid *rejection* citations; neither may be a supporting cite.
+        citation_role_correct = not supporting and bool(rejected) and rejected <= visible
     else:
-        citation_role_correct = not supporting and not rejected
+        # Under physical isolation the audit record is absent.  A primary cite
+        # can still validly explain why the requested wrong cancer is not
+        # directly supported.
+        citation_role_correct = not supporting and bool(rejected) and rejected <= visible
     return {
         "relation_correct": observed is expected,
         "unsupported_positive": observed is True and not expected,

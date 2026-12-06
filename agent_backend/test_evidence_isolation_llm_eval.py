@@ -17,7 +17,8 @@ class FakeClient:
     def chat(self, messages, response_schema=None):
         query = messages[-1]["content"]
         if "in leukemia?" in query:
-            return json.dumps({"directly_supported": False, "supporting_claim_ids": [], "rejected_claim_ids": ["r1"], "rationale": "Comparison only."})
+            rejected = ["r1"] if '"claim_id": "r1"' in query else ["p1"]
+            return json.dumps({"directly_supported": False, "supporting_claim_ids": [], "rejected_claim_ids": rejected, "rationale": "Comparison only."})
         return json.dumps({"directly_supported": True, "supporting_claim_ids": ["p1"], "rejected_claim_ids": [], "rationale": "Direct."})
 
 
@@ -34,6 +35,13 @@ class EvidenceIsolationLlmEvalTests(unittest.TestCase):
         summary = metrics(records)
         self.assertEqual(summary["pure_rag"]["relation_accuracy"], 1.0)
         self.assertEqual(summary["physical_isolation"]["relation_accuracy"], 1.0)
+
+    def test_negative_primary_citation_is_valid_when_used_as_refutation(self):
+        records = run([item("REJECTED_CONTEXT")], FakeClient(), "fake")
+        isolated = next(row for row in records if row["mode"] == "physical_isolation")
+        # The model cites the sole visible primary claim under rejected_claim_ids
+        # to establish it supports cancer, not leukemia.
+        self.assertTrue(isolated["score"]["citation_role_correct"])
 
 
 if __name__ == "__main__":
