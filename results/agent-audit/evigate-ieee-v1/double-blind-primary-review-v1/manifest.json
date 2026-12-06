@@ -1,0 +1,17 @@
+{
+  "version": "double-blind-primary-review-v1",
+  "case_count": 9,
+  "case_ids": [
+    "P01",
+    "P02",
+    "P03",
+    "P04",
+    "P05",
+    "P06",
+    "P07",
+    "P08",
+    "P09"
+  ],
+  "status": "READY_FOR_EXTERNAL_REVIEW",
+  "warning": "The coordinator-only mapping to frozen gold must remain hidden from reviewers."
+}
