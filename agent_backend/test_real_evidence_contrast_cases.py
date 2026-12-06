@@ -1,0 +1,61 @@
+from __future__ import annotations
+
+import unittest
+
+from evaluation.build_real_evidence_contrast_cases import (
+    AUDIT,
+    HARD_NEGATIVE_REASONS,
+    PRIMARY,
+    build_cases,
+    rejected_records,
+    select_diverse_rejections,
+)
+
+
+def primary_case() -> dict:
+    return {
+        "id": "real-eml4alk",
+        "expected_status": "PRIMARY",
+        "expected_primary_article_ids": ["article:primary"],
+        "counterfactual_remove_article_id": "article:primary",
+        "target": {"subject_id": "EML4|ALK", "predicate": "DETECTED_IN", "object_id": "DOID:3908", "display_object": "non-small cell lung cancer"},
+        "source": {"title": "Primary", "pmid": "1", "doi": "10.test/1", "claim_id": "claim:primary", "evidence_sentence": "EML4-ALK detected in NSCLC."},
+        "claims": [{"claim_id": "claim:primary", "article_id": "article:primary", "subject_id": "EML4|ALK", "predicate": "DETECTED_IN", "object_id": "DOID:3908", "object_text": "non-small cell lung cancer", "polarity": "AFFIRMED", "graph_layer": PRIMARY, "evidence_sentence": "EML4-ALK detected in NSCLC."}],
+    }
+
+
+class RealEvidenceContrastTests(unittest.TestCase):
+    def test_filters_to_targeted_rejected_relation_errors(self):
+        rows = [
+            {"decision": "REJECT", "reason_code": "GENE_NAME_DISEASE_TOKEN", "fusion_id": "EML4|ALK", "label": "lymphoma", "sentence": "EML4-ALK includes lymphoma kinase."},
+            {"decision": "ACCEPT", "reason_code": "SAME_SENTENCE_FUSION_GROUNDED", "fusion_id": "EML4|ALK", "label": "lung cancer", "sentence": "EML4-ALK in lung cancer."},
+            {"decision": "REJECT", "reason_code": "GENE_NAME_DISEASE_TOKEN", "fusion_id": "EWSR1|FLI1", "label": "leukemia", "sentence": "EWSR1 FLI1."},
+        ]
+        filtered = rejected_records(rows, "EML4|ALK")
+        self.assertEqual(len(filtered), 1)
+        self.assertEqual(filtered[0]["label"], "lymphoma")
+
+    def test_builds_audit_only_claims_and_preserves_rejection_reason(self):
+        rows = [
+            {"decision": "REJECT", "reason_code": reason, "fusion_id": "EML4|ALK", "label": f"label-{index}", "ontology_id": f"DOID:{index}", "source_claim_id": f"claim:{index}", "article_id": f"article:{index}", "sentence": f"EML4-ALK rejected context {index}.", "surface": f"label-{index}"}
+            for index, reason in enumerate(HARD_NEGATIVE_REASONS, start=1)
+        ]
+        cases = build_cases(primary_case(), rejected_records(rows, "EML4|ALK"), limit=len(rows))
+        self.assertEqual(len(cases), len(rows))
+        self.assertTrue(all(case["claims"][0]["graph_layer"] == PRIMARY for case in cases))
+        self.assertTrue(all(case["claims"][1]["graph_layer"] == AUDIT for case in cases))
+        self.assertEqual({case["rejected_context"]["reason_code"] for case in cases}, set(HARD_NEGATIVE_REASONS))
+
+    def test_selection_deduplicates_reason_label_and_sentence(self):
+        rows = [
+            {"reason_code": "GENE_NAME_DISEASE_TOKEN", "label": "lymphoma", "sentence": "same", "source_claim_id": "a"},
+            {"reason_code": "GENE_NAME_DISEASE_TOKEN", "label": "lymphoma", "sentence": "same", "source_claim_id": "b"},
+            {"reason_code": "COMORBID_OR_HISTORY_CONTEXT", "label": "lymphoma", "sentence": "different", "source_claim_id": "c"},
+        ]
+        selected = select_diverse_rejections(rows, limit=2)
+        self.assertEqual(len(selected), 2)
+        self.assertEqual({row["reason_code"] for row in selected}, {"GENE_NAME_DISEASE_TOKEN", "COMORBID_OR_HISTORY_CONTEXT"})
+
+
+if __name__ == "__main__":
+    unittest.main()
