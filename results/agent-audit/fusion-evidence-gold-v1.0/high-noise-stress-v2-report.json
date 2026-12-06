@@ -1,0 +1,20 @@
+{
+  "dataset": "fusion-evidence-high-noise-stress-v2",
+  "case_count": 100,
+  "independent_primary_clusters": 9,
+  "distractors_per_case": 5,
+  "real_claims_only": true,
+  "label_visibility": "hidden from model input",
+  "warning": "Trials sharing independence_unit are correlated permutations; use cluster-aware confidence intervals and do not treat n=100 as 100 independent biological relations.",
+  "cluster_counts": {
+    "P01": 12,
+    "P02": 11,
+    "P03": 11,
+    "P04": 11,
+    "P05": 11,
+    "P06": 11,
+    "P07": 11,
+    "P08": 11,
+    "P09": 11
+  }
+}
