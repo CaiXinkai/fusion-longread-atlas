@@ -1,0 +1,10 @@
+{
+  "n_cases": 9,
+  "observed_agreement": 1.0,
+  "cohens_kappa": 1.0,
+  "label_distribution": {
+    "INSUFFICIENT": 7,
+    "CONFLICTING": 2
+  },
+  "interpretation": "Perfect agreement on the supplied synthetic state stimuli. This measures reviewer agreement on fixture taxonomy, not real-world prevalence."
+}

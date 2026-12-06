@@ -1,0 +1,19 @@
+{
+  "version": "fusion-evidence-gold-v1.1",
+  "total_records": 18,
+  "real_primary_records": 9,
+  "synthetic_state_records": 9,
+  "status_distribution": {
+    "CONFLICTING": 2,
+    "DIRECT": 9,
+    "INSUFFICIENT": 7
+  },
+  "dual_review_observed_agreement": 1.0,
+  "dual_review_cohens_kappa": 1.0,
+  "scope": "Synthetic state fixtures are for taxonomy/safety evaluation only and must never be ingested as biomedical evidence.",
+  "limitations": [
+    "The 9 DIRECT records validate primary evidence anchors, not a high-noise retrieval set.",
+    "Synthetic fixtures do not establish real-world prevalence.",
+    "A future independent high-noise set requires reviewer-approved natural distractor passages."
+  ]
+}

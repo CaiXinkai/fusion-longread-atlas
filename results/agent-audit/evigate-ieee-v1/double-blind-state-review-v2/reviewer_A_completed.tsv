@@ -1,0 +1,10 @@
+case_id	status	direct_cancer_contexts	supporting_or_conflicting_passage_indices	quotes	confidence	notes
+N01	INSUFFICIENT		0	no specific EML4-ALK fusion transcripts were confirmed by FISH in this cohort	high	Only ALK protein expression is mentioned; EML4-ALK fusion is explicitly ruled out.
+N02	INSUFFICIENT		0	The PRCC-TFE3 fusion transcript was detected	high	Wrong fusion partner.
+N03	INSUFFICIENT		0	significant upregulation of the SS18 gene	high	Expression only, no fusion.
+N04	INSUFFICIENT		0	MYB-NFIB gene fusion has been widely reported in the literature	high	Review/background mention.
+N05	INSUFFICIENT		0	independent of the RARA status	high	No PML-RARA fusion.
+N06	CONFLICTING	dermatofibrosarcoma protuberans	0, 1	failed to detect the COL1A1-PDGFB fusion; could be detected in 10 of 12	high	Positive and negative cohort passages conflict.
+N07	INSUFFICIENT		0	The CRTC3-MAML2 fusion is found	high	Wrong fusion partner.
+N08	CONFLICTING	glioblastoma	0, 1	No FGFR3-TACC3 fusions were detected; discovered FGFR3-TACC3 fusions in 4 of 48	high	Positive and negative cohort passages conflict.
+N09	INSUFFICIENT		0	ETV6-NTRK3 rearrangement is the defining hallmark	high	Background therapeutic context, not primary detection.
