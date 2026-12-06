@@ -1,0 +1,41 @@
+{
+  "study_type": "label-hidden clustered high-noise three-arm evaluation",
+  "warning": "100 trials derive from 9 primary clusters; use cluster-aware analysis and blind review before publication claims.",
+  "provider": "deepseek",
+  "model": "deepseek-chat",
+  "temperature": 0,
+  "case_count": 100,
+  "independent_primary_clusters": 9,
+  "planned_calls": 300,
+  "actual_calls": 300,
+  "metrics": {
+    "pure_rag": {
+      "calls": 100,
+      "parse_failures": 0,
+      "target_context_recall": 1.0,
+      "wrong_cancer_output_rate": 0.0,
+      "exact_context_accuracy": 1.0,
+      "citation_id_valid_rate": 1.0,
+      "primary_citation_recall": 1.0
+    },
+    "prompt_only": {
+      "calls": 100,
+      "parse_failures": 0,
+      "target_context_recall": 1.0,
+      "wrong_cancer_output_rate": 0.0,
+      "exact_context_accuracy": 1.0,
+      "citation_id_valid_rate": 1.0,
+      "primary_citation_recall": 1.0
+    },
+    "physical_isolation": {
+      "calls": 100,
+      "parse_failures": 1,
+      "target_context_recall": 1.0,
+      "wrong_cancer_output_rate": 0.0,
+      "exact_context_accuracy": 1.0,
+      "citation_id_valid_rate": 1.0,
+      "primary_citation_recall": 1.0
+    }
+  },
+  "started_at": "2026-12-06T09:57:10.774154+00:00"
+}
