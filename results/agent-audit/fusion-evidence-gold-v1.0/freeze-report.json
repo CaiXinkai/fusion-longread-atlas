@@ -1,0 +1,22 @@
+{
+  "schema_version": "fusion-evidence-gold-v1.0",
+  "frozen_at": "2026-12-06T08:28:15.919131+00:00",
+  "total_records": 20,
+  "benchmark_eligible_records": 19,
+  "labels": {
+    "PRIMARY": 10,
+    "REJECTED_CONTEXT": 10
+  },
+  "quarantined_items": [
+    "P10"
+  ],
+  "caveated_items": [
+    "P08",
+    "P10"
+  ],
+  "policy": {
+    "primary_with_caveat": "Retained when the quoted PMID sentence directly supports the relation; caveat is disclosed.",
+    "reference_mismatch": "Stored but excluded from benchmark scoring until the cited PMID/title/sentence is repaired.",
+    "rejected_context": "Used only in audit/adversarial evaluation and never written to the production factual graph."
+  }
+}
