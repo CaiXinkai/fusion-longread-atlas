@@ -113,6 +113,11 @@ def rejected_records(rows: Iterable[dict[str, Any]], fusion: str) -> list[dict[s
         sentence = str(row.get("sentence") or "").strip()
         if not label or not sentence:
             continue
+        # ARMS is a PCR method in this audit corpus, whereas RMS may really
+        # mean rhabdomyosarcoma.  Keep only the literal assay abbreviation;
+        # never auto-label a tumour-context sentence as an LLM hard negative.
+        if row.get("reason_code") == "AMBIGUOUS_DISEASE_ABBREVIATION" and str(row.get("surface") or "").upper() != "ARMS":
+            continue
         filtered.append(row)
     return filtered
 

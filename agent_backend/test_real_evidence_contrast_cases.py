@@ -49,9 +49,18 @@ class RealEvidenceContrastTests(unittest.TestCase):
         self.assertEqual(len(filtered), 1)
         self.assertEqual(filtered[0]["reason_code"], "REFERENCE_OR_COMPARISON_CONTEXT")
 
+    def test_ambiguous_abbreviation_requires_the_arms_assay_surface(self):
+        rows = [
+            {"decision": "REJECT", "reason_code": "AMBIGUOUS_DISEASE_ABBREVIATION", "fusion_id": "EML4|ALK", "label": "alveolar rhabdomyosarcoma", "surface": "ARMS", "sentence": "EML4-ALK was tested by ARMS."},
+            {"decision": "REJECT", "reason_code": "AMBIGUOUS_DISEASE_ABBREVIATION", "fusion_id": "EML4|ALK", "label": "rhabdomyosarcoma", "surface": "RMS", "sentence": "EML4-ALK was identified in embryonal RMS."},
+        ]
+        filtered = rejected_records(rows, "EML4|ALK")
+        self.assertEqual(len(filtered), 1)
+        self.assertEqual(filtered[0]["surface"], "ARMS")
+
     def test_builds_audit_only_claims_and_preserves_rejection_reason(self):
         rows = [
-            {"decision": "REJECT", "reason_code": reason, "fusion_id": "EML4|ALK", "label": f"label-{index}", "ontology_id": f"DOID:{index}", "source_claim_id": f"claim:{index}", "article_id": f"article:{index}", "sentence": f"EML4-ALK rejected context {index}.", "surface": f"label-{index}"}
+            {"decision": "REJECT", "reason_code": reason, "fusion_id": "EML4|ALK", "label": f"label-{index}", "ontology_id": f"DOID:{index}", "source_claim_id": f"claim:{index}", "article_id": f"article:{index}", "sentence": f"EML4-ALK rejected context {index}.", "surface": "ARMS" if reason == "AMBIGUOUS_DISEASE_ABBREVIATION" else f"label-{index}"}
             for index, reason in enumerate(LLM_ELIGIBLE_REJECTION_REASONS, start=1)
         ]
         cases = build_cases(primary_case(), rejected_records(rows, "EML4|ALK"), limit=len(rows))
