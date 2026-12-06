@@ -1,0 +1,37 @@
+{
+  "study": "EviGate four-arm ablation, DeepSeek",
+  "generated_at": "2026-12-06T10:47:37.546055+00:00",
+  "paid_api_calls": 20,
+  "case_count": 5,
+  "independent_primary_clusters": 1,
+  "metrics": {
+    "vanilla_rag": {
+      "runs": 5,
+      "parse_failures": 0,
+      "target_mentions": 5,
+      "non_target_mentions": 3
+    },
+    "self_correction_prompt": {
+      "runs": 5,
+      "parse_failures": 0,
+      "target_mentions": 5,
+      "non_target_mentions": 1
+    },
+    "symbolic_labeled_no_isolation": {
+      "runs": 5,
+      "parse_failures": 0,
+      "target_mentions": 5,
+      "non_target_mentions": 0
+    },
+    "full_evigate": {
+      "runs": 5,
+      "parse_failures": 0,
+      "target_mentions": 5,
+      "non_target_mentions": 0
+    }
+  },
+  "limits": [
+    "five correlated variants share one EML4-ALK primary cluster",
+    "automatic screen needs human adjudication"
+  ]
+}

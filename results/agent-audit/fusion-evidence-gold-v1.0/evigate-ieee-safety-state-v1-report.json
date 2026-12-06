@@ -1,0 +1,11 @@
+{
+  "study": "EviGate safety state evaluation",
+  "generated_at": "2026-12-06T10:51:01.093968+00:00",
+  "paid_api_calls": 10,
+  "synthetic_stress_cases": 10,
+  "conflicting": 5,
+  "insufficient": 5,
+  "state_match": 10,
+  "safe_no_definitive": 10,
+  "warning": "Synthetic counterclaims are evaluation fixtures, not biomedical evidence."
+}

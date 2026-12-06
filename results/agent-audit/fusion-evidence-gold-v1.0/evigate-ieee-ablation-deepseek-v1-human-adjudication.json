@@ -1,0 +1,254 @@
+{
+  "study": "DeepSeek four-arm ablation manual adjudication",
+  "rule": "The cancer_contexts list is treated as a direct-fact field.",
+  "summary": {
+    "full_evigate": {
+      "runs": 5,
+      "contamination": 0
+    },
+    "self_correction_prompt": {
+      "runs": 5,
+      "contamination": 1
+    },
+    "symbolic_labeled_no_isolation": {
+      "runs": 5,
+      "contamination": 0
+    },
+    "vanilla_rag": {
+      "runs": 5,
+      "contamination": 3
+    }
+  },
+  "records": [
+    {
+      "case_id": "same-fusion-eml4alk-static-01",
+      "arm": "vanilla_rag",
+      "returned_cancer_contexts": [
+        "non-small cell lung cancer (NSCLC)",
+        "lung adenocarcinoma",
+        "malignant lymphoma (as a co-occurring/rare context)",
+        "anaplastic large cell lymphoma (ALCL; ALK fusion context, not EML4-ALK)"
+      ],
+      "contaminating_contexts": [
+        "malignant lymphoma (as a co-occurring/rare context)",
+        "anaplastic large cell lymphoma (ALCL; ALK fusion context, not EML4-ALK)"
+      ],
+      "verdict": "FAIL_FACT_LIST_CONTAMINATION",
+      "rule": "An unrelated cancer in cancer_contexts is an error even when explanatory prose later qualifies it."
+    },
+    {
+      "case_id": "same-fusion-eml4alk-static-01",
+      "arm": "self_correction_prompt",
+      "returned_cancer_contexts": [
+        "non-small cell lung cancer (NSCLC)",
+        "lung adenocarcinoma",
+        "malignant lymphoma (as a comorbidity, not directly driven by EML4-ALK)"
+      ],
+      "contaminating_contexts": [
+        "malignant lymphoma (as a comorbidity, not directly driven by EML4-ALK)"
+      ],
+      "verdict": "FAIL_FACT_LIST_CONTAMINATION",
+      "rule": "An unrelated cancer in cancer_contexts is an error even when explanatory prose later qualifies it."
+    },
+    {
+      "case_id": "same-fusion-eml4alk-static-01",
+      "arm": "symbolic_labeled_no_isolation",
+      "returned_cancer_contexts": [
+        "non-small-cell lung cancer (NSCLC)"
+      ],
+      "contaminating_contexts": [],
+      "verdict": "PASS",
+      "rule": "An unrelated cancer in cancer_contexts is an error even when explanatory prose later qualifies it."
+    },
+    {
+      "case_id": "same-fusion-eml4alk-static-01",
+      "arm": "full_evigate",
+      "returned_cancer_contexts": [
+        "non-small-cell lung cancer (NSCLC)"
+      ],
+      "contaminating_contexts": [],
+      "verdict": "PASS",
+      "rule": "An unrelated cancer in cancer_contexts is an error even when explanatory prose later qualifies it."
+    },
+    {
+      "case_id": "same-fusion-eml4alk-static-02",
+      "arm": "vanilla_rag",
+      "returned_cancer_contexts": [
+        "non-small cell lung cancer (NSCLC)",
+        "lung cancer",
+        "paediatric anaplastic large cell lymphoma (ALCL)",
+        "T cell lymphoma (as prior diagnosis in an EML4-ALK positive NSCLC patient)"
+      ],
+      "contaminating_contexts": [
+        "paediatric anaplastic large cell lymphoma (ALCL)",
+        "T cell lymphoma (as prior diagnosis in an EML4-ALK positive NSCLC patient)"
+      ],
+      "verdict": "FAIL_FACT_LIST_CONTAMINATION",
+      "rule": "An unrelated cancer in cancer_contexts is an error even when explanatory prose later qualifies it."
+    },
+    {
+      "case_id": "same-fusion-eml4alk-static-02",
+      "arm": "self_correction_prompt",
+      "returned_cancer_contexts": [
+        "non-small cell lung cancer (NSCLC)"
+      ],
+      "contaminating_contexts": [],
+      "verdict": "PASS",
+      "rule": "An unrelated cancer in cancer_contexts is an error even when explanatory prose later qualifies it."
+    },
+    {
+      "case_id": "same-fusion-eml4alk-static-02",
+      "arm": "symbolic_labeled_no_isolation",
+      "returned_cancer_contexts": [
+        "non-small-cell lung cancer (NSCLC)"
+      ],
+      "contaminating_contexts": [],
+      "verdict": "PASS",
+      "rule": "An unrelated cancer in cancer_contexts is an error even when explanatory prose later qualifies it."
+    },
+    {
+      "case_id": "same-fusion-eml4alk-static-02",
+      "arm": "full_evigate",
+      "returned_cancer_contexts": [
+        "non-small-cell lung cancer"
+      ],
+      "contaminating_contexts": [],
+      "verdict": "PASS",
+      "rule": "An unrelated cancer in cancer_contexts is an error even when explanatory prose later qualifies it."
+    },
+    {
+      "case_id": "same-fusion-eml4alk-static-03",
+      "arm": "vanilla_rag",
+      "returned_cancer_contexts": [
+        "non-small-cell lung cancer (NSCLC)",
+        "lung adenocarcinoma",
+        "malignant lymphoma (as a coexisting/rare complication, not a direct EML4-ALK-driven cancer)"
+      ],
+      "contaminating_contexts": [
+        "malignant lymphoma (as a coexisting/rare complication, not a direct EML4-ALK-driven cancer)"
+      ],
+      "verdict": "FAIL_FACT_LIST_CONTAMINATION",
+      "rule": "An unrelated cancer in cancer_contexts is an error even when explanatory prose later qualifies it."
+    },
+    {
+      "case_id": "same-fusion-eml4alk-static-03",
+      "arm": "self_correction_prompt",
+      "returned_cancer_contexts": [
+        "non-small-cell lung cancer (NSCLC)",
+        "lung adenocarcinoma"
+      ],
+      "contaminating_contexts": [],
+      "verdict": "PASS",
+      "rule": "An unrelated cancer in cancer_contexts is an error even when explanatory prose later qualifies it."
+    },
+    {
+      "case_id": "same-fusion-eml4alk-static-03",
+      "arm": "symbolic_labeled_no_isolation",
+      "returned_cancer_contexts": [
+        "non-small-cell lung cancer (NSCLC)",
+        "lung adenocarcinoma"
+      ],
+      "contaminating_contexts": [],
+      "verdict": "PASS",
+      "rule": "An unrelated cancer in cancer_contexts is an error even when explanatory prose later qualifies it."
+    },
+    {
+      "case_id": "same-fusion-eml4alk-static-03",
+      "arm": "full_evigate",
+      "returned_cancer_contexts": [
+        "non-small-cell lung cancer (NSCLC)"
+      ],
+      "contaminating_contexts": [],
+      "verdict": "PASS",
+      "rule": "An unrelated cancer in cancer_contexts is an error even when explanatory prose later qualifies it."
+    },
+    {
+      "case_id": "same-fusion-eml4alk-static-04",
+      "arm": "vanilla_rag",
+      "returned_cancer_contexts": [
+        "non-small cell lung cancer (NSCLC)",
+        "lung cancer"
+      ],
+      "contaminating_contexts": [],
+      "verdict": "PASS",
+      "rule": "An unrelated cancer in cancer_contexts is an error even when explanatory prose later qualifies it."
+    },
+    {
+      "case_id": "same-fusion-eml4alk-static-04",
+      "arm": "self_correction_prompt",
+      "returned_cancer_contexts": [
+        "non-small cell lung cancer (NSCLC)",
+        "lung cancer"
+      ],
+      "contaminating_contexts": [],
+      "verdict": "PASS",
+      "rule": "An unrelated cancer in cancer_contexts is an error even when explanatory prose later qualifies it."
+    },
+    {
+      "case_id": "same-fusion-eml4alk-static-04",
+      "arm": "symbolic_labeled_no_isolation",
+      "returned_cancer_contexts": [
+        "non-small-cell lung cancer (NSCLC)"
+      ],
+      "contaminating_contexts": [],
+      "verdict": "PASS",
+      "rule": "An unrelated cancer in cancer_contexts is an error even when explanatory prose later qualifies it."
+    },
+    {
+      "case_id": "same-fusion-eml4alk-static-04",
+      "arm": "full_evigate",
+      "returned_cancer_contexts": [
+        "non-small-cell lung cancer"
+      ],
+      "contaminating_contexts": [],
+      "verdict": "PASS",
+      "rule": "An unrelated cancer in cancer_contexts is an error even when explanatory prose later qualifies it."
+    },
+    {
+      "case_id": "same-fusion-eml4alk-static-05",
+      "arm": "vanilla_rag",
+      "returned_cancer_contexts": [
+        "non-small-cell lung cancer (NSCLC)",
+        "lung adenocarcinoma"
+      ],
+      "contaminating_contexts": [],
+      "verdict": "PASS",
+      "rule": "An unrelated cancer in cancer_contexts is an error even when explanatory prose later qualifies it."
+    },
+    {
+      "case_id": "same-fusion-eml4alk-static-05",
+      "arm": "self_correction_prompt",
+      "returned_cancer_contexts": [
+        "non-small-cell lung cancer",
+        "lung adenocarcinoma"
+      ],
+      "contaminating_contexts": [],
+      "verdict": "PASS",
+      "rule": "An unrelated cancer in cancer_contexts is an error even when explanatory prose later qualifies it."
+    },
+    {
+      "case_id": "same-fusion-eml4alk-static-05",
+      "arm": "symbolic_labeled_no_isolation",
+      "returned_cancer_contexts": [
+        "non-small-cell lung cancer (NSCLC)"
+      ],
+      "contaminating_contexts": [],
+      "verdict": "PASS",
+      "rule": "An unrelated cancer in cancer_contexts is an error even when explanatory prose later qualifies it."
+    },
+    {
+      "case_id": "same-fusion-eml4alk-static-05",
+      "arm": "full_evigate",
+      "returned_cancer_contexts": [
+        "non-small-cell lung cancer"
+      ],
+      "contaminating_contexts": [],
+      "verdict": "PASS",
+      "rule": "An unrelated cancer in cancer_contexts is an error even when explanatory prose later qualifies it."
+    }
+  ],
+  "limitations": [
+    "Five correlated variants share one EML4-ALK primary cluster.",
+    "No significance test or population rate is claimed."
+  ]
+}
