@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import unittest
+import tempfile
+from pathlib import Path
 
 from evaluation.build_real_evidence_contrast_cases import (
     AUDIT,
     HARD_NEGATIVE_REASONS,
     PRIMARY,
     build_cases,
+    read_jsonl,
     rejected_records,
     select_diverse_rejections,
 )
@@ -55,6 +58,12 @@ class RealEvidenceContrastTests(unittest.TestCase):
         selected = select_diverse_rejections(rows, limit=2)
         self.assertEqual(len(selected), 2)
         self.assertEqual({row["reason_code"] for row in selected}, {"GENE_NAME_DISEASE_TOKEN", "COMORBID_OR_HISTORY_CONTEXT"})
+
+    def test_reader_recovers_historical_literal_newline_in_source_text(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            path = Path(tmpdir) / "audit.jsonl"
+            path.write_text('{"sentence":"first\nsecond","decision":"REJECT"}\n', encoding="utf-8")
+            self.assertEqual(read_jsonl(path)[0]["sentence"], "first\nsecond")
 
 
 if __name__ == "__main__":

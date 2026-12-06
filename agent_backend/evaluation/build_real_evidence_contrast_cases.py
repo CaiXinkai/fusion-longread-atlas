@@ -41,7 +41,33 @@ HARD_NEGATIVE_REASONS = (
 
 
 def read_jsonl(path: Path) -> list[dict[str, Any]]:
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    """Read normal JSONL and historical exports with literal newlines in text.
+
+    A pre-gate audit export predates strict JSON escaping and contains one
+    source title split across two physical lines.  We retain the original file
+    and recover records by joining only consecutive lines until a complete JSON
+    object can be parsed.  Literal control characters in quoted text are then
+    escaped by ``strict=False``.  Any other malformed record remains a hard
+    error rather than being silently dropped.
+    """
+    rows: list[dict[str, Any]] = []
+    buffered = ""
+    for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+        if not line.strip() and not buffered:
+            continue
+        buffered = f"{buffered}\n{line}" if buffered else line
+        try:
+            rows.append(json.loads(buffered, strict=False))
+            buffered = ""
+        except json.JSONDecodeError as exc:
+            # Unterminated strings/objects are expected only while collecting
+            # a historical line-wrapped record.  A parse failure after a
+            # complete-looking object is not recoverable.
+            if buffered.rstrip().endswith("}"):
+                raise ValueError(f"Malformed JSON record ending at line {line_number} in {path}: {exc}") from exc
+    if buffered:
+        raise ValueError(f"Unterminated JSON record at end of {path}")
+    return rows
 
 
 def normalize_fusion(value: str) -> str:
