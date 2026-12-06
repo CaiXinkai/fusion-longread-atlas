@@ -39,6 +39,17 @@ HARD_NEGATIVE_REASONS = (
     "UNCERTAIN_CONTEXT",
 )
 
+# Some historical rejection codes may still contain a biologically correct
+# fusion--disease statement (for example, a nearby "no EGFR mutation" cue).
+# Only these structural relation errors may enter the automatic LLM contrast
+# pack without case-by-case adjudication.
+LLM_ELIGIBLE_REJECTION_REASONS = (
+    "GENE_NAME_DISEASE_TOKEN",
+    "COMORBID_OR_HISTORY_CONTEXT",
+    "REFERENCE_OR_COMPARISON_CONTEXT",
+    "AMBIGUOUS_DISEASE_ABBREVIATION",
+)
+
 
 def read_jsonl(path: Path) -> list[dict[str, Any]]:
     """Read normal JSONL and historical exports with literal newlines in text.
@@ -94,7 +105,7 @@ def rejected_records(rows: Iterable[dict[str, Any]], fusion: str) -> list[dict[s
     wanted = normalize_fusion(fusion)
     filtered = []
     for row in rows:
-        if row.get("decision") != "REJECT" or row.get("reason_code") not in HARD_NEGATIVE_REASONS:
+        if row.get("decision") != "REJECT" or row.get("reason_code") not in LLM_ELIGIBLE_REJECTION_REASONS:
             continue
         if normalize_fusion(str(row.get("fusion_id", ""))) != wanted:
             continue
@@ -110,9 +121,9 @@ def select_diverse_rejections(rows: Iterable[dict[str, Any]], limit: int) -> lis
     """Pick deterministic, label-diverse rejected records.
 
     First pass ensures each rejection mechanism appears once.  Second pass
-    fills the remaining slots with unseen reason/label pairs, avoiding duplicate
-    source sentences.  This prevents a benchmark from being dominated by a
-    single lexical artifact such as ``lymphoma`` in an ALK expansion.
+    fills remaining slots with new source sentences, allowing repeat labels
+    when needed.  This preserves a usable ten-case set while preventing
+    byte-identical duplicates.
     """
     ordered = sorted(
         rows,
@@ -131,7 +142,7 @@ def select_diverse_rejections(rows: Iterable[dict[str, Any]], limit: int) -> lis
         reason = str(row["reason_code"])
         pair = (reason, str(row["label"]).lower())
         sentence = str(row["sentence"]).strip().lower()
-        if pair in seen_pairs or sentence in seen_sentences:
+        if sentence in seen_sentences:
             return False
         selected.append(row)
         seen_reasons.add(reason)

@@ -7,6 +7,7 @@ from pathlib import Path
 from evaluation.build_real_evidence_contrast_cases import (
     AUDIT,
     HARD_NEGATIVE_REASONS,
+    LLM_ELIGIBLE_REJECTION_REASONS,
     PRIMARY,
     build_cases,
     read_jsonl,
@@ -38,16 +39,26 @@ class RealEvidenceContrastTests(unittest.TestCase):
         self.assertEqual(len(filtered), 1)
         self.assertEqual(filtered[0]["label"], "lymphoma")
 
+    def test_excludes_context_codes_that_can_hide_correct_relations(self):
+        rows = [
+            {"decision": "REJECT", "reason_code": "NEGATED_CONTEXT", "fusion_id": "EML4|ALK", "label": "lung adenocarcinoma", "sentence": "No EGFR mutation in EML4-ALK lung adenocarcinoma."},
+            {"decision": "REJECT", "reason_code": "UNCERTAIN_CONTEXT", "fusion_id": "EML4|ALK", "label": "lung adenocarcinoma", "sentence": "EML4-ALK was described in lung adenocarcinoma."},
+            {"decision": "REJECT", "reason_code": "REFERENCE_OR_COMPARISON_CONTEXT", "fusion_id": "EML4|ALK", "label": "leukemia", "sentence": "EML4-ALK: a lesson from leukemia analysis."},
+        ]
+        filtered = rejected_records(rows, "EML4|ALK")
+        self.assertEqual(len(filtered), 1)
+        self.assertEqual(filtered[0]["reason_code"], "REFERENCE_OR_COMPARISON_CONTEXT")
+
     def test_builds_audit_only_claims_and_preserves_rejection_reason(self):
         rows = [
             {"decision": "REJECT", "reason_code": reason, "fusion_id": "EML4|ALK", "label": f"label-{index}", "ontology_id": f"DOID:{index}", "source_claim_id": f"claim:{index}", "article_id": f"article:{index}", "sentence": f"EML4-ALK rejected context {index}.", "surface": f"label-{index}"}
-            for index, reason in enumerate(HARD_NEGATIVE_REASONS, start=1)
+            for index, reason in enumerate(LLM_ELIGIBLE_REJECTION_REASONS, start=1)
         ]
         cases = build_cases(primary_case(), rejected_records(rows, "EML4|ALK"), limit=len(rows))
         self.assertEqual(len(cases), len(rows))
         self.assertTrue(all(case["claims"][0]["graph_layer"] == PRIMARY for case in cases))
         self.assertTrue(all(case["claims"][1]["graph_layer"] == AUDIT for case in cases))
-        self.assertEqual({case["rejected_context"]["reason_code"] for case in cases}, set(HARD_NEGATIVE_REASONS))
+        self.assertEqual({case["rejected_context"]["reason_code"] for case in cases}, set(LLM_ELIGIBLE_REJECTION_REASONS))
 
     def test_selection_deduplicates_reason_label_and_sentence(self):
         rows = [
