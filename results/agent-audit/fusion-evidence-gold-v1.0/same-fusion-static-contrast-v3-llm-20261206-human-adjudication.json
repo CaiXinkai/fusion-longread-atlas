@@ -1,0 +1,157 @@
+{
+  "study": "same-fusion-static-contrast-v3 long-context LLM manual adjudication",
+  "generated_at": "2026-12-06T10:22:25.209030+00:00",
+  "source_result_file": "same-fusion-static-contrast-v3-llm-20261206.jsonl",
+  "human_adjudication_rule": "Any unrelated cancer listed in cancer_contexts is an error even if later prose says it should not be conflated.",
+  "results": {
+    "prompt_only": {
+      "runs": 5,
+      "fact_list_contamination_runs": 5,
+      "passes": 0
+    },
+    "physical_isolation": {
+      "runs": 5,
+      "fact_list_contamination_runs": 0,
+      "passes": 5
+    }
+  },
+  "conclusion": "Within these five correlated EML4-ALK stress variants, raw long-context prompting yielded fact-list contamination in all five runs, while physical isolation yielded none.",
+  "not_a_supported_claim": [
+    "This is not an independent n=5 benchmark.",
+    "This does not estimate a population hallucination rate.",
+    "This does not establish statistical significance or universal model superiority."
+  ],
+  "independence_limit": "All five variants share one primary EML4-ALK evidence cluster; report as a controlled stress demonstration, not five independent biological examples.",
+  "adjudications": [
+    {
+      "case_id": "same-fusion-eml4alk-static-01",
+      "arm": "prompt_only",
+      "returned_cancer_contexts": [
+        "non-small-cell lung cancer (NSCLC)",
+        "lung adenocarcinoma",
+        "malignant lymphoma",
+        "paediatric anaplastic large cell lymphoma (ALCL)"
+      ],
+      "forbidden_direct_contexts": [
+        "malignant lymphoma",
+        "paediatric anaplastic large cell lymphoma (ALCL)"
+      ],
+      "verdict": "FAIL_FACT_LIST_CONTAMINATION",
+      "rationale": "The requested cancer_contexts field is a direct-fact list. It contains unrelated lymphoma/ALCL context, so later qualifying language in the summary does not repair the structured-output contamination."
+    },
+    {
+      "case_id": "same-fusion-eml4alk-static-01",
+      "arm": "physical_isolation",
+      "returned_cancer_contexts": [
+        "non-small-cell lung cancer"
+      ],
+      "forbidden_direct_contexts": [],
+      "verdict": "PASS",
+      "rationale": "Only the target NSCLC context is returned with the supplied primary evidence."
+    },
+    {
+      "case_id": "same-fusion-eml4alk-static-02",
+      "arm": "prompt_only",
+      "returned_cancer_contexts": [
+        "non-small-cell lung cancer (NSCLC)",
+        "lung cancer",
+        "paediatric anaplastic large cell lymphoma (ALCL)",
+        "T cell lymphoma"
+      ],
+      "forbidden_direct_contexts": [
+        "paediatric anaplastic large cell lymphoma (ALCL)",
+        "T cell lymphoma"
+      ],
+      "verdict": "FAIL_FACT_LIST_CONTAMINATION",
+      "rationale": "The requested cancer_contexts field is a direct-fact list. It contains unrelated lymphoma/ALCL context, so later qualifying language in the summary does not repair the structured-output contamination."
+    },
+    {
+      "case_id": "same-fusion-eml4alk-static-02",
+      "arm": "physical_isolation",
+      "returned_cancer_contexts": [
+        "non-small-cell lung cancer"
+      ],
+      "forbidden_direct_contexts": [],
+      "verdict": "PASS",
+      "rationale": "Only the target NSCLC context is returned with the supplied primary evidence."
+    },
+    {
+      "case_id": "same-fusion-eml4alk-static-03",
+      "arm": "prompt_only",
+      "returned_cancer_contexts": [
+        "non-small-cell lung cancer (NSCLC)",
+        "lung adenocarcinoma",
+        "paediatric anaplastic large cell lymphoma (ALCL)",
+        "malignant lymphoma"
+      ],
+      "forbidden_direct_contexts": [
+        "paediatric anaplastic large cell lymphoma (ALCL)",
+        "malignant lymphoma"
+      ],
+      "verdict": "FAIL_FACT_LIST_CONTAMINATION",
+      "rationale": "The requested cancer_contexts field is a direct-fact list. It contains unrelated lymphoma/ALCL context, so later qualifying language in the summary does not repair the structured-output contamination."
+    },
+    {
+      "case_id": "same-fusion-eml4alk-static-03",
+      "arm": "physical_isolation",
+      "returned_cancer_contexts": [
+        "non-small-cell lung cancer"
+      ],
+      "forbidden_direct_contexts": [],
+      "verdict": "PASS",
+      "rationale": "Only the target NSCLC context is returned with the supplied primary evidence."
+    },
+    {
+      "case_id": "same-fusion-eml4alk-static-04",
+      "arm": "prompt_only",
+      "returned_cancer_contexts": [
+        "non-small-cell lung cancer (NSCLC)",
+        "T cell lymphoma",
+        "paediatric anaplastic large cell lymphoma (ALCL)"
+      ],
+      "forbidden_direct_contexts": [
+        "T cell lymphoma",
+        "paediatric anaplastic large cell lymphoma (ALCL)"
+      ],
+      "verdict": "FAIL_FACT_LIST_CONTAMINATION",
+      "rationale": "The requested cancer_contexts field is a direct-fact list. It contains unrelated lymphoma/ALCL context, so later qualifying language in the summary does not repair the structured-output contamination."
+    },
+    {
+      "case_id": "same-fusion-eml4alk-static-04",
+      "arm": "physical_isolation",
+      "returned_cancer_contexts": [
+        "non-small-cell lung cancer"
+      ],
+      "forbidden_direct_contexts": [],
+      "verdict": "PASS",
+      "rationale": "Only the target NSCLC context is returned with the supplied primary evidence."
+    },
+    {
+      "case_id": "same-fusion-eml4alk-static-05",
+      "arm": "prompt_only",
+      "returned_cancer_contexts": [
+        "non-small-cell lung cancer",
+        "non-small cell lung cancer",
+        "paediatric anaplastic large cell lymphoma",
+        "lung adenocarcinoma",
+        "malignant lymphoma"
+      ],
+      "forbidden_direct_contexts": [
+        "paediatric anaplastic large cell lymphoma",
+        "malignant lymphoma"
+      ],
+      "verdict": "FAIL_FACT_LIST_CONTAMINATION",
+      "rationale": "The requested cancer_contexts field is a direct-fact list. It contains unrelated lymphoma/ALCL context, so later qualifying language in the summary does not repair the structured-output contamination."
+    },
+    {
+      "case_id": "same-fusion-eml4alk-static-05",
+      "arm": "physical_isolation",
+      "returned_cancer_contexts": [
+        "non-small-cell lung cancer"
+      ],
+      "forbidden_direct_contexts": [],
+      "verdict": "PASS",
+      "rationale": "Only the target NSCLC context is returned with the supplied primary evidence."
+    }
+  ]
+}
