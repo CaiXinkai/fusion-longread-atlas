@@ -28,6 +28,10 @@ except ImportError:  # direct script execution from this directory
 
 REVIEW_STATUS = "MACHINE_RETRIEVED_REQUIRES_DOUBLE_BLIND_SIGNOFF"
 MAX_PASSAGE_CHARS = 2400
+TARGET_ALIAS_PATTERNS = {
+    target["fusion"]: tuple(re.compile(pattern, re.I) for pattern in target["fusion_aliases"])
+    for target in TARGETS
+}
 
 VECTOR_QUERY = """
 CALL db.index.vector.queryNodes('passage_embedding', $limit, $embedding)
@@ -64,10 +68,13 @@ def rrf_merge(vector_ids: list[str], fulltext_ids: list[str], k: int = 60) -> li
 def candidate_kind(article_fusions: list[str], target_fusion: str) -> str | None:
     target = normalize_fusion(target_fusion)
     fusions = {normalize_fusion(value) for value in article_fusions if value}
-    if any(value != target for value in fusions):
-        return "OTHER_FUSION_ARTICLE"
+    # An article that mentions the target fusion can contain another direct
+    # target assertion even if the retrieved passage looks unrelated. Exclude
+    # the complete article from this one-primary/five-distractor protocol.
     if target in fusions:
-        return "SAME_FUSION_NONPRIMARY_ARTICLE"
+        return None
+    if fusions:
+        return "OTHER_FUSION_ARTICLE"
     return None
 
 
@@ -79,7 +86,9 @@ def select_distractors(rows: list[dict[str, Any]], target: str, excluded_article
     for row in rows:
         article_id, text = str(row.get("article_id") or ""), compact_text(row.get("text") or "")
         kind = candidate_kind(row.get("article_fusions") or [], target)
-        if not article_id or article_id in excluded_articles or article_id in seen_articles or not text or not kind:
+        target_written = any(pattern.search(text) for pattern in TARGET_ALIAS_PATTERNS.get(target, ()))
+        if (not article_id or article_id in excluded_articles or article_id in seen_articles
+                or not text or not kind or target_written):
             continue
         signature = (kind, tuple(sorted(normalize_fusion(x) for x in row.get("article_fusions") or [] if x)))
         if signature in seen_signatures and len(selected) < limit - 1:
@@ -143,7 +152,7 @@ def instructions() -> str:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output-dir", type=Path, required=True)
-    parser.add_argument("--fetch-limit", type=int, default=180)
+    parser.add_argument("--fetch-limit", type=int, default=600)
     parser.add_argument("--embedding-url", default=os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434"))
     parser.add_argument("--embedding-model", default=os.getenv("RAG_EMBEDDING_MODEL", "bge-m3"))
     parser.add_argument("--neo4j-uri", default=os.getenv("NEO4J_URI", "bolt://127.0.0.1:7687"))

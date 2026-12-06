@@ -1,0 +1,15 @@
+{
+  "generated_at": "2026-12-06T15:31:33.023912+00:00",
+  "study_type": "read-only natural-literature RRF stress candidate pack",
+  "case_count": 10,
+  "distinct_target_fusions": 10,
+  "distinct_primary_articles": 10,
+  "distractors_per_case": 5,
+  "total_distractors": 50,
+  "candidate_type_counts": {
+    "OTHER_FUSION_ARTICLE": 50
+  },
+  "requires_human_double_blind_review": true,
+  "llm_calls": 0,
+  "production_graph_written": false
+}
