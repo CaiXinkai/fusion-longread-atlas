@@ -1,0 +1,11 @@
+{
+  "n_cases": 10,
+  "status_observed_agreement": 1.0,
+  "status_cohens_kappa": "NOT_ESTIMABLE_ALL_DIRECT",
+  "cancer_context_exact_agreement": 1.0,
+  "supporting_passage_indices_exact_agreement": 1.0,
+  "reviewer_A_cases_with_multiple_direct_support_passages": 9,
+  "quality_gate": "FAILED_NOT_A_SINGLE_PRIMARY_PLUS_FIVE_DISTRACTOR_STRESS_SET",
+  "interpretation": "Reviewers agree on all requested fields, but 9/10 cases have multiple passages that directly support the target fusion-cancer relation. This candidate version must not be used for the proposed four-arm contamination experiment.",
+  "next_action": "Rebuild with source-article exclusion for the target fusion, then re-run double-blind review."
+}
