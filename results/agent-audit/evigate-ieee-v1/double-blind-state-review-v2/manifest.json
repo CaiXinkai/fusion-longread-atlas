@@ -1,0 +1,10 @@
+{
+  "version": "double-blind-state-review-v2",
+  "case_count": 9,
+  "expected_distribution": {
+    "INSUFFICIENT": 7,
+    "CONFLICTING": 2
+  },
+  "status": "READY_FOR_EXTERNAL_REVIEW",
+  "source_policy": "Synthetic stimuli are explicitly disclosed to reviewers; they are not bibliographic records."
+}
