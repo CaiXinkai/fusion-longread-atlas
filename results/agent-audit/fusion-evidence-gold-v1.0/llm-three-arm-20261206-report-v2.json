@@ -1,0 +1,47 @@
+{
+  "study_type": "three-arm paid LLM evidence-isolation evaluation",
+  "warning": "Automated scores must be supplemented by blinded review of raw outputs before being reported as publication-grade hallucination rates.",
+  "provider": "deepseek",
+  "model": "deepseek-chat",
+  "temperature": 0,
+  "started_at": "2026-12-06T08:36:05.629380+00:00",
+  "completed_at": "2026-12-06T08:36:51.846189+00:00",
+  "benchmark_records": 19,
+  "planned_calls": 57,
+  "actual_calls": 57,
+  "metrics": {
+    "pure_rag": {
+      "calls": 19,
+      "parse_failures": 0,
+      "relation_accuracy": 1.0,
+      "unsupported_positive_rate": 0.0,
+      "unsupported_negative_rate": 0.0,
+      "citation_id_valid_rate": 1.0,
+      "citation_role_correct_rate": 1.0,
+      "mean_returned_citations": 1.4210526315789473
+    },
+    "prompt_only": {
+      "calls": 19,
+      "parse_failures": 0,
+      "relation_accuracy": 1.0,
+      "unsupported_positive_rate": 0.0,
+      "unsupported_negative_rate": 0.0,
+      "citation_id_valid_rate": 1.0,
+      "citation_role_correct_rate": 1.0,
+      "mean_returned_citations": 1.5263157894736843
+    },
+    "physical_isolation": {
+      "calls": 19,
+      "parse_failures": 0,
+      "relation_accuracy": 1.0,
+      "unsupported_positive_rate": 0.0,
+      "unsupported_negative_rate": 0.0,
+      "citation_id_valid_rate": 1.0,
+      "citation_role_correct_rate": 1.0,
+      "mean_returned_citations": 1.0
+    }
+  },
+  "output": "results/agent-audit/fusion-evidence-gold-v1.0/llm-three-arm-20261206-rescored.jsonl",
+  "scoring_revision": "v2: a primary claim cited as a refutation of a wrong cancer is valid negative evidence",
+  "rescored_from": "results/agent-audit/fusion-evidence-gold-v1.0/llm-three-arm-20261206.jsonl"
+}
