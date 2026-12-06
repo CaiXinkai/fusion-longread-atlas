@@ -1,0 +1,102 @@
+{
+  "n_cases": 9,
+  "status_observed_agreement": 1.0,
+  "status_cohens_kappa": null,
+  "status_kappa_interpretation": "NOT_ESTIMABLE_NO_VARIATION: both reviewers marked every case DIRECT; add negative/insufficient cases before using kappa as a task-definition reliability statistic.",
+  "cancer_observed_agreement": 1.0,
+  "cancer_cohens_kappa": 1.0,
+  "direct_case_final_acceptance": 9,
+  "records": [
+    {
+      "case_id": "P01",
+      "status_agree": true,
+      "cancer_agree_exact_normalized": true,
+      "adjudication": "ACCEPT_DIRECT",
+      "final_status": "DIRECT",
+      "final_cancer_context": "alveolar soft part sarcoma",
+      "reviewer_A_quote": "detected an ASPL-TFE3 fusion transcript in all ASPS cases",
+      "reviewer_B_quote": "detected an ASPL-TFE3 fusion transcript in all ASPS cases"
+    },
+    {
+      "case_id": "P02",
+      "status_agree": true,
+      "cancer_agree_exact_normalized": true,
+      "adjudication": "ACCEPT_DIRECT",
+      "final_status": "DIRECT",
+      "final_cancer_context": "dermatofibrosarcoma protuberans",
+      "reviewer_A_quote": "COL1A1-PDGFB fusion transcripts could be detected in 10 of 12 paraffin-embedded DFSP tumor specimens",
+      "reviewer_B_quote": "COL1A1-PDGFB fusion transcripts could be detected in 10 of 12 paraffin-embedded DFSP tumor specimens"
+    },
+    {
+      "case_id": "P03",
+      "status_agree": true,
+      "cancer_agree_exact_normalized": true,
+      "adjudication": "ACCEPT_DIRECT",
+      "final_status": "DIRECT",
+      "final_cancer_context": "mucoepidermoid carcinoma",
+      "reviewer_A_quote": "Of 101 cases of mucoepidermoid carcinoma, 34 (34%) and 6 (6%) were positive for CRTC1-MAML2 and CRTC3-MAML2",
+      "reviewer_B_quote": "Of 101 cases of mucoepidermoid carcinoma, 34 (34%) and 6 (6%) were positive for CRTC1-MAML2 and CRTC3-MAML2"
+    },
+    {
+      "case_id": "P04",
+      "status_agree": true,
+      "cancer_agree_exact_normalized": true,
+      "adjudication": "ACCEPT_DIRECT",
+      "final_status": "DIRECT",
+      "final_cancer_context": "non-small-cell lung cancer",
+      "reviewer_A_quote": "EML4-ALK fusion transcript was detected in 6.7% (5 out of 75) of NSCLC patients",
+      "reviewer_B_quote": "EML4-ALK fusion transcript was detected in 6.7% (5 out of 75) of NSCLC patients"
+    },
+    {
+      "case_id": "P05",
+      "status_agree": true,
+      "cancer_agree_exact_normalized": true,
+      "adjudication": "ACCEPT_DIRECT",
+      "final_status": "DIRECT",
+      "final_cancer_context": "mammary secretory carcinoma",
+      "reviewer_A_quote": "ETV6-NTRK3 gene rearrangements were proven in all 3 tested cases of mammary secretory carcinoma",
+      "reviewer_B_quote": "ETV6-NTRK3 gene rearrangements were proven in all 3 tested cases of mammary secretory carcinoma"
+    },
+    {
+      "case_id": "P06",
+      "status_agree": true,
+      "cancer_agree_exact_normalized": true,
+      "adjudication": "ACCEPT_DIRECT",
+      "final_status": "DIRECT",
+      "final_cancer_context": "glioblastoma",
+      "reviewer_A_quote": "discovered FGFR3-TACC3 fusions in 4 of 48 glioblastoma samples",
+      "reviewer_B_quote": "discovered FGFR3-TACC3 fusions in 4 of 48 glioblastoma samples"
+    },
+    {
+      "case_id": "P07",
+      "status_agree": true,
+      "cancer_agree_exact_normalized": true,
+      "adjudication": "ACCEPT_DIRECT",
+      "final_status": "DIRECT",
+      "final_cancer_context": "adenoid cystic carcinoma",
+      "reviewer_A_quote": "MYB-NFIB fusion transcript was detected in 25 of 29 (86%) frozen adenoid cystic carcinoma tumor samples",
+      "reviewer_B_quote": "MYB-NFIB fusion transcript was detected in 25 of 29 (86%) frozen adenoid cystic carcinoma tumor samples"
+    },
+    {
+      "case_id": "P08",
+      "status_agree": true,
+      "cancer_agree_exact_normalized": true,
+      "adjudication": "ACCEPT_DIRECT",
+      "final_status": "DIRECT",
+      "final_cancer_context": "acute promyelocytic leukemia",
+      "reviewer_A_quote": "PML/RARalpha transcripts were detected in 7 (77.8%) out of 9 APL patients",
+      "reviewer_B_quote": "PML/RARalpha transcripts were detected in 7 (77.8%) out of 9 APL patients"
+    },
+    {
+      "case_id": "P09",
+      "status_agree": true,
+      "cancer_agree_exact_normalized": true,
+      "adjudication": "ACCEPT_DIRECT",
+      "final_status": "DIRECT",
+      "final_cancer_context": "synovial sarcoma",
+      "reviewer_A_quote": "SS18-SSX1 was present in 56 monophasic and 18 biphasic synovial sarcoma",
+      "reviewer_B_quote": "SS18-SSX1 was present in 56 monophasic and 18 biphasic synovial sarcoma"
+    }
+  ],
+  "next_requirement": "Build and blind-review negative, conflicting, and insufficient cases before final stress-set evaluation."
+}

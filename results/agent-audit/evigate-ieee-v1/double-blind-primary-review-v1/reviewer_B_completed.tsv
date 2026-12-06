@@ -1,0 +1,10 @@
+case_id	status	cancer_context	support_quote	confidence	notes
+P01	DIRECT	alveolar soft part sarcoma	detected an ASPL-TFE3 fusion transcript in all ASPS cases	high	ASPL-TFE3 matches ASPSCR1-TFE3.
+P02	DIRECT	dermatofibrosarcoma protuberans	COL1A1-PDGFB fusion transcripts could be detected in 10 of 12 paraffin-embedded DFSP tumor specimens	high	DFSP is the standard abbreviation.
+P03	DIRECT	mucoepidermoid carcinoma	Of 101 cases of mucoepidermoid carcinoma, 34 (34%) and 6 (6%) were positive for CRTC1-MAML2 and CRTC3-MAML2	high	Title mismatch (CRTC3) but text clearly confirms the target (CRTC1).
+P04	DIRECT	non-small-cell lung cancer	EML4-ALK fusion transcript was detected in 6.7% (5 out of 75) of NSCLC patients	high	NSCLC explicitly mentioned.
+P05	DIRECT	mammary secretory carcinoma	ETV6-NTRK3 gene rearrangements were proven in all 3 tested cases of mammary secretory carcinoma	high	Direct evidence.
+P06	DIRECT	glioblastoma	discovered FGFR3-TACC3 fusions in 4 of 48 glioblastoma samples	high	Direct evidence.
+P07	DIRECT	adenoid cystic carcinoma	MYB-NFIB fusion transcript was detected in 25 of 29 (86%) frozen adenoid cystic carcinoma tumor samples	high	Direct evidence.
+P08	DIRECT	acute promyelocytic leukemia	PML/RARalpha transcripts were detected in 7 (77.8%) out of 9 APL patients	high	APL stands for acute promyelocytic leukemia.
+P09	DIRECT	synovial sarcoma	SS18-SSX1 was present in 56 monophasic and 18 biphasic synovial sarcoma	high	Direct evidence.
