@@ -6,6 +6,7 @@ from datetime import date
 from pathlib import Path
 import re
 import sqlite3
+from contextlib import closing
 from typing import Any
 
 METRIC_CONTRACT_VERSION = "daily-literature-corpus-v2"
@@ -50,7 +51,7 @@ def corpus_metrics(database: str | Path, *, date_from: str | None = None, date_t
         raise ValueError("date_from must not be later than date_to")
     path = Path(database).expanduser()
     uri = f"file:{path.resolve().as_posix()}?mode=ro"
-    with sqlite3.connect(uri, uri=True, timeout=2.0) as connection:
+    with closing(sqlite3.connect(uri, uri=True, timeout=2.0)) as connection:
         rows = connection.execute(
             "SELECT pmid, doi, publication_date FROM daily_paper WHERE relevance_status LIKE '%RELEVANT'"
         ).fetchall()

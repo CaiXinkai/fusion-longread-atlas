@@ -3,16 +3,8 @@ from __future__ import annotations
 import sqlite3
 import tempfile
 import unittest
-import importlib.util
+from data_api.repository import ReadOnlyRepository
 from pathlib import Path
-
-_REPOSITORY_PATH = Path(__file__).resolve().parent / "data_api" / "repository.py"
-_SPEC = importlib.util.spec_from_file_location("pcfria_test_repository", _REPOSITORY_PATH)
-assert _SPEC and _SPEC.loader
-_MODULE = importlib.util.module_from_spec(_SPEC)
-_SPEC.loader.exec_module(_MODULE)
-ReadOnlyRepository = _MODULE.ReadOnlyRepository
-
 
 class LiteratureGenePairsTests(unittest.TestCase):
     def test_lists_only_pairs_with_imported_literature(self):

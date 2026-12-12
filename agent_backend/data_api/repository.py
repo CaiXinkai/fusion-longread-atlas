@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+from contextlib import closing
 import threading
 import time
 from collections import defaultdict
@@ -85,7 +86,7 @@ class ReadOnlyRepository:
         """Return the immutable-release fields shared by core and cache."""
         uri = f"file:{database.as_posix()}?mode=ro&immutable=1"
         try:
-            with sqlite3.connect(uri, uri=True, timeout=2.0) as connection:
+            with closing(sqlite3.connect(uri, uri=True, timeout=2.0)) as connection, connection:
                 row = connection.execute(
                     "SELECT run_id,schema_version,source_fingerprint "
                     "FROM pipeline_run ORDER BY created_at DESC LIMIT 1"

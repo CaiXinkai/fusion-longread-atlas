@@ -7,6 +7,7 @@ import logging
 import re
 import secrets
 import sqlite3
+from contextlib import closing
 import subprocess
 import time
 import uuid
@@ -724,7 +725,7 @@ def create_app(
         if not daily_database.is_file():
             raise HTTPException(status_code=503, detail="Daily literature database is unavailable")
         uri = f"file:{daily_database.resolve().as_posix()}?mode=ro"
-        with sqlite3.connect(uri, uri=True, timeout=2.0) as daily:
+        with closing(sqlite3.connect(uri, uri=True, timeout=2.0)) as daily:
             daily.row_factory = sqlite3.Row
             daily.execute("PRAGMA query_only=ON")
             rows = daily.execute(
@@ -796,7 +797,7 @@ def create_app(
         if not daily_database.is_file():
             raise HTTPException(status_code=503, detail="Daily literature database is unavailable")
         uri = f"file:{daily_database.resolve().as_posix()}?mode=ro"
-        with sqlite3.connect(uri, uri=True, timeout=2.0) as daily:
+        with closing(sqlite3.connect(uri, uri=True, timeout=2.0)) as daily:
             daily.row_factory = sqlite3.Row
             daily.execute("PRAGMA query_only=ON")
             rows = daily.execute(

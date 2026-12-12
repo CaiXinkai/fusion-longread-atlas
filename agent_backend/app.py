@@ -568,18 +568,15 @@ def ready() -> dict[str, Any]:
 @app.post("/api/chat", response_model=ChatResponse)
 def chat(request: ChatRequest) -> ChatResponse:
     try:
-        mode = configured_mode()
-        if mode == "hermes_agent":
-            return hermes_agent_answer(request)
-        if mode == "skill_agent":
-            return skill_agent_answer(request)
-        if mode == "agent":
-            return agent_answer(request)
-        if mode == "deepseek":
-            return deepseek_answer(request)
-        if mode == "local_llm":
-            return local_llm_answer(request)
-        return local_answer(request)
+        from atlas_runtime import dispatch
+        return dispatch(request, configured_mode(), {
+            "hermes_agent": hermes_agent_answer,
+            "skill_agent": skill_agent_answer,
+            "agent": agent_answer,
+            "deepseek": deepseek_answer,
+            "local_llm": local_llm_answer,
+            "local": local_answer,
+        })
     except Exception as exc:
         # Do not leak API keys, paths or database internals through production errors.
         raise HTTPException(status_code=500, detail=f"Agent request failed: {type(exc).__name__}") from exc

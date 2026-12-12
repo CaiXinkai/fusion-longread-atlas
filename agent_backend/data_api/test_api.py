@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+from contextlib import closing
 import tempfile
 import unittest
 from pathlib import Path
@@ -120,7 +121,7 @@ class ReadOnlyDataApiTests(unittest.TestCase):
             source = Path(directory) / "source.sqlite"
             local = Path(directory) / "local.sqlite"
             for path in (source, local):
-                with sqlite3.connect(path) as db:
+                with closing(sqlite3.connect(path)) as db, db:
                     db.execute(
                         "CREATE TABLE pipeline_run (run_id TEXT, created_at TEXT, "
                         "schema_version TEXT, source_fingerprint TEXT)"
@@ -138,7 +139,7 @@ class ReadOnlyDataApiTests(unittest.TestCase):
     def test_stale_semantic_cache_falls_back_to_core_database(self):
         with tempfile.TemporaryDirectory() as directory:
             stale_cache = Path(directory) / "stale.sqlite"
-            with sqlite3.connect(stale_cache) as db:
+            with closing(sqlite3.connect(stale_cache)) as db, db:
                 db.execute(
                     "CREATE TABLE pipeline_run (run_id TEXT, created_at TEXT, "
                     "schema_version TEXT, source_fingerprint TEXT)"
@@ -155,12 +156,12 @@ class ReadOnlyDataApiTests(unittest.TestCase):
     def test_vanished_semantic_cache_falls_back_on_next_aggregate_connection(self):
         with tempfile.TemporaryDirectory() as directory:
             cache = Path(directory) / "cache.sqlite"
-            with sqlite3.connect(cache) as db:
+            with closing(sqlite3.connect(cache)) as db, db:
                 db.execute(
                     "CREATE TABLE pipeline_run (run_id TEXT, created_at TEXT, "
                     "schema_version TEXT, source_fingerprint TEXT)"
                 )
-                with sqlite3.connect(DATABASE) as core:
+                with closing(sqlite3.connect(DATABASE)) as core, core:
                     row = core.execute(
                         "SELECT run_id,created_at,schema_version,source_fingerprint "
                         "FROM pipeline_run ORDER BY created_at DESC LIMIT 1"
@@ -210,7 +211,7 @@ class ReadOnlyDataApiTests(unittest.TestCase):
     def test_latest_daily_literature_event_uses_normalized_publication_date(self):
         with tempfile.TemporaryDirectory() as directory:
             daily_database = Path(directory) / "daily.sqlite"
-            with sqlite3.connect(daily_database) as database:
+            with closing(sqlite3.connect(daily_database)) as database, database:
                 database.execute(
                     "CREATE TABLE daily_paper (pmid TEXT, doi TEXT, title TEXT, abstract TEXT, "
                     "journal TEXT, publication_date TEXT, relevance_status TEXT)"
@@ -236,7 +237,7 @@ class ReadOnlyDataApiTests(unittest.TestCase):
     def test_semantic_query_composes_counts_and_latest_event(self):
         with tempfile.TemporaryDirectory() as directory:
             daily_database = Path(directory) / "daily.sqlite"
-            with sqlite3.connect(daily_database) as database:
+            with closing(sqlite3.connect(daily_database)) as database, database:
                 database.execute(
                     "CREATE TABLE daily_paper (pmid TEXT, doi TEXT, title TEXT, abstract TEXT, "
                     "journal TEXT, publication_date TEXT, relevance_status TEXT)"
@@ -285,7 +286,7 @@ class ReadOnlyDataApiTests(unittest.TestCase):
     def test_literature_corpus_metrics_deduplicates_doi_and_filters_dates(self):
         with tempfile.TemporaryDirectory() as directory:
             daily_database = Path(directory) / "daily.sqlite"
-            with sqlite3.connect(daily_database) as database:
+            with closing(sqlite3.connect(daily_database)) as database, database:
                 database.execute("CREATE TABLE daily_paper (pmid TEXT, doi TEXT, title TEXT, abstract TEXT, journal TEXT, publication_date TEXT, relevance_status TEXT)")
                 database.executemany("INSERT INTO daily_paper VALUES (?,?,?,?,?,?,?)", [
                     ("1", "10.1/example", "A", "", "J", "2026-01-01", "RELEVANT"),
@@ -303,7 +304,7 @@ class ReadOnlyDataApiTests(unittest.TestCase):
     def test_literature_corpus_metrics_uses_one_canonical_date_for_ranges_and_years(self):
         with tempfile.TemporaryDirectory() as directory:
             daily_database = Path(directory) / "daily.sqlite"
-            with sqlite3.connect(daily_database) as database:
+            with closing(sqlite3.connect(daily_database)) as database, database:
                 database.execute("CREATE TABLE daily_paper (pmid TEXT, doi TEXT, title TEXT, abstract TEXT, journal TEXT, publication_date TEXT, relevance_status TEXT)")
                 database.executemany("INSERT INTO daily_paper VALUES (?,?,?,?,?,?,?)", [
                     ("1", "10.1/example", "A", "", "J", "2025-12-31", "RELEVANT"),
@@ -325,7 +326,7 @@ class ReadOnlyDataApiTests(unittest.TestCase):
     def test_semantic_query_lists_explicit_breast_cancer_fusion_events(self):
         with tempfile.TemporaryDirectory() as directory:
             daily_database = Path(directory) / "daily.sqlite"
-            with sqlite3.connect(daily_database) as database:
+            with closing(sqlite3.connect(daily_database)) as database, database:
                 database.execute(
                     "CREATE TABLE daily_paper (pmid TEXT, doi TEXT, title TEXT, abstract TEXT, "
                     "journal TEXT, publication_date TEXT, relevance_status TEXT)"

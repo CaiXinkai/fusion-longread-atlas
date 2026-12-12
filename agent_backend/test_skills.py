@@ -31,7 +31,7 @@ class SkillPackageTests(unittest.TestCase):
                 "research-brief", "compare-cell-lines", "cancer-context",
                 "graph-neighborhood", "annotation-coverage", "literature-evidence",
                 "literature-claim-search", "literature-understanding", "literature-research-brief",
-                "literature-gene-pairs", "semantic-aggregate",
+                "literature-gene-pairs", "literature-corpus-metrics", "semantic-aggregate",
                 "fusion-rag-search", "latest-literature-fusion-event", "semantic-query", "semantic-plan",
             },
         )
