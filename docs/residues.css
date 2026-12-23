@@ -1,0 +1,24 @@
+.site-page{margin:0;background:#f5f8fa;color:#153343;font:15px/1.6 system-ui}
+.site-page main,.site-page header{max-width:1180px;margin:auto;padding:22px 4%}
+.site-page header{display:flex;align-items:center;gap:32px;border-bottom:1px solid #dee7eb}
+.site-page header a:first-child{font-size:24px;font-weight:800}
+.site-page a,.rs-dialog a{color:#096873;text-decoration:none}
+.site-page a:hover,.rs-dialog a:hover{text-decoration:underline}
+.site-page small,.site-page footer{color:#536979}.site-page h1{font-size:34px;margin:8px 0}
+.site-page .filters,.rs-tags{display:flex;align-items:center;flex-wrap:wrap;gap:9px;margin:18px 0}
+.site-page input,.site-page select{padding:12px;border-radius:10px;border:1px solid #cadae1;font:inherit;color:inherit;background:white}
+.site-page #query{flex:1;min-width:190px}.site-page .scroll{overflow:auto;border-radius:14px;border:1px solid #dae4eb}
+.site-page table{border-collapse:collapse;background:white;width:100%;min-width:855px}
+.site-page th,.site-page td{padding:12px 15px;text-align:left;border-bottom:1px solid #e7eef2}
+.site-page th{background:#e6eff4}.site-page tr:hover{background:#f4fbfa}
+.site-page td:first-child,.site-page td:nth-child(2){white-space:nowrap;font-weight:600}
+.site-page footer{padding:24px 0}
+.rs-chip,.rs-letter{background:var(--c)!important;color:#17263c!important;cursor:pointer;border:0;box-shadow:none}
+.rs-chip{display:inline-block;padding:4px 9px;border-radius:10px;font:600 13px/1.55 system-ui}
+.rs-letter{padding:0!important;margin:0!important;border-radius:3px;font:inherit!important;letter-spacing:inherit}
+.rs-letter.active,.rs-chip.active,.rs-letter:hover,.rs-chip:hover{outline:2px solid #294b70;outline-offset:1px}
+.rs-dialog{color:#183745;width:min(440px,83vw);max-height:70vh;overflow:auto;font:15px/1.6 system-ui;border:0;border-radius:16px;box-shadow:0 12px 55px #102e4450;padding:22px}
+.rs-dialog::backdrop{background:#0c253741}.rs-dialog button{float:right;cursor:pointer;border:0;font-size:22px;background:none}.rs-dialog article{border-top:1px solid #dee7ec;margin-top:12px;padding-top:12px}
+.rs-warn{color:#92400e;background:#fff1c9;padding:4px 9px;border-radius:8px}.rs-note{font:13px/1.6 system-ui;color:#536979}
+.rs-alt{padding:18px;background:#f3f9fa;border:1px solid #bad7dc;border-radius:14px;margin:14px 0}
+.rs-alt pre{white-space:pre-wrap;word-break:break-all;line-height:1.9;max-height:260px;overflow:auto}

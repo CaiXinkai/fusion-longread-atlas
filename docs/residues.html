@@ -1,0 +1,7 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>功能位点 · FileDB</title>
+<link rel="stylesheet" href="residues.css"><script defer src="residues.js"></script>
+<body class="site-page"><header><a href="index.html">FileDB</a><a href="explorer.html">序列检索</a></header><main>
+<small>FileDB　 /　 FUNCTIONAL SITES　 /　 V1</small><h1>融合功能位点</h1>
+<p>按来源实验查找目标 ORF 中保留的残基和区域。目标序列匹配不能证明样本发生突变、耐药或具有相同功能。</p>
+<section class="filters"><input id="query" type="search" aria-label="搜索" placeholder="事件、样本、残基、药物，如 L1196M"><select id="category" aria-label="功能"><option value="">全部功能</option></select><select id="kind" aria-label="实验类型"><option value="">全部实验</option><option value="protein">蛋白位点</option><option value="group">组合突变</option><option value="region">结构域删除</option></select><label><input type="checkbox" id="low"> 仅低支持（复核）</label></section>
+<p id="count" role="status">加载中…</p><div class="scroll"><table><thead><tr><th>目标融合 / 样本</th><th>亲本 → ORF</th><th>功能与实验</th><th>来源融合</th><th>证据</th></tr></thead><tbody id="results"></tbody></table></div><footer id="coverage"></footer></main></body></html>

@@ -582,3 +582,16 @@ body[data-page="home"] main#top > :not(.home-hero) { max-width: 1240px; margin-i
 .inline-expression-panel h3{margin:0 0 .5rem}.inline-expression-table-wrap{overflow-x:auto}.inline-expression-table{width:100%;border-collapse:collapse;min-width:560px}.inline-expression-table th,.inline-expression-table td{padding:.65rem .8rem;text-align:left;border-bottom:1px solid var(--line)}.inline-expression-table th{color:var(--muted);font-size:.88rem}.inline-expression-table td.number{text-align:right}.inline-expression-value{display:flex;align-items:center;gap:.8rem;min-width:160px}.inline-expression-value span{min-width:4.2rem;font-variant-numeric:tabular-nums}.inline-expression-value i{display:block;height:.55rem;max-width:130px;border-radius:999px;background:var(--teal)}
 
 
+
+#proteinPanel{margin-top:1rem;scroll-margin-top:100px}
+#proteinPanel .mixed-key{background:#9562ca}
+.sequence-text .sequence-mixed{color:#9562ca;font-weight:700}
+.domain-list,.pfam-tags{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem}
+.domain-list{margin:.85rem 0 .4rem}
+.pfam-tags:not(:empty){margin-top:.4rem;max-width:32rem}
+.pfam-tags details summary{cursor:pointer}
+.pfam-tags .pfam-tag,.domain-list .pfam-tag{display:inline-block;padding:.3rem .55rem;border:1px solid var(--line);border-radius:.5rem;background:var(--panel);font-size:.77rem;line-height:1.4;color:inherit;cursor:pointer;text-decoration:none;overflow-wrap:anywhere}
+.pfam-tag:hover,.domain-list .pfam-tag[aria-pressed=true]{background:#cef7ee;color:#145944;border-color:#176b57}
+#proteinText{min-height:0}
+#proteinPanel a.pfam-resource{color:inherit;text-decoration:none;font-weight:700}
+#proteinPanel a.pfam-resource:is(:hover,:focus-visible){color:#50dfb8;text-decoration:none}
