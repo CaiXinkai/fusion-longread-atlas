@@ -26,30 +26,19 @@ body[data-page="home"] main#top > :not(.home-hero) { max-width: 1240px; margin-i
   isolation: isolate;
   overflow: hidden;
   padding: 0 max(24px, calc((100vw - 1240px) / 2));
-  background:
-    linear-gradient(90deg, rgba(243,248,250,.99) 0%, rgba(243,248,250,.94) 28%, rgba(243,248,250,.58) 43%, rgba(243,248,250,.12) 60%, rgba(243,248,250,0) 73%),
-    url("assets/fusion-rna-hero-v3.png") center top / auto 720px no-repeat,
-    var(--bg);
+  background:var(--bg);
 }
-:root:not([data-theme="light"]) .home-hero {
-  background:
-    linear-gradient(90deg, rgba(6,16,26,.98) 0%, rgba(6,16,26,.92) 28%, rgba(6,16,26,.55) 43%, rgba(6,16,26,.12) 60%, rgba(6,16,26,0) 73%),
-    url("assets/fusion-rna-hero-v3.png") center top / auto 720px no-repeat,
-    var(--bg);
+.home-hero::before {
+  content:"";
+  position:absolute;
+  inset:0 0 auto;
+  height:clamp(480px,45vw,720px);
+  background:linear-gradient(90deg,var(--bg),color-mix(in srgb,var(--bg) 90%,transparent) 28%,transparent 72%),
+    url("assets/fusion-rna-hero-v3.png") center top / cover no-repeat;
+  mask-image:linear-gradient(#000 52%,transparent 100%);
+  pointer-events:none;
 }
-.home-hero::after {
-  content: "";
-  position: absolute;
-  z-index: 0;
-  inset: auto 0 0;
-  height: 280px;
-  pointer-events: none;
-  background: linear-gradient(to bottom, transparent 0%, color-mix(in srgb, var(--bg) 14%, transparent) 36%, color-mix(in srgb, var(--bg) 58%, transparent) 72%, var(--bg) 100%);
-  -webkit-backdrop-filter: blur(8px);
-  backdrop-filter: blur(8px);
-  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 42%);
-  mask-image: linear-gradient(to bottom, transparent, #000 42%);
-}
+.home-hero #page-title { text-wrap:balance; line-height:1.08; overflow-wrap:anywhere }
 .home-hero > * { position: relative; z-index: 1; }
 .home-hero .intro {
   min-height: 455px;
@@ -102,18 +91,7 @@ body[data-page="home"] main#top > :not(.home-hero) { max-width: 1240px; margin-i
 .tissue-section { padding-inline: 24px; }
 
 @media (max-width: 900px) {
-  .home-hero {
-    background:
-      linear-gradient(90deg, rgba(243,248,250,.98) 0%, rgba(243,248,250,.91) 54%, rgba(243,248,250,.38) 100%),
-      url("assets/fusion-rna-hero-v3.png") center top / auto 100% no-repeat,
-      var(--bg);
-  }
-  :root:not([data-theme="light"]) .home-hero {
-    background:
-      linear-gradient(90deg, rgba(6,16,26,.98) 0%, rgba(6,16,26,.91) 54%, rgba(6,16,26,.38) 100%),
-      url("assets/fusion-rna-hero-v3.png") center top / auto 100% no-repeat,
-      var(--bg);
-  }
+  .home-hero::before { opacity:.38 }
   .home-hero .intro { grid-template-columns: 1fr; min-height: 440px; }
 }
 
@@ -614,8 +592,26 @@ body[data-page="home"] main#top > :not(.home-hero) { max-width: 1240px; margin-i
 .site-zh, :lang(zh) > .site-en { display:none }
 :lang(zh) > .site-zh { display:inline }
 .topbar nav > a[href="residues.html"] { white-space:nowrap }
+
+.topbar .brand > strong { display:none }
+.topbar { flex-wrap:nowrap; gap:clamp(6px,1vw,18px); padding:6px 2vw }
+.topbar > * { flex-shrink:0 }
+.topbar nav {
+  display:flex;
+  flex:1 1 auto;
+  min-width:0;
+  align-items:center;
+  justify-content:space-evenly;
+  gap:0;
+  white-space:nowrap;
+}
+.topbar nav > * { padding:5px clamp(4px,.55vw,12px) }
 @media(max-width:1450px){
-  .topbar { flex-wrap:wrap; gap:8px 14px; padding-block:6px }
-  .topbar nav { display:flex; order:5; flex:1 0 100%; flex-wrap:wrap; justify-content:center; gap:4px 14px }
-  .topbar nav > * { padding:2px 0; border:0!important; white-space:nowrap }
+  .topbar nav a { font-size:.875rem }
+}
+@media(max-width:1250px){
+  .topbar nav { overflow-x:auto; justify-content:flex-start; scrollbar-width:thin }
+  .topbar nav > * { flex:none; padding-inline:9px }
+  .topbar nav .nav-tools-menu { display:none }
+  .topbar .brand { margin:0 }
 }
