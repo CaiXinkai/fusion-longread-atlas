@@ -22,3 +22,27 @@
 .rs-warn{color:#92400e;background:#fff1c9;padding:4px 9px;border-radius:8px}.rs-note{font:13px/1.6 system-ui;color:#536979}
 .rs-alt{padding:18px;background:#f3f9fa;border:1px solid #bad7dc;border-radius:14px;margin:14px 0}
 .rs-alt pre{white-space:pre-wrap;word-break:break-all;line-height:1.9;max-height:260px;overflow:auto}
+
+#sites { max-width:1480px; padding-top:42px }
+#sites h1 { font-size:clamp(2rem,4vw,3.5rem); letter-spacing:-.04em; margin:0 }
+#sites p, #sites footer, #sites small, #count { color:var(--muted) }
+#sites footer { margin-top:20px; font-size:.9rem }
+.site-controls,.site-bar { display:flex; gap:12px; flex-wrap:wrap; align-items:center; margin:22px 0 }
+.site-controls input[type=search] { flex:1 1 300px; min-width:0 }
+.site-controls select,.site-controls input[type=search],#sites button {
+  padding:10px 14px; background:var(--panel); border:1px solid var(--line);
+  border-radius:10px; color:var(--ink); font:inherit; max-width:100%
+}
+.site-bar { justify-content:space-between; font-size:.9rem }
+#page { padding:0 10px; font-variant-numeric:tabular-nums }
+#sites button:disabled { opacity:.45; cursor:default }
+#sites button:enabled:hover { border-color:var(--teal) }
+.site-scroll { overflow:auto; max-height:65vh; border:1px solid var(--line); border-radius:16px; background:var(--panel); box-shadow:var(--shadow) }
+#sites td,#sites th { white-space:nowrap; padding:12px 16px }
+#sites th { position:sticky; top:0; background:var(--panel2); z-index:1 }
+#sites td:nth-child(3) { white-space:normal; min-width:300px }
+#sites a { color:var(--teal); text-decoration:none; font-weight:600 }
+[data-theme=light] #sites a { color:#086d69 }
+#sites a:hover { text-decoration:underline }
+#sites .rs-chip { background:var(--c); color:#153343; padding:3px 9px; border-radius:20px; white-space:nowrap }
+#sites tr:hover { background:var(--panel2) }

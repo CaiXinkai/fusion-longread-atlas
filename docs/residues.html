@@ -1,7 +1,33 @@
-<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>功能位点 · FileDB</title>
-<link rel="stylesheet" href="residues.css"><script defer src="residues.js"></script>
-<body class="site-page"><header><a href="index.html">FileDB</a><a href="explorer.html">序列检索</a></header><main>
-<small>FileDB　 /　 FUNCTIONAL SITES　 /　 V1</small><h1>融合功能位点</h1>
-<p>按来源实验查找目标 ORF 中保留的残基和区域。目标序列匹配不能证明样本发生突变、耐药或具有相同功能。</p>
-<section class="filters"><input id="query" type="search" aria-label="搜索" placeholder="事件、样本、残基、药物，如 L1196M"><select id="category" aria-label="功能"><option value="">全部功能</option></select><select id="kind" aria-label="实验类型"><option value="">全部实验</option><option value="protein">蛋白位点</option><option value="group">组合突变</option><option value="region">结构域删除</option></select><label><input type="checkbox" id="low"> 仅低支持（复核）</label></section>
-<p id="count" role="status">加载中…</p><div class="scroll"><table><thead><tr><th>目标融合 / 样本</th><th>亲本 → ORF</th><th>功能与实验</th><th>来源融合</th><th>证据</th></tr></thead><tbody id="results"></tbody></table></div><footer id="coverage"></footer></main></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="Cancer cell-line long-read fusion atlas with gene-pair, breakpoint and isoform evidence">
+  <title>Functional sites · FileDB</title><link rel="icon" href="file-db-logo.png?v=20261202" type="image/png"><link rel="stylesheet" href="styles.css?v=20261118-corpus-metrics-v2"><link rel="stylesheet" href="frontend-overrides.css?v=sites2">
+<link rel="stylesheet" href="residues.css?v=sites2"></head>
+<body data-page="residues">
+  <header class="topbar">
+    <a class="brand" href="index.html"><img class="brand-logo" src="file-db-logo.png?v=20261202" alt="FileDB"><strong>FileDB</strong></a>
+    <nav aria-label="Primary navigation"><a href="index.html" data-i18n="navHome">Home</a><a href="statistics.html" data-i18n="navStatistics">Statistics</a><a href="explorer.html" data-i18n="navExplore">Sequence search</a><a href="expression.html" data-i18n="navExpression">Isoform expression</a><a href="genome-browser.html" data-i18n="navGenomeBrowser">Genome browser</a><a class="active" aria-current="page" href="residues.html"><span class="site-en">Functional sites</span><span class="site-zh">功能位点</span></a><div class="nav-tools"><a href="tools.html" data-i18n="toolMenu">Sequence tools⌄</a><div class="nav-tools-menu"><a href="blast.html" data-i18n="navBlast">Nucleotide BLAST</a><a href="primer.html" data-i18n="navPrimer">Primer design</a></div></div></nav>
+    <button id="langButton" class="text-button" type="button" aria-label="Switch language">中文</button><button id="themeButton" class="icon-button" type="button" aria-label="Toggle color theme">◐</button>
+  </header>
+<main id="sites">
+  <h1 id="heading"></h1>
+  <p id="lead"></p>
+  <section class="site-controls">
+    <input id="query" type="search">
+    <select id="category"><option value=""></option></select>
+    <select id="kind"><option value=""></option><option value="protein"></option><option value="group"></option><option value="region"></option></select>
+    <label><input type="checkbox" id="low"> <span id="lowLabel"></span></label>
+  </section>
+  <div class="site-bar"><span id="count" role="status"></span>
+    <div><button id="prev" disabled></button> <span id="page"></span> <button id="next" disabled></button></div>
+  </div>
+  <div class="site-scroll" tabindex="0"><table>
+    <thead><tr id="columns"></tr></thead><tbody id="results"></tbody>
+  </table></div>
+  <footer id="coverage"></footer>
+</main>
+<script defer src="app.js?v=sites2"></script>
+<script defer src="residues.js?v=sites2"></script>
+</body></html>
