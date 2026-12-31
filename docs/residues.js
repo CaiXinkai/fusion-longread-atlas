@@ -18,6 +18,7 @@
  const zh = localStorage.getItem('fusion-language') === 'zh'
  const tr = (cn,en) => zh ? cn : en
  const translations = {
+  "二硫键介导的二聚体消失": "Loss of disulfide-linked dimers", "与 EML4 的蛋白互作消失": "Loss of association with EML4", "蛋白降解弱于 K32R": "Less protein degradation than K32R", "蛋白降解强于两种单突变": "Greater degradation than either single mutant", "蛋白降解强于 K24R": "More protein degradation than K24R", "AKT S473 磷酸化略升，生长促进趋势不显著": "Slight increase in AKT S473 phosphorylation; growth trend not significant", "AKT 磷酸化显著降低": "Reduced AKT phosphorylation", "NIH3T3 细胞转化活性下降约 80%": "NIH3T3 transforming activity decreased by about 80%", "NIH3T3 细胞转化活性消失": "Loss of NIH3T3 transforming activity", "微管共定位下降，R = 0.42（WT 0.64）": "Reduced microtubule colocalization, R = 0.42 (WT 0.64)", "微管共定位下降，R = 0.4（WT 0.64）": "Reduced microtubule colocalization, R = 0.4 (WT 0.64)",
   "Ba/F3 细胞增殖及克隆形成促进作用消失": "Loss of proliferation and clonogenesis promotion in BaF3", "激酶失活对照未显著提高神经突生长或下游信号": "No significant increase in PC12 neurite outgrowth or downstream signaling", "与野生型 BRAF、CRAF 的互作减弱，同源二聚保留": "Reduced interaction with WT BRAF/CRAF; homodimerization retained", "报告基因转录激活能力下降": "Reduced reporter transactivation, 293T, Fig 5B and supplement 6B-C", "Ba/F3 细胞 72 h 克唑替尼 IC50 为 183.33 nM（野生型 12.33 nM）": "Ba/F3 viability 72 h, crizotinib IC50 183.33 vs WT 12.33 nM", "Ba/F3 细胞 72 h 克唑替尼 IC50 为 92.14 nM（野生型 12.33 nM）": "Ba/F3 viability 72 h, crizotinib IC50 92.14 vs WT 12.33 nM", "Ba/F3 细胞 72 h 克唑替尼 IC50 为 123.63 nM（野生型 12.33 nM）": "Ba/F3 viability 72 h, crizotinib IC50 123.63 vs WT 12.33 nM", "组合突变降低报告基因转录激活能力": "Reduced reporter transactivation, 293T, Fig 5B and supplement 6B-C",
   "YAP 报告基因活性降低": "Reduced YAP reporter activity", "转录调控能力受损": "Impaired transcriptional regulation", "与 TEAD 的蛋白互作受损": "Impaired TEAD interaction", "功能保留 · 与 EML4 的蛋白互作仍强": "Retained strong interaction with EML4", "功能保留 · MEK1/2 激活未受损": "Retained MEK1/2 activation", "二硫键介导的二聚体减少": "Reduced disulfide-linked dimers", "二硫键介导的二聚体消失": "Loss of disulfide-linked dimers", "亚细胞定位改变 · 加入三种 ALK 抑制剂之一后形成胞质斑点": "Altered localization with cytoplasmic foci upon ALK inhibitor treatment", "功能保留 · 抑制剂处理后的定位与野生型相似": "Retained WT-like localization under inhibitor treatment",
   '耐药与复敏':'Resistance and resensitization','凝聚体':'Condensates','DNA 结合':'DNA binding',
@@ -65,7 +66,7 @@
   $('columns').innerHTML=cols.map(c=>'<th>'+c+'</th>').join('')
  }
  function init(scope){
-  $('coverage').textContent=tr(scope+' A 为来源实验，B 为序列推断。组合突变仅支持整组效应。RNA 尚无通过门槛的记录。','V3 searched 8,596 parent genes. Some texts and supplements remain unverified. Retained function refers only to the source assay. A indicates experimental evidence and B indicates sequence inference. Combined mutations support group effects only. No RNA records met the threshold.')
+  $('coverage').textContent=tr(scope+' A 为来源实验，B 为序列推断。组合突变仅支持整组效应。RNA 尚无通过门槛的记录。','V4 searched 8,596 parent genes. Some texts and supplements remain unverified. Retained function refers only to the source assay. A indicates experimental evidence and B indicates sequence inference. Combined mutations support group effects only. No RNA records met the threshold.')
   for(const k in palette)$('category').add(new Option(label(k),k))
   let page=0
   const entries=Object.entries(records).flatMap(([key,o])=>o.items.map(r=>({o,key,r,c:category(r)})))
